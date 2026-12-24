@@ -1,0 +1,8 @@
+9 sq:base
+20 sq:base
+id 1 2 made 2
+cast 1 20
+cast 0
+copy 1 20 2 3
+late 7 18
+null plain

@@ -56,13 +56,23 @@ system task
 
 거부해야 할 코드
 - [x] vlg의 NOERR. 남은 것은 event_array(HANDOFF의 차이 참고)와 pr1520314
-- [ ] sv 목록의 NOERR 35개
+- [x] sv와 vvp 목록의 거부 검사(남은 것은 HANDOFF의 차이 참고)
 
 - [x] 고친 기능마다 tests_agent/에 작은 테스트 추가(거부 검사는 tests_agent/reject/), `./verify.sh`로 채점
 
+## M3 SV 설계 기능 (ivtest sv 897/918, vvp 1283/1565)
+- [x] 큐 상한과 색인 검사, 중첩 모듈·프로그램, package export, 문자열의 0 문자, 레이블 어서션, 이름 있는 반복문
+- [x] 이름은 선언된 뒤에만 보이게(6.21), 컴파일 단위(`-u`), 복합 대입 첨자 한 번 계산, 2-state 대상의 x/z 제거
+- [x] 변수의 혼합 구동 검사(6.5), modport·const·ref 검사, 이어 붙인 포트의 방향별 연결
+- [ ] vvp에 남은 작은 것: `with` 안의 `index` 맨이름(5개, Icarus 확장), `.*`가 뒤에 선언된 이름을 무시(sv_wildcard_port_*), `.P()` 빈 parameter(parameter_named_empty), sv_byte_array_string_fail1, sv_vif_case_eq_fail, string_const_vec_val, pr2509349a
+
+## M4 SV 검증 기능 (sv-tests 860/1028)
+- [x] class: 특수화, 상속, 가상·pure·interface class, static, 얕은 복사, 범위 밖 정의
+- [x] virtual interface
+- [ ] mailbox, semaphore, process (내장 `package std`)
+- [ ] tagged union과 `matches`, 형 비교(6.23), unpacked union, randsequence, `$coverage_control`, sequence event
+
 ## 이후 단계
-- [ ] M3 SV 설계 기능: struct, enum, package, interface, 배열 (ivtest sv 목록)
-- [ ] M4 SV 검증 기능: class, queue, 연관 배열, mailbox, process, virtual interface (sv-tests 7, 8, 9, 15장)
 - [ ] M5 randomize/constraint, covergroup, clocking, SVA (sv-tests 14, 16, 18, 19장)
 - [ ] M6 UVM 구동 (ext/uvm-core, UVM_NO_DPI)
 - [ ] M7 성능: Icarus 대비 실측, 병목 개선 (Verilator는 2-state 속도 참고용)

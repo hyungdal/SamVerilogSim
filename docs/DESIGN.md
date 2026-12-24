@@ -3,13 +3,21 @@
 코드만 봐서는 알기 어려운 약속과 Icarus에서 실측한 동작을 적는다.
 
 ## 흐름과 파일
-전처리·lexer(`preproc` `lexer`) → parser(`parser` `parser_items`, AST는 `ast.h`) → elaboration(`elab` `types`) → 바인딩(`bind_expr` `bind_sys` `bind_stmt`, 결과는 `BX`) → 실행 노드(`lower`, `nodes.h`의 `Ex`/`Lx`)와 명령 목록 `Instr` → 이벤트 커널(`sched` `net` `sim`). 출력·파일·난수는 `sys` `format`, 배열·문자열 메서드는 `methods`, 파형은 `vcd`, 모듈 경로 지연과 SDF는 `specify`, 미구현 기능은 `stubs`.
+전처리·lexer(`preproc` `lexer`) → parser(`parser` `parser_items`, AST는 `ast.h`) → elaboration(`elab` `types`) → 바인딩(`bind_expr` `bind_sys` `bind_stmt`, 결과는 `BX`) → 실행 노드(`lower`, `nodes.h`의 `Ex`/`Lx`)와 명령 목록 `Instr` → 이벤트 커널(`sched` `net` `sim`). 출력·파일·난수는 `sys` `format`, 배열·문자열 메서드는 `methods`, 파형은 `vcd`, 모듈 경로 지연과 SDF는 `specify`, 클래스는 `class`, 미구현 기능은 `stubs`.
 
 ## 값과 식
 - 4-state 부호화 (a,b): 0=(0,0), 1=(1,0), z=(0,1), x=(1,1). 64비트 이하는 `ev()`, 넓은 값은 `evw`, 실수는 `evr`, 일반 값은 `evv`/`evp`.
 - `bind()`는 자기 결정 형을 주고, `lowerCtx(b,W,S)`가 더 넓은 문맥에서 다시 계산한다. `fold()`가 `isConst`와 `cv`를 정한다.
 - 포트는 `Signal::alias/aLeaf/aLsb/aPart`로 합친다. lowering 때 `rootSig`로 뿌리를 찾는다.
 - unpacked 배열·struct에 쓰기는 원소별로 제자리에서 한다(storeTree).
+
+## 이름과 선언
+- 이름은 선언 뒤에만 보인다. `SrcLoc::seq`(전처리 뒤의 토큰 순번)를 비교하므로 매크로나 include 안에서도 맞다. 함수·task·class·계층 이름은 예외다.
+- 컴파일 단위마다 `$unit` 범위가 하나다(`Elab::unitOf`). `-u`가 없으면 모든 파일이 한 단위다.
+- 변수의 구동 검사(6.5)는 바인딩 때 `noteW`가 (신호, 비트 범위, 종류)를 모으고, connect 뒤에 `checkMixed`가 겹침을 찾는다.
+- 복합 대입(`a[f()] += 1`)은 `freezeIdx`가 부작용이 있는 첨자를 임시 변수에 담아 한 번만 계산한다.
+- class 특수화는 (클래스, 인자 값) 열쇠로 한 번만 만들고, 몸체는 나중에 바인딩한다. 메서드 호출은 가상이면 객체의 vtable, 아니면 바로 부른다.
+- `.p({a,b})` 꼴의 포트는 `connectConcat`이 구성원의 방향에 맞게 조각마다 연결한다.
 
 ## 실행
 - 영역 순서는 LRM 4.5: Active → Inactive → NBA → Observed → Reactive → Postponed. `sim.stepEnd`는 매 시각 끝($monitor, VCD), `sim.postponed`는 한 번($strobe).
