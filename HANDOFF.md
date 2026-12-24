@@ -3,7 +3,7 @@
 갱신: 2026-12-24 (UTC), 세션 2 끝. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-지금까지의 작업은 모두 **`main`**에 있다. 이전 작업 브랜치 `claude/m2-verilog2005`는 합친 뒤 지웠다.
+지금까지의 작업은 모두 **`main`**에 있다. 이전 작업 브랜치 `claude/m2-verilog2005`는 모두 합쳐져 쓰지 않는다. 클라우드 세션에서는 원격 브랜치 삭제가 403으로 거부되어 남아 있을 수 있다(GitHub에서 지우면 된다).
 1. `main`의 최신 커밋에서 시작한다.
 2. `command -v iverilog || apt-get install -y iverilog` (기준 버전 12.0)
 3. `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core 등을 ext/에 받는다. ext/는 git에 없음)
