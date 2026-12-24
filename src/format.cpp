@@ -22,11 +22,12 @@ static string bytesOf(const Value& v, bool trim) {   // 앞쪽의 0은 빈칸으
   string r; for (i64 p = ((i64)v.w - 1) / 8 * 8; p >= 0; p -= 8) { int c = 0; for (int j = 0; j < 8 && p + j < (i64)v.w; j++) { V2 b = wv::bit(v.words(), v.w, (u32)(p + j)); if (b.a && !b.b) c |= 1 << j; } if (c) r += (char)c; else if (!trim || !r.empty()) r += ' '; } return r;
 }
 static string p10(double) = delete;
-string fmtTime(const Value& v, bool sg, int width, bool zero, Scope* sc) {
-  if (tfUnit == 100) tfReset(); if (width < 0) width = zero ? 0 : tfWidth; string r; int u = sc ? sc->unitExp : sim.prec;
+string fmtTime(const Value& v, bool sg, int width, bool zero, Scope* sc, int prec) {   // 정수는 Icarus처럼 남는 자리를 버린다
+  if (tfUnit == 100) tfReset(); struct K { int o = tfPrec; ~K() { tfPrec = o; } } keep; if (prec >= 0) tfPrec = prec; if (width < 0) width = zero ? 0 : tfWidth; string r; int u = sc ? sc->unitExp : sim.prec;
   if (v.k == VK::Real) r = strf("%.*f", tfPrec, v.r * std::pow(10.0, u - tfUnit)); else if (v.hasX()) r = fmtBits(v, false, 'd', 0, true, false);
-  else { __int128 q = sg ? (__int128)v.toI64(true) : (__int128)v.toI64(false); bool neg = q < 0; if (neg) q = -q; int k = u - tfUnit + tfPrec; for (; k > 0; k--) q *= 10; if (k < 0) { __int128 d = 1; for (; k < 0 && d < ((__int128)1 << 100); k++) d *= 10; q = (q + d / 2) / d; }
-    string s; do { s.insert(s.begin(), (char)('0' + (int)(q % 10))); q /= 10; } while (q); while ((int)s.size() <= tfPrec) s.insert(0, "0"); if (tfPrec) s.insert(s.size() - (size_t)tfPrec, "."); r = (neg ? "-" : "") + s; }
+  else {   // 폭에 제한이 없도록 십진 글자열에서 소수점을 옮긴다
+    string s = wv::dec(v.words(), v.w, sg); bool neg = s[0] == '-'; if (neg) s.erase(0, 1); int k = u - tfUnit + tfPrec; if (s == "0") {} else if (k >= 0) s.append((size_t)k, '0'); else { size_t m = (size_t)-k; s = s.size() > m ? s.substr(0, s.size() - m) : "0"; }
+    while ((int)s.size() <= tfPrec) s.insert(0, "0"); if (tfPrec) s.insert(s.size() - (size_t)tfPrec, "."); r = (neg ? "-" : "") + s; }
   return pad(r + tfSuffix, width, false, false);
 }
 string fmtP(const Value& v, const Type* t, bool nested) {
@@ -51,7 +52,7 @@ static string one(const FmtArg& a, char c, int width, bool zero, bool left, int 
     case 's': { if (v.k == VK::Str) return pad(v.str(), width, false, left); if (v.k == VK::Int) { if (a.b && a.b->isLit && a.b->name && a.b->op == BO::Const) { if (a.b->name->empty() && opt.gen >= 2006) return pad("", width, false, left); if (a.b->name->find('\0') == string::npos && !a.b->name->empty()) return pad(*a.b->name, width, false, left); } return pad(bytesOf(v, zero || width >= 0), width, false, left); } if (v.k == VK::Real) return strf("%g", v.r); return pad(fmtP(v, t), width, false, left); }
     case 'c': { int ch = v.k == VK::Str ? (v.str().empty() ? 0 : (u8)v.str()[0]) : v.k == VK::Int ? (int)(v.v2().a & ~v.v2().b & 255) : v.k == VK::Real ? (int)v.r : 0; return pad(string(1, (char)ch), width, false, left); }
     case 'e': case 'f': case 'g': { double d = v.k == VK::Real ? v.r : v.k == VK::Int ? wv::toReal(v.words(), v.w, t->sg) : v.k == VK::Str ? strtod(v.str().c_str(), nullptr) : 0; string fs = "%"; if (left) fs += '-'; if (plus) fs += '+'; if (zero && width > 0) fs += '0'; if (width > 0) fs += std::to_string(width); if (prec >= 0) fs += "." + std::to_string(prec); fs += up ? (char)toupper(c) : c; char buf[512]; snprintf(buf, sizeof buf, fs.c_str(), d); return buf; }
-    case 't': return pad(fmtTime(v, t->sg, width, zero, sc), width < 0 ? 0 : width, false, left);
+    case 't': return width > 0 ? pad(fmtTime(v, t->sg, 0, false, sc, prec), width, zero, left) : fmtTime(v, t->sg, width, zero, sc, prec);
     case 'p': return pad(fmtP(v, t), width, false, left);
     case 'u': case 'z': { string r; if (v.k != VK::Int) return ""; u32 n = nW(v.w), words = (v.w + 31) / 32; const u64* s = v.words(); for (u32 i = 0; i < words; i++) { u32 a = (u32)(s[i / 2] >> (i % 2 * 32)), b = (u32)(s[n + i / 2] >> (i % 2 * 32)); if (c == 'u') { a &= ~b; r.append((char*)&a, 4); } else { r.append((char*)&a, 4); r.append((char*)&b, 4); } } return r; }
     case 'v': { BX* b = a.b; Signal* s; u32 lf, w; i64 ls; bool p; if (b && gElab->sigRef(b, s, lf, ls, w, p)) { Lx* lx = gElab->lowerL(b); Loc l; lx->loc(nullptr, l); string r; for (u32 i = w; i-- > 0;) r += (r.empty() ? "" : "_") + strengthStr(l.sig, l.leaf, (u32)(l.part ? l.lsb : 0) + i); return r; } string r; if (v.k == VK::Int) for (u32 i = v.w; i-- > 0;) { V2 q = wv::bit(v.words(), v.w, i); r += (r.empty() ? "" : "_") + string(q.b ? (q.a ? "StX" : "HiZ") : q.a ? "St1" : "St0"); } return r; }

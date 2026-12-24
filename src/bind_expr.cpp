@@ -184,9 +184,12 @@ BX* Elab::partSel(BX* b, i64 lsb, u32 w, SrcLoc l, Type* rt) {
 }
 BX* Elab::dynSel(BX* b, BX* off, u32 w, SrcLoc l, Type* rt) { if (!rt) rt = tyBits(w, false, b->ty->four); BX* r = mk(BO::Sel, rt, l, {b, off}); r->n = 0; r->n2 = 1; r->sw = w; r->flag2 = b->flag2; return fold(r); }
 static bool vecLike(const Type* t) { return t->k == Type::PArray || t->k == Type::PStruct || t->atom || (t->k == Type::Enum && (t->w > 1 || (t->el && (t->el->k == Type::PArray || t->el->atom)))); }
+BX* Elab::assocKey(BX* i, Type* k, SrcLoc l) {   // 색인의 x, z는 2-state로 바꾸기 전에 봐야 한다 (7.8.6)
+  BX* c = assignConv(i, k, l, "associative array index"); return k->bits() && !k->four && i->ty->bits() && i->ty->four ? conv(i, tyBits(k->w, k->sg, true), l) : c;
+}
 BX* Elab::sel(BX* b, BX* idx, SrcLoc l) {
   Type* t = b->ty;
-  if (t->k == Type::Assoc) { if (t->key) idx = assignConv(idx, t->key, l, "associative array index"); else if (!idx->ty->bits()) { err(l, "wildcard associative array needs an integral index"); throw CompileError{}; } BX* r = mk(BO::Elem, t->el, l, {b, idx}); r->flag2 = b->flag2; return r; }
+  if (t->k == Type::Assoc) { if (t->key) idx = assocKey(idx, t->key, l); else if (!idx->ty->bits()) { err(l, "wildcard associative array needs an integral index"); throw CompileError{}; } BX* r = mk(BO::Elem, t->el, l, {b, idx}); r->flag2 = b->flag2; return r; }
   if (idx->ty->isReal()) { err(l, "index must not be real"); throw CompileError{}; }
   if (!idx->ty->bits()) { err(l, "index must be an integral value"); throw CompileError{}; }
   if (t->k == Type::Str) return fold(mk(BO::StrIdx, tyByte, l, {b, idx}));
@@ -409,7 +412,7 @@ BX* Elab::bindPattern(Expr* e, Scope* s, Type* want) {
       BX* dv = nullptr; for (u32 i = 0; i < n; i++) if (!v[i]) { if (!dv) { for (auto it = tk.rbegin(); it != tk.rend() && !dv; ++it) if (tyEquiv(it->first, q->el)) dv = item(it->second, q->el, false); if (!dv && def) dv = item(def, q->el, true); if (!dv) { err(l, "assignment pattern does not set every element"); throw CompileError{}; } } v[i] = dv; } }
     if (t->k != Type::Fixed) return fold(mk(BO::Concat, t, l, v)); return fold(mk(BO::Agg, t, l, v)); }
   if (t->k == Type::Dyn || t->k == Type::Queue) {
-    if (t->maxSize >= 0 && (i64)pos.size() > t->maxSize) { if (!diag.noWarn && !quietBind) fprintf(stderr, "%s: Warning: Array pattern assignment has more elements (%zu) than bounded queue '%s' supports (%lld).\n         Only using first %lld elements.\n", locStr(l).c_str(), pos.size(), asgName ? asgName->c_str() : "?", (long long)t->maxSize, (long long)t->maxSize); pos.resize((size_t)t->maxSize); }
+    if (t->maxSize >= 0 && (i64)pos.size() > t->maxSize && !diag.noWarn && !quietBind)  fprintf(stderr, "%s: Warning: Array pattern assignment has more elements (%zu) than bounded queue '%s' supports (%lld).\n         Only using first %lld elements.\n", locStr(l).c_str(), pos.size(), asgName ? asgName->c_str() : "?", (long long)t->maxSize, (long long)t->maxSize); // 넘치는 원소도 계산은 한다
     vector<BX*> v; if (kv.empty()) { for (Expr* x : pos) v.push_back(item(x, t->el, false)); } else { std::map<i64, BX*> m; Expr* def = nullptr; for (auto& [k, x] : kv) { if (k->k == EK::Default) { err(k->loc, "a default item needs an array of fixed size"); throw CompileError{}; } i64 i = constInt(k, s); if (i < 0 || i > 1 << 24) { err(k->loc, "invalid index"); throw CompileError{}; } m[i] = item(x, t->el, false); } i64 n = m.empty() ? 0 : m.rbegin()->first + 1; for (i64 i = 0; i < n; i++) { auto it = m.find(i); if (it != m.end()) v.push_back(it->second); else if (def) v.push_back(item(def, t->el, true)); else { err(l, "assignment pattern does not set every element"); throw CompileError{}; } } }
     return fold(mk(BO::Agg, t, l, v)); }
   if (t->k == Type::Assoc) {

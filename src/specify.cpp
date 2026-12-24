@@ -12,7 +12,7 @@ static const u8 EDGE[4][4] = {{0, 0, 2, 6}, {1, 1, 4, 8}, {5, 3, 5, 11}, {9, 7, 
 struct Term { Atom name = nullptr; bool sel = false; i64 idx = 0; u32 w = 1; const Type* ty = nullptr; u32 off = 0; };   // 단자. sel: 비트 하나를 고름(idx는 선언한 번호), off: 포트 안의 위치
 struct PathSrc : Waiter {   // 입력 단자 하나에서 출력 비트 [dl +: dw]로 가는 경로
   u64 wake = 0, d[12]; Ex* cond = nullptr; string key; bool ifnone = false; u8 edge = 0; Term s, t; u32 dl = 0, dw = 1; Dep dep; vector<PathSrc*> rivals; SrcLoc loc;
-  void fire() override { wake = sim.now; }
+  void fire() override { wake = sim.now + 1; }   // 0은 아직 바뀐 적이 없음
   bool on() const { V2 v = cond->ev(nullptr); return (v.a | v.b) & 1; }   // x와 z는 참으로 본다(30.4.4.1)
   bool active() const { if (ifnone) { for (auto* r : rivals) if (r->on()) return false; return true; } return !cond || on(); }
 };
@@ -21,7 +21,7 @@ struct ModPath {   // 출력 포트 하나로 오는 모든 경로
   u64 at(u32 bit, int o, int n) const {   // 출력이 바뀔 시각. 가장 최근에 바뀐 입력의 경로 중 가장 짧은 지연(30.5.3)
     bool any = false; u64 wk = 0, best = 0; int k = EDGE[o][n];
     for (auto* s : src) { if (bit < s->dl || bit >= s->dl + s->dw || (any && s->wake < wk) || !s->active()) continue; if (!any || s->wake > wk) { any = true; wk = s->wake; best = s->d[k]; } else best = std::min(best, s->d[k]); }
-    return any ? std::max(sim.now, wk + best) : sim.now; }
+    return any ? std::max(sim.now, (wk ? wk - 1 : 0) + best) : sim.now; }
 };
 struct MpDrv : Runnable {   // 드라이버 하나의 값을 경로 지연만큼 늦춰 출력에 넣는다. 지연보다 짧은 펄스는 사라진다(30.7)
   // cur: 드라이버의 값, out: 내보낸 값, pend: at에 내보낼 값. base*: 이 시각에 처음 바뀌기 전의 상태(지연 없는 글리치를 무시하려고 둔다)

@@ -97,7 +97,7 @@ BX* Elab::bindArrMethod(BX* o, const string& n, Expr* call, Scope* s) {
   if (q) {
     if (n == "push_back" || n == "push_front") { need(1, 1); return m(tyVoid, {el(1)}); } if (n == "pop_back" || n == "pop_front") { need(0, 0); return m(t->el, {}); } if (n == "insert") { need(2, 2); return m(tyVoid, {idx(1), el(2)}); } }
   if (as) {
-    if (n == "exists") { need(1, 1); BX* k = bind(call->a[1], s); if (t->key) k = assignConv(k, t->key, l); return m(tyInt, {k}); }
+    if (n == "exists") { need(1, 1); BX* k = bind(call->a[1], s); if (t->key) k = assocKey(k, t->key, l); return m(tyInt, {k}); }
     if (n == "first" || n == "last" || n == "next" || n == "prev") { need(1, 1); BX* k = bind(call->a[1], s); if (!isLv(k)) { err(l, "%s(): argument must be a variable", n.c_str()); throw CompileError{}; } if (!t->key) { err(l, "%s() is not allowed on a wildcard associative array", n.c_str()); throw CompileError{}; } if (t->key->k == Type::Str ? k->ty->k != Type::Str : !k->ty->bits()) { err(l, "%s(): argument type does not match the index type", n.c_str()); throw CompileError{}; } return m(tyInt, {k}); } }
   auto withM = [&](Type* rt, bool useWithTy) { WithInfo* w = bindWith(call, t->el, ixT, s); if (w && useWithTy) rt = w->e->ty; BX* b = m(rt, {}); b->aux = w; return b; };
   bool ordered = !as;

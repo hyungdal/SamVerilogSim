@@ -176,7 +176,7 @@ struct NewArrEx : ValEx { IdxEv n; Ex* init; const Type* t; NewArrEx(IdxEv i, Ex
 struct NewCopyEx : ValEx { Ex* e; NewCopyEx(Ex* x) : e(x) {} void evv(Frame* f, Value& o) override; };
 
 // ---- 호출과 대입 식 ----
-struct OutT { Lx* l; u32 off, w; HoldEx* hold; Ex* ev = nullptr; };   // ev: 문자열의 글자처럼 자리가 없는 대상에 쓰는 식(값은 hold에서 읽는다)
+struct OutT { Lx* l; u32 off, w; HoldEx* hold; Ex* ev = nullptr; bool two = false; };   // ev: 문자열의 글자처럼 자리가 없는 대상에 쓰는 식(값은 hold에서 읽는다)
 struct CallArg { ast::Dir dir; Type* ty; u32 slot; Signal* sig; Ex* in = nullptr; Lx* out = nullptr; vector<OutT>* targets = nullptr; Ex* outConv = nullptr; };
 struct CallEx : ValEx {
   bool nest = false;   // 인자 식 안에 함수 호출이 있다

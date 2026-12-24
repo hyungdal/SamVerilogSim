@@ -59,6 +59,7 @@ static void parseArgs(const vector<string>& a) {
     else if (s == "-gno-strict-declaration") opt.strictNV = opt.strictParam = false; else if (s == "-gstrict-declaration") opt.strictNV = opt.strictParam = true;
     else if (s == "-gno-strict-net-var-declaration") opt.strictNV = false; else if (s == "-gstrict-net-var-declaration") opt.strictNV = true;
     else if (s == "-gno-strict-parameter-declaration") opt.strictParam = false; else if (s == "-gstrict-parameter-declaration") opt.strictParam = true;
+    else if (s == "-gno-assertions") opt.assertions = false; else if (s == "-gassertions") opt.assertions = opt.unsupAssert = true; else if (s == "-gsupported-assertions") opt.unsupAssert = false;
     else if (s == "-gxtypes") opt.xtypes = true; else if (s == "-gno-xtypes") opt.xtypes = false;
     else if (s == "-gno-io-range-error") opt.ioRange = false; else if (s == "-gio-range-error") opt.ioRange = true;
     else if (s == "-w") diag.noWarn = true;
@@ -66,7 +67,7 @@ static void parseArgs(const vector<string>& a) {
       string g = s.substr(2);
       if (g == "1995" || g == "1") opt.gen = 1995; else if (g == "2001" || g == "2001-noconfig" || g == "2") opt.gen = 2001; else if (g == "2005") opt.gen = 2005; else if (g == "2005-sv") opt.gen = 2006;
       else if (g == "2009") opt.gen = 2009; else if (g == "2012") opt.gen = 2012; else if (g == "2017" || g == "2x") opt.gen = 2017; else if (g == "2023") opt.gen = 2023;
-      else if (g != "assertions" && g != "supported-assertions" && g != "xtypes" && g != "interconnect" && g != "strict-ca-eval" && g != "strict-expr-width" && g != "shared-loop-index" && g != "no-icarus-misc" && g != "no-verilog-ams") fprintf(stderr, "warning: option %s is not supported and is ignored\n", s.c_str());
+      else if (g != "xtypes" && g != "interconnect" && g != "strict-ca-eval" && g != "strict-expr-width" && g != "shared-loop-index" && g != "no-icarus-misc" && g != "no-verilog-ams") fprintf(stderr, "warning: option %s is not supported and is ignored\n", s.c_str());
     }
     else if (s.rfind("-I", 0) == 0) opt.incdirs.push_back(val(2));
     else if (s.rfind("-D", 0) == 0) addDef(val(2));

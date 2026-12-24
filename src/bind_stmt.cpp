@@ -75,10 +75,10 @@ void Elab::assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc) {
   if (g.log) { g.log->push_back(r); vector<BX*> t; lvTargets(l, t); for (BX* x : t) if (x->op == BO::Sel || x->op == BO::Elem || x->op == BO::Slice) { std::function<void(BX*)> ix = [&](BX* q) { if (q->op == BO::Elem || q->op == BO::Sel || q->op == BO::Slice) { for (size_t i = 1; i < q->k.size(); i++) g.log->push_back(q->k[i]); ix(q->k[0]); } else if (q->op == BO::Field) ix(q->k[0]); }; ix(x); } }
   struct L { vector<BX*>*& l; vector<BX*>* s; L(vector<BX*>*& a) : l(a), s(a) { l = nullptr; } ~L() { l = s; } } guard(g.log);
   if (l->op == BO::Clk) { clkDrive(g, l, r, loc); return; }
-  if (l->op == BO::StrIdx) { BX* m = mk(BO::Method, tyVoid, loc, {l->k[0], conv(l->k[1], tyInt, loc), r}); m->name = intern("putc"); emit(g, Op::Eval, loc).e = lower(m); return; }
+  if (l->op == BO::StrIdx) { BX* m = mk(BO::Method, tyVoid, loc, {l->k[0], l->k[1], r}); m->name = intern("putc"); emit(g, Op::Eval, loc).e = lower(m); return; }
   if (l->op == BO::Concat) {
     bool simple = true; vector<BX*> t; std::function<void(BX*)> fl = [&](BX* x) { if (x->op == BO::Concat) for (BX* k : x->k) fl(k); else { t.push_back(x); if (x->op == BO::StrIdx || x->op == BO::Clk || x->op == BO::Stream || x->op == BO::Slice) simple = false; } }; fl(l);
-    if (simple) { auto* m = new MultiAsg; u32 off = l->ty->w; for (BX* x : t) { off -= x->ty->w; m->p.push_back({lowerL(x), off, x->ty->w}); } Ex* e = lower(r); Instr& i = emit(g, Op::AsgMulti, loc); i.e = e; i.w = l->ty->w; i.p = m; return; }
+    if (simple) { auto* m = new MultiAsg; u32 off = l->ty->w; for (BX* x : t) { off -= x->ty->w; m->p.push_back({lowerL(x), off, x->ty->w, l->ty->four && !x->ty->four}); } Ex* e = lower(r); Instr& i = emit(g, Op::AsgMulti, loc); i.e = e; i.w = l->ty->w; i.p = m; return; }
     BX* h = holdVal(g, r, loc); u32 off = l->ty->w; for (BX* x : t) { off -= x->ty->w; assignBX(g, x, conv(partSel(h, off, x->ty->w, loc), x->ty, loc, true), loc); } return; }
   if (l->op == BO::Agg) { BX* h = holdVal(g, r, loc); for (size_t i = 0; i < l->k.size(); i++) { BX* v; if (l->ty->k == Type::Struct) { v = mk(BO::Field, l->ty->f[i].ty, loc, {h}); v->n = (i64)i; } else v = sel(h, mkConst(Value::mkInt(32, (u64)(l->ty->k == Type::Fixed ? (l->ty->l <= l->ty->r ? l->ty->l + (i64)i : l->ty->l - (i64)i) : (i64)i)), tyInt, loc), loc); assignBX(g, l->k[i], assignConv(v, l->k[i]->ty, loc), loc); } return; }
   if (l->op == BO::Slice) { if (l->k.size() == 3) { err(loc, "assignment to a queue slice is not supported"); throw CompileError{}; } BX* h = holdVal(g, r, loc); for (u32 i = 0; i < l->sw; i++) { BX* v = sel(h, mkConst(Value::mkInt(32, (u64)(l->ty->l <= l->ty->r ? l->ty->l + i : l->ty->l - (i64)i)), tyInt, loc), loc); assignBX(g, sliceElem(this, l, i, loc), v, loc); } return; }
@@ -117,7 +117,7 @@ void Elab::nba(CodeGen& g, BX* l, BX* r, SrcLoc loc, Expr* delay) {
     BX* h = holdVal(g, r, loc); u32 n = l->op == BO::Slice ? l->sw : (u32)l->k.size(); for (u32 i = 0; i < n; i++) { BX* t = l->op == BO::Slice ? sliceElem(this, l, i, loc) : l->k[i]; BX* v; if (l->ty->k == Type::Struct) { v = mk(BO::Field, l->ty->f[i].ty, loc, {h}); v->n = i; } else v = sel(h, mkConst(Value::mkInt(32, (u64)(l->ty->l <= l->ty->r ? l->ty->l + i : l->ty->l - (i64)i)), tyInt, loc), loc); nba(g, t, assignConv(v, t->ty, loc), loc, delay); } return; }
   Ex* e = rd(g, r); Ex* d = nullptr; if (delay) d = lower(assignConv(bind(delay, g.sc), tyReal, loc));
   if (g.log) { deps_log(g, l); if (g.isComb) logWrite(g, l); }   // @*는 nonblocking 대입의 대상을 감시 목록에 남긴다
-  if (l->op == BO::Concat) { auto* m = new MultiAsg; u32 off = l->ty->w; std::function<void(BX*)> fl = [&](BX* x) { if (x->op == BO::Concat) { for (BX* k : x->k) fl(k); return; } off -= x->ty->w; m->p.push_back({lowerL(x), off, x->ty->w}); }; fl(l); Instr& i = emit(g, Op::NbaMulti, loc); i.e = e; i.e2 = d; i.p = m; i.w = l->ty->w; return; }
+  if (l->op == BO::Concat) { auto* m = new MultiAsg; u32 off = l->ty->w; std::function<void(BX*)> fl = [&](BX* x) { if (x->op == BO::Concat) { for (BX* k : x->k) fl(k); return; } off -= x->ty->w; m->p.push_back({lowerL(x), off, x->ty->w, l->ty->four && !x->ty->four}); }; fl(l); Instr& i = emit(g, Op::NbaMulti, loc); i.e = e; i.e2 = d; i.p = m; i.w = l->ty->w; return; }
   Lx* lx = lowerL(l); if (!d && l->ty->bits() && l->ty->w <= 64) if (auto* s = dynamic_cast<SigLx*>(lx)) if (!s->l.part && s->l.leaf == 0 && s->l.sig->ty->bits()) { Instr& i = emit(g, Op::NbaSig64, loc); i.e = e; i.p = s->l.sig; i.w = l->ty->w; return; }
   Instr& i = emit(g, Op::Nba, loc); i.e = e; i.e2 = d; i.l = lx; i.w = l->ty->w; i.fl = l->ty->bits();
 }
@@ -206,8 +206,8 @@ void Elab::body(CodeGen& g, Stmt* st) {
       if (st->k == SK::NbTrigger && st->s2 && st->s2->k == SK::EventCtl) { FrameInfo *nf = new FrameInfo, *sf = g.fi, *cf = curFi; nf->up = g.fi; auto* fk = new ForkInfo; fk->kind = T::kw_join_none; emit(g, Op::Fork, l).p = fk; int fi = here(g) - 1; fk->br.push_back({(u32)here(g), nf}); g.fi = curFi = nf; g.forkDepth++; waitCtl(g, st, l); emit(g, Op::Trigger, l).e = lower(b); emit(g, Op::ForkEnd, l); g.forkDepth--; g.fi = sf; curFi = cf; g.c->i[fi].t = here(g); return; }
       Ex* d = nullptr; if (st->s2 && st->e3) d = lower(assignConv(bind(st->e3, g.sc), tyReal, l)); Instr& i = emit(g, st->k == SK::Trigger ? Op::Trigger : Op::NbTrigger, l); i.e = e; i.e2 = d; i.p = g.sc; return; }
     case SK::ProcAssign: case SK::Force: case SK::Deassign: case SK::Release: forceStmt(g, st); return;
-    case SK::Assert: case SK::Assume: case SK::Cover: assertStmt(g, st); return;
-    case SK::ConcurrentAssert: bindAssert(g.sc, st->item, &g); return;
+    case SK::Assert: case SK::Assume: case SK::Cover: if (opt.assertions) assertStmt(g, st); return;
+    case SK::ConcurrentAssert: if (opt.assertions) bindAssert(g.sc, st->item, &g); return;
     case SK::Expect: blocking("expect"); bindAssert(g.sc, st->item, &g); return;
     case SK::RandCase: {   // 가중치 합 안에서 하나를 고른다
       auto* e = new RandCaseEx; e->w = 32; for (auto& c : st->cases) { BX* w = bind(c.labels[0], g.sc); e->k.push_back(lower(conv(w, tyBits(64, false, false), l))); } u32 slot = g.fi->n++; Instr& i = emit(g, Op::InitSlot, l); i.t = (i32)slot; i.e = e; vector<int> ends; auto* ci = new CaseInfo; ci->kind = T::kw_case; ci->w = 32; Ex* se = new Loc0Ex(slot); se->w = 32; ci->e = se; emit(g, Op::Case, l).p = ci;
@@ -357,7 +357,7 @@ void Elab::bindBodies(Scope* s) {   // 프로세스는 generate 블록, 하위 �
     case IK::Gate: gate(s, it); break;
     case IK::Inst: { ModuleDecl* m = findModule(it->name, it->loc, s); if (m && m->kind == ModuleDecl::Primitive) for (auto& d : it->insts) udpInst(s, m, it, d); break; }
     case IK::Alias: { BX* a = bind(it->list[0], s); for (size_t k = 1; k < it->list.size(); k++) tran(s, a, bind(it->list[k], s), nullptr, T::kw_tran, it->loc); break; }
-    case IK::Assert: bindAssert(s, it); break;
+    case IK::Assert: if (opt.assertions) bindAssert(s, it); break;
     case IK::Clocking: break;
     case IK::Specify: bindSpecify(s, it); break;
     case IK::Attr: { std::function<void(Expr*)> chk = [&](Expr* e) { if (!e) return; if (e->k == EK::Ident) { Symbol* y = find(s, e->name, false); if (y && (y->k == Symbol::Var || y->k == Symbol::Net)) err(e->loc, "attribute value must be constant but uses '%s'", e->name->c_str()); } for (Expr* x : e->a) chk(x); }; for (Expr* e : it->list) chk(e); break; }

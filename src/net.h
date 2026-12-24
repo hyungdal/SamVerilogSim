@@ -4,7 +4,7 @@
 
 struct DelaySpec { Ex* d[3] = {nullptr, nullptr, nullptr}; int n = 0; Scope* sc = nullptr; bool sg[3] = {false, false, false}; DelaySpec* add = nullptr; };
 struct MpDrv; struct ModPath;   // specify.cpp
-struct CaTarget { Loc l; u32 off, w; Driver* drv = nullptr; Lx* lx = nullptr; MpDrv* mp = nullptr; };   // rhs의 [off+:w]를 l에 넣는다. lx: 위치가 바뀌는 좌변
+struct CaTarget { Loc l; u32 off, w; Driver* drv = nullptr; Lx* lx = nullptr; MpDrv* mp = nullptr; bool two = false; };   // rhs의 [off+:w]를 l에 넣는다. lx: 위치가 바뀌는 좌변
 struct CaNode : Waiter, Runnable {   // 연속 대입 하나
   // imm: 입력이 바뀌면 큐를 거치지 않고 바로 계산(alias, 연결식, 산술, 비교). late: 상수가 섞여 시각 0에 늦게 전파된다. konst: 입력이 모두 상수
   bool imm = false, late = false, konst = false, busy = false;

@@ -160,7 +160,8 @@ struct EvCtl : Waiter {   // @(...) 하나. deps는 값이 바뀌면 무조건 �
 };
 struct ForkInfo { struct Br { u32 pc; FrameInfo* fi; }; vector<Br> br; T kind; };
 struct CaseInfo { T kind; Ex* e = nullptr; u32 w = 0; struct It { Ex* e; V2 c; bool isConst; int target; }; vector<It> it; int dflt = 0; std::unordered_map<u64, int> tab; vector<int> dense; bool useTab = false; };
-struct MultiAsg { struct P { Lx* l; u32 off, w; }; vector<P> p; };
+struct MultiAsg { struct P { Lx* l; u32 off, w; bool two = false; }; vector<P> p; };   // two: 2-state 대상이라 x와 z를 0으로 바꾼다
+inline void toTwo(u64* t, u32 w) { u32 n = (w + 63) / 64; for (u32 i = 0; i < n; i++) { t[i] &= ~t[n + i]; t[n + i] = 0; } }
 struct SysTask { SrcLoc loc; Scope* sc = nullptr; virtual int run(Frame* f, Thread* t) = 0; virtual ~SysTask() {} };   // 0 계속, 1 대기(재개 시 다음 명령), 2 대기(재개 시 다시 실행), 3 스레드 종료
 struct ForceStmt;
 struct DisableTgt { Scope* block = nullptr; FuncInfo* fn = nullptr; };

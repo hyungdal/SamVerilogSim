@@ -415,16 +415,37 @@ void Elab::connect(Scope* s) {
 static bool overlaps(const Signal* s, u32 leaf, i64 lsb, u32 w, bool part) {   // 이 신호에 다른 드라이버가 겹치는지(자기 연결 하나는 제외)
   int n = 0; for (auto& d : s->drives) { if (d.leaf != leaf) continue; if (part && d.w != ~0u && (d.lsb + (i64)d.w <= lsb || lsb + (i64)w <= d.lsb)) continue; if (++n > 1) return true; } return false;
 }
+BX* Elab::lvPart(BX* b, u32 off, u32 w, SrcLoc l) {   // 연결식의 일부. 한 조각 안에 들지 않으면 null
+  if (b->op != BO::Concat) return off == 0 && w == b->ty->w ? b : partSel(b, off, w, l);
+  u32 p = b->ty->w; for (BX* k : b->k) { p -= k->ty->w; if (off >= p && off + w <= p + k->ty->w) return lvPart(k, off - p, w, l); } return nullptr;
+}
+void Elab::connectConcat(Scope* c, PortInfo& p, Expr* e, SrcLoc l) {   // .p({a, b}): 이어 붙인 포트는 구성원마다 방향에 맞게 연결한다 (23.2.2.1)
+  Scope* ps = c->connScope; vector<BX*> m; std::function<void(Expr*)> add = [&](Expr* x) { if (x->k == EK::Concat) for (Expr* y : x->a) add(y); else m.push_back(bind(x, c)); }; add(p.e); u32 w = 0; for (BX* b : m) { if (!b->ty->bits()) { err(b->loc, "a member of a concatenated port must be a packed value"); return; } w += b->ty->w; }
+  BX* out = e ? bind(e, ps, tyBits(w, false, true)) : nullptr; if (out && !out->ty->bits()) { err(l, "port '%s' cannot connect to %s", p.name ? p.name->c_str() : "?", tyName(out->ty).c_str()); return; }
+  if (out && c->isArr && c->connN > 1 && out->ty->w == w * c->connN) out = lvPart(out, (c->connN - 1 - c->connIdx) * w, w, l); if (!out && e) { err(l, "connection of an instance array must split at whole parts"); return; }
+  auto isNet = [&](BX* b) { Signal* s; u32 lf, n; i64 ls; bool part; return sigRef(b, s, lf, ls, n, part) && (s->flags & SF_NET); }; u32 off = w;
+  for (BX* b : m) {
+    off -= b->ty->w; BX* r = b; while (!r->k.empty()) r = r->k[0]; Symbol* y = r->sym; Dir dir = y ? y->dir : Dir::In;
+    if (!out) { if (dir == Dir::In && c->mod->unconnDrive != T::Eof && y && y->sig) y->sig->netKind = c->mod->unconnDrive == T::kw_pull1 ? T::kw_tri1 : T::kw_tri0; continue; }
+    vector<std::pair<u32, u32>> cut; { u32 q = out->ty->w; std::function<void(BX*)> go = [&](BX* x) { if (x->op == BO::Concat) { for (BX* k : x->k) go(k); return; } q -= x->ty->w; u32 lo = std::max(q, off), hi = std::min(q + x->ty->w, off + b->ty->w); if (lo < hi) cut.push_back({lo, hi - lo}); }; go(out); }   // 양쪽의 경계로 자른다
+    for (auto& [lo, n] : cut) {
+      BX *o = lvPart(out, lo, n, l), *i = lvPart(b, lo - off, n, l); if (isNet(o) && isNet(i)) { pendTran.push_back({c, i, o, l}); continue; }
+      if (dir == Dir::In) pendCA.push_back({c, i, o, l}); else if (dir == Dir::Out) { if (!isLv(o)) { err(l, "output port must be connected to a net or variable"); return; } pendCA.push_back({ps, o, i, l}); } else { err(l, "inout port must be connected to a net"); return; } }
+    if (dir == Dir::In && out->ty->w < off + b->ty->w && out->ty->w > off) pendCA.push_back({c, lvPart(b, out->ty->w - off, off + b->ty->w - out->ty->w, l), mkConst(Value::mkInt(off + b->ty->w - out->ty->w, 0), tyBits(off + b->ty->w - out->ty->w, false, true), l), l});
+  }
+}
 void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
-  Scope* ps = c->connScope; Symbol* y = p.sym; bool isArr = c->isArr && c->connN > 1; (void)given; SrcLoc l = e ? e->loc : c->inst->loc;
+  Scope* ps = c->connScope; Symbol* y = p.sym; bool isArr = c->isArr && c->connN > 1; SrcLoc l = e ? e->loc : c->inst->loc;
   if (!y) {   // 식으로 된 포트
+    if (p.e && p.e->k == EK::Concat && (!opt.specify || !e)) { connectConcat(c, p, e, l); return; }
     if (!p.e || !e) return; BX* in = bind(p.e, c); BX* out = bind(e, ps, in->ty);
     if (p.dir == Dir::In) pendCA.push_back({c, in, out, l}); else { if (out->ty->bits() && !isLv(out)) { err(l, "output port must be connected to a net or variable"); return; } pendCA.push_back({ps, out, in, l}); } return; }
   resolve(y); Type* pt = y->ty; Signal* sg = y->sig; ModPath* mp = opt.specify && e && (p.dir == Dir::Out || p.dir == Dir::InOut) ? specPort(c, y) : nullptr;
   if (mp && y->k == Symbol::Var) {   // 변수 출력의 경로 지연: 변수는 그대로 두고 지연된 net을 하나 끼워 부모에 연결한다
     Symbol* d = new Symbol(*y); d->k = Symbol::Net; d->vd2 = nullptr; Signal* g = new Signal; g->ty = pt; g->sym = d; g->flags |= SF_NET; g->netKind = T::kw_wire; g->v = defValZ(pt); d->sig = g; netSigs.push_back(g); pendCA.push_back({c, symRef(d, l, c), symRef(y, l, c), l, mp}); y = d; sg = g; mp = nullptr; }
   if (!e) {
-    if (p.dir == Dir::In) { VarDecl* v = y->vd; if (v && v->init) { BX* dv = assignConv(bindC(v->init, c, pt), pt, l); if (!dv->isConst) { err(v->init->loc, "the default value of port '%s' must be constant", y->name->c_str()); return; } pendCA.push_back({c, symRef(y, l, c), dv, l}); } else if (c->mod->unconnDrive != T::Eof && pt->bits()) { sg->netKind = c->mod->unconnDrive == T::kw_pull1 ? T::kw_tri1 : T::kw_tri0; } }
+    if (p.dir == Dir::In) { VarDecl* v = y->vd; if (v && v->init && !given) {   // .p()로 비워 두면 기본값을 쓰지 않는다
+ BX* dv = assignConv(bindC(v->init, c, pt), pt, l); if (!dv->isConst) { err(v->init->loc, "the default value of port '%s' must be constant", y->name->c_str()); return; } pendCA.push_back({c, symRef(y, l, c), dv, l}); } else if (c->mod->unconnDrive != T::Eof && pt->bits()) { sg->netKind = c->mod->unconnDrive == T::kw_pull1 ? T::kw_tri1 : T::kw_tri0; } }
     return; }
   if (p.dir == Dir::Ref || p.dir == Dir::ConstRef) { BX* b = bind(e, ps, pt); Signal* t; u32 lf, w; i64 ls; bool part; if (!sigRef(b, t, lf, ls, w, part)) { err(l, "ref port '%s' must be connected to a variable", y->name->c_str()); return; } if (!tyEquiv(b->ty, pt)) err(l, "ref port '%s' type mismatch", y->name->c_str()); link(sg, t, lf, ls, w, part); return; }
   BX* b = bind(e, ps, pt); if (p.dir == Dir::Out && opt.gen <= 2005 && regDriven(b, l)) return; if (p.dir == Dir::Out) { noteW(contW, b, l); BX* q = b; while (!q->k.empty()) q = q->k[0]; if (q->op == BO::Sig && q->sym && q->sym->isConst && q->sym->k == Symbol::Var) { err(l, "'%s' is a constant and cannot be connected to output port '%s'", q->sym->name->c_str(), y->name->c_str()); return; } }

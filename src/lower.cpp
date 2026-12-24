@@ -15,9 +15,10 @@ Value* subValue(Signal* s, u32 leaf, const Type* want) {   // 신호 안에서 w
 }
 static void rootSig(Signal*& s, u32& leaf, i64& lsb, bool& part) { while (s->alias) { leaf += s->aLeaf; if (s->aPart) { lsb += s->aLsb; part = true; } s = s->alias; } }
 
-bool IdxEv::get(Frame* f, i64& o) const {
-  if (w <= 64) { V2 v = e->ev(f); if (v.b) return false; o = sg ? sext(v.a, w) : (i64)v.a; return sg || o >= 0; }
-  u64* t = WTMP(w); e->evw(f, t); if (wv::hasX(t, w)) return false; u32 n = nW(w); u64 fill = sg && (i64)t[0] < 0 ? ~0ull : 0; for (u32 i = 1; i < n; i++) if (t[i] != (i == n - 1 ? fill & topMask(w) : fill)) return false; o = (i64)t[0]; return sg || o >= 0;
+bool IdxEv::get(Frame* f, i64& o) const {   // x나 z가 있으면 false. 너무 큰 값은 뒤의 계산이 넘치지 않게 자른다
+  static constexpr i64 BIG = 1ll << 36;
+  if (w <= 64) { V2 v = e->ev(f); if (v.b) return false; o = sg ? sext(v.a, w) : v.a >> 63 ? BIG : (i64)v.a; o = std::clamp(o, -BIG, BIG); return true; }
+  u64* t = WTMP(w); e->evw(f, t); if (wv::hasX(t, w)) return false; u32 n = nW(w); bool neg = sg && (t[(w - 1) / 64] >> ((w - 1) % 64) & 1); u64 fill = neg ? ~0ull : 0; bool big = (i64)t[0] < 0 != neg; for (u32 i = 1; i < n; i++) if (t[i] != (i == n - 1 ? fill & topMask(w) : fill)) big = true; o = big ? (neg ? -BIG : BIG) : std::clamp((i64)t[0], -BIG, BIG); return true;
 }
 IdxEv Elab::idxEv(BX* b) { IdxEv i; i.e = lower(b); i.sg = b->ty->sg; i.w = b->ty->w; return i; }
 AKey mkKey(const Value& v, bool sg) { AKey k; if (v.k == VK::Str) { k.isStr = true; k.s = v.str(); return k; } if (v.k == VK::Obj) { k.v = (u64)v.o; return k; } if (v.k == VK::Real) { memcpy(&k.v, &v.r, 8); return k; } if (v.w > 64) { k.isStr = true; const u64* w = v.words(); for (int i = nW(v.w) - 1; i >= 0; i--) for (int j = 7; j >= 0; j--) k.s += (char)(w[i] >> (j * 8)); return k; } k.v = sg ? (u64)sext(v.a, v.w) ^ (1ull << 63) : v.a; return k; }   // 부호 있는 키도 순서가 맞게
@@ -158,8 +159,8 @@ Ex* Elab::lowerCall(BX* b) {
 // 출력 인자: 형식 타입의 값을 실제 인자로 옮기는 대입
 vector<OutT>* Elab::outTargets(BX* v, Type* formal, Ex*& cv) {
   auto* o = new vector<OutT>; auto* h = new HoldEx; h->w = formal->w; BX* d = mk(BO::LhsVal, formal, v->loc); d->aux = h; BX* c = formal == v->ty ? d : (v->ty->k == Type::Enum && formal->bits()) ? conv(d, v->ty, v->loc, true) : assignConv(d, v->ty, v->loc); cv = lower(c); o->push_back({nullptr, 0, 0, h});
-  std::function<void(BX*, u32)> go = [&](BX* x, u32 off) { if (x->op == BO::StrIdx) { auto* q = new HoldEx; q->w = 8; q->v = Value::mkInt(8, 0); BX* s = mk(BO::LhsVal, tyByte, x->loc); s->aux = q; BX* m = mk(BO::Method, tyVoid, x->loc, {x->k[0], conv(x->k[1], tyInt, x->loc), s}); m->name = intern("putc"); o->push_back({nullptr, off, 8, q, lower(m)}); return; }
-    if (x->op == BO::Concat) { u32 p = off + x->ty->w; for (BX* k : x->k) { p -= k->ty->w; go(k, p); } return; } if (x->op == BO::Slice || x->op == BO::Agg || x->op == BO::Stream || x->op == BO::StrIdx || x->op == BO::Clk) { err(x->loc, "unsupported output argument"); throw CompileError{}; } o->push_back({lowerL(x), off, x->ty->w, nullptr}); };
+  std::function<void(BX*, u32)> go = [&](BX* x, u32 off) { if (x->op == BO::StrIdx) { auto* q = new HoldEx; q->w = 8; q->v = Value::mkInt(8, 0); BX* s = mk(BO::LhsVal, tyByte, x->loc); s->aux = q; BX* m = mk(BO::Method, tyVoid, x->loc, {x->k[0], x->k[1], s}); m->name = intern("putc"); o->push_back({nullptr, off, 8, q, lower(m)}); return; }
+    if (x->op == BO::Concat) { u32 p = off + x->ty->w; for (BX* k : x->k) { p -= k->ty->w; go(k, p); } return; } if (x->op == BO::Slice || x->op == BO::Agg || x->op == BO::Stream || x->op == BO::StrIdx || x->op == BO::Clk) { err(x->loc, "unsupported output argument"); throw CompileError{}; } o->push_back({lowerL(x), off, x->ty->w, nullptr, nullptr, v->ty->four && !x->ty->four}); };
   go(v, 0); return o;
 }
 Ex* Elab::lowerV(BX* b) {   // 정수 외의 종류, 또는 공통 접근 노드

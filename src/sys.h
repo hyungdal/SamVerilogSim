@@ -8,7 +8,7 @@ struct FmtArg { BX* b; Ex* e; Type* t; };
 string formatArgs(const vector<FmtArg>& a, size_t i0, char def, Frame* f, Scope* sc, SrcLoc l, const char* name, bool firstIsFmt);
 string fmtBits(const Value& v, bool sg, char conv, int width, bool zero, bool left);
 string fmtP(const Value& v, const Type* t, bool nested = false);
-string fmtTime(const Value& v, bool sg, int width, bool zero, Scope* sc);
+string fmtTime(const Value& v, bool sg, int width, bool zero, Scope* sc, int prec = -1);
 void outStr(u32 fd, const string& s); FILE* fdFile(u32 fd); u32 fdOpen(const string& name, const string* mode); void fdClose(u32 fd); void flushAll();
 FmtArg mkArg(Elab* E, BX* b);
 struct FnEx : ValEx { std::function<void(Frame*, Value&)> fn; void evv(Frame* f, Value& o) override { fn(f, o); } V2 ev(Frame* f) override { Value t; fn(f, t); return t.v2(); } };
