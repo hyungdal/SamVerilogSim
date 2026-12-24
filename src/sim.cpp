@@ -10,15 +10,19 @@ void programExit(Scope*) { sim.finish(0); }
 static Frame* procFrame(Code* c) { return newFrame(c->fi, nullptr, nullptr); }
 static int runSim(ParseResult& res) {
   Elab& E = *new Elab(res); try { E.run(); } catch (CompileError&) { if (!diag.errors) diag.errors = 1; } if (diag.errors) { flushAll(); return 2; }
-  Code* init = nullptr; try { init = E.initCode(); } catch (CompileError&) { diag.errors++; } if (diag.errors) return 2; if (opt.compileOnly) return 0;
+  Code* init = nullptr; try { for (auto& p : E.procs) if (p.kind == T::kw_var) p.c = E.initCode(p.sc); init = E.initCode(nullptr); } catch (CompileError&) { diag.errors++; } if (diag.errors) return 2; if (opt.compileOnly) return 0;
   E.running = true; tfReset(); for (auto* c : E.ctls) c->registerStatic(); gRandSeed = (int)opt.seed;
-  for (Resolver* r : E.resolvers) r->update();
-  { Thread* t = newThread(init, 0, procFrame(init), nullptr); startThread(t); sim.drain(sim.active); }
-  for (CaNode* c : E.cas) { if (c->init) { c->drive(c->last.words()); c->never = false; } else if (c->dly && c->isInt) c->drive(c->last.words()); c->fire(); } for (auto& p : E.procs) if (p.kind == T::kw_assign) startThread(newThread(p.c, 0, procFrame(p.c), nullptr));
-  sim.drain(sim.active); sim.started = true;
-  for (int pass = 0; pass < 2; pass++) for (auto& p : E.procs) { bool comb = p.kind == T::kw_always_comb || p.kind == T::kw_always_latch; if (p.kind == T::kw_final || p.kind == T::kw_assign || comb != (pass == 1)) continue; Thread* t = newThread(p.c, 0, procFrame(p.c), nullptr); Scope* m = p.sc->modScope(); if (m->k == Scope::Program || m->isProgram) t->region = 1; startThread(t); }
+  // 시각 0의 순서는 docs/DESIGN.md 참고
+  auto late = [](Resolver* r) { return r->kind == T::kw_supply0 || r->kind == T::kw_supply1 || r->kind == T::kw_tri0 || r->kind == T::kw_tri1; };
+  auto start = [](const ProcDef& p) { Thread* t = newThread(p.c, 0, procFrame(p.c), nullptr); Scope* m = p.sc->modScope(); if (m->k == Scope::Program || m->isProgram) t->region = 1; startThread(t); };
+  for (Resolver* r : E.resolvers) if (!late(r)) r->update();
+  startThread(newThread(init, 0, procFrame(init), nullptr)); sim.drain(sim.active);
+  for (CaNode* c : E.cas) c->early(); for (auto& p : E.procs) if (p.kind == T::kw_assign) start(p); sim.drain(sim.active); sim.started = true;
+  for (auto& p : E.procs) if (p.push) start(p); sim.drain(sim.active); sim.drain(sim.react);
+  auto rest = [&](bool comb) { for (auto& p : E.procs) { bool c = p.kind == T::kw_always_comb || p.kind == T::kw_always_latch; if (p.kind != T::kw_final && p.kind != T::kw_assign && !p.push && c == comb) start(p); } };
+  rest(false); for (Resolver* r : E.resolvers) if (late(r)) r->update(); for (CaNode* c : E.cas) c->start(); rest(true);
   sim.runAll();
-  int code = sim.exitCode; sim.finished = false; sim.region = 0; for (auto& p : E.procs) if (p.kind == T::kw_final) { Thread* t = newThread(p.c, 0, procFrame(p.c), nullptr); t->isFinal = true; startThread(t); sim.drain(sim.active); }
+  int code = sim.exitCode; sim.finished = sim.halt = false; sim.region = 0; for (auto& p : E.procs) if (p.kind == T::kw_final) { Thread* t = newThread(p.c, 0, procFrame(p.c), nullptr); t->isFinal = true; startThread(t); sim.drain(sim.active); }
   vcdClose(); if (opt.stats) fprintf(stderr, "시각 %llu, 명령 %llu, 이벤트 %llu, NBA %llu, delta %llu\n", (unsigned long long)sim.now, (unsigned long long)sim.stInstr, (unsigned long long)sim.stEvents, (unsigned long long)sim.stNba, (unsigned long long)sim.deltas); flushAll(); return std::max(code, sim.exitCode);
 }
 struct Arg { ParseResult* r; int code; };

@@ -189,7 +189,7 @@ struct NbaBig { Loc l; Value v; };
 struct NbaRec { Signal* s; V2 v; NbaBig* big; };   // big이 없으면 64비트 이하 신호 전체
 struct Slot { u64 t = 0; Queue active, inactive, react; vector<NbaRec> nba, renba; vector<std::function<void()>> fns, nbaFns; };
 struct Sim {
-  u64 now = 0; int prec = 0; bool finished = false, stopReq = false, started = false; int exitCode = 0, errors = 0; u64 deltas = 0;
+  u64 now = 0; int prec = 0; bool finished = false, halt = false, stopReq = false, started = false; u32 afterFinish = 0; int exitCode = 0, errors = 0; u64 deltas = 0;
   Queue active, inactive, react, reinact; vector<NbaRec> nba, renba, nbaRun; vector<std::function<void()>> nbaFns, observed, postponed, reNbaFns, stepEnd;   // stepEnd: 매 시각 끝에 도는 일
   std::map<u64, Slot*> wheel; Slot* lastSlot = nullptr; vector<Slot*> slotPool; Thread* cur = nullptr; Thread* all = nullptr;
   int region = 0;      // 0: active 계열, 1: reactive 계열

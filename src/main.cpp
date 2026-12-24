@@ -32,6 +32,7 @@ static void parseArgs(const vector<string>& a) {
       if (s.rfind("+incdir+", 0) == 0) split(s.substr(8), '+', [](const string& x) { opt.incdirs.push_back(x); });
       else if (s.rfind("+define+", 0) == 0) split(s.substr(8), '+', addDef);
       else if (s.rfind("+libext+", 0) == 0) split(s.substr(8), '+', [](const string& x) { opt.libexts.push_back(x); });
+      else if (s.rfind("+timescale+", 0) == 0) { opt.timescale = s.substr(11); if (!opt.timescale.empty() && opt.timescale.back() == '+') opt.timescale.pop_back(); }
       else opt.plusargs.push_back(s.substr(1));
       continue;
     }

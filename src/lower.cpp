@@ -150,6 +150,7 @@ Ex* Elab::lowerCall(BX* b) {
     else if (a.dir == ast::Dir::Ref || a.dir == ast::Dir::ConstRef) { if (isLv(v) && (v->ty == a.ty || !v->ty->bits() || tyEquiv(v->ty, a.ty) || true)) { if (isLv(v)) x.out = lowerL(v); } else x.in = lower(v); }
     else { x.targets = outTargets(v, a.ty, x.outConv); if (a.dir == ast::Dir::InOut) x.in = lower(v->ty == a.ty ? v : assignConv(v, a.ty, v->loc)); }
     c->args.push_back(x); }
+  if (b->fn->args.size() > 1) for (auto& x : c->args) if (x.sig && x.in) { std::function<bool(BX*)> calls = [&](BX* q) { if (!q) return false; if (q->op == BO::Call) return true; for (BX* k : q->k) if (calls(k)) return true; return false; }; for (BX* k : b->k) c->nest |= calls(k); break; }
   c->ret = b->fn->ret; return c;
 }
 // 출력 인자: 형식 타입의 값을 실제 인자로 옮기는 대입

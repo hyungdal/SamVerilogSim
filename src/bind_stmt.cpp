@@ -32,8 +32,14 @@ void Elab::evExpr(EvCtl* c, Expr* e, Scope* s, Expr* extra) {
 EvCtl* Elab::evctl(const vector<Expr*>& ev, Scope* s, SrcLoc l) {
   auto* c = new EvCtl; c->loc = l; for (Expr* e : ev) evExpr(c, e, s); c->onlyEvent = c->items.size() == 1 && c->items[0]->isEvent && !c->items[0]->iff; if (c->isStatic) ctls.push_back(c); if (running && c->isStatic) c->registerStatic(); return c;
 }
-EvCtl* Elab::levelCtl(const vector<BX*>& reads, SrcLoc l) {
-  auto* c = new EvCtl; c->loc = l; depSeen.clear(); for (BX* b : reads) { if (usesFrame(b)) {} deps(b, c->deps); }
+void Elab::logWrite(CodeGen& g, BX* l) { if (g.rw) { vector<BX*> t; lvTargets(l, t); g.rw->w.insert(g.rw->w.end(), t.begin(), t.end()); } }
+void Elab::writeDeps(BX* l, vector<Dep>& d) {   // 이 좌변이 확실히 가리키는 신호 범위(동적 배열 인덱스면 없음)
+  Signal* s; u32 lf, w; i64 ls; bool p; while (!sigRef(l, s, lf, ls, w, p)) { if (l->op != BO::Sel || l->k.empty()) return; l = l->k[0]; } deps(l, d);
+}
+EvCtl* Elab::levelCtl(const vector<BX*>& reads, SrcLoc l, const RWLog* rw) {
+  auto* c = new EvCtl; c->loc = l; depSeen.clear(); vector<size_t> from; for (BX* b : reads) { from.push_back(c->deps.size()); deps(b, c->deps); } from.push_back(c->deps.size());
+  if (rw) for (auto& sp : rw->spans) { vector<Dep> w; for (size_t i = sp.w0; i < sp.w1; i++) writeDeps(rw->w[i], w); for (size_t i = from[sp.r0]; i < from[sp.r1]; i++) { Dep& d = c->deps[i]; for (auto& q : w) if (d.sig && q.sig == d.sig && q.l0 <= d.l0 && q.l1 >= d.l1 && (q.hi < 0 || (d.hi >= 0 && q.lo <= d.lo && q.hi >= d.hi))) { d.l0 = 1; d.l1 = 0; break; } } }
+  if (rw) c->deps.erase(std::remove_if(c->deps.begin(), c->deps.end(), [](const Dep& d) { return d.l0 > d.l1; }), c->deps.end());
   vector<Dep> u; for (auto& d : c->deps) { if (!d.sig) { c->isStatic = false; u.push_back(d); continue; } bool dup = false; for (auto& q : u) if (q.sig == d.sig && q.l0 <= d.l0 && q.l1 >= d.l1 && (q.hi < 0 || (d.hi >= 0 && q.lo <= d.lo && q.hi >= d.hi))) { dup = true; break; } if (!dup) u.push_back(d); } c->deps = u;
   if (c->isStatic) { ctls.push_back(c); if (running) c->registerStatic(); } return c;
 }
@@ -65,6 +71,7 @@ static BX* sliceElem(Elab* E, BX* s, u32 i, SrcLoc l) {   // Slice의 i번째 �
   BX* ix = E->binop(T::Plus, E->conv(s->k[1], tyInt, l), E->mkConst(Value::mkInt(32, (u64)(asc ? s->n + L + i : L - s->n - (i64)i)), tyInt, l), l); return E->sel(a, ix, l);
 }
 void Elab::assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc) {
+  if (g.log) logWrite(g, l);
   if (g.log) { g.log->push_back(r); vector<BX*> t; lvTargets(l, t); for (BX* x : t) if (x->op == BO::Sel || x->op == BO::Elem || x->op == BO::Slice) { std::function<void(BX*)> ix = [&](BX* q) { if (q->op == BO::Elem || q->op == BO::Sel || q->op == BO::Slice) { for (size_t i = 1; i < q->k.size(); i++) g.log->push_back(q->k[i]); ix(q->k[0]); } else if (q->op == BO::Field) ix(q->k[0]); }; ix(x); } }
   struct L { vector<BX*>*& l; vector<BX*>* s; L(vector<BX*>*& a) : l(a), s(a) { l = nullptr; } ~L() { l = s; } } guard(g.log);
   if (l->op == BO::Clk) { clkDrive(g, l, r, loc); return; }
@@ -102,7 +109,7 @@ void Elab::nba(CodeGen& g, BX* l, BX* r, SrcLoc loc, Expr* delay) {
     if (l->op == BO::Stream) { BX* v = r; if (v->ty->bits() && v->ty->w > l->ty->w) v = partSel(v, v->ty->w - l->ty->w, l->ty->w, loc); BX* s = mk(BO::Stream, l->ty, loc, {v}); s->t = l->t; s->n = l->n; BX* c = mk(BO::Concat, l->ty, loc, l->k); nba(g, c, s, loc, delay); return; }
     BX* h = holdVal(g, r, loc); u32 n = l->op == BO::Slice ? l->sw : (u32)l->k.size(); for (u32 i = 0; i < n; i++) { BX* t = l->op == BO::Slice ? sliceElem(this, l, i, loc) : l->k[i]; BX* v; if (l->ty->k == Type::Struct) { v = mk(BO::Field, l->ty->f[i].ty, loc, {h}); v->n = i; } else v = sel(h, mkConst(Value::mkInt(32, (u64)(l->ty->l <= l->ty->r ? l->ty->l + i : l->ty->l - (i64)i)), tyInt, loc), loc); nba(g, t, assignConv(v, t->ty, loc), loc, delay); } return; }
   Ex* e = rd(g, r); Ex* d = nullptr; if (delay) d = lower(assignConv(bind(delay, g.sc), tyReal, loc));
-  if (g.log) deps_log(g, l);
+  if (g.log) { deps_log(g, l); if (g.isComb) logWrite(g, l); }   // @*는 nonblocking 대입의 대상을 감시 목록에 남긴다
   if (l->op == BO::Concat) { auto* m = new MultiAsg; u32 off = l->ty->w; std::function<void(BX*)> fl = [&](BX* x) { if (x->op == BO::Concat) { for (BX* k : x->k) fl(k); return; } off -= x->ty->w; m->p.push_back({lowerL(x), off, x->ty->w}); }; fl(l); Instr& i = emit(g, Op::NbaMulti, loc); i.e = e; i.e2 = d; i.p = m; i.w = l->ty->w; return; }
   Lx* lx = lowerL(l); if (!d && l->ty->bits() && l->ty->w <= 64) if (auto* s = dynamic_cast<SigLx*>(lx)) if (!s->l.part && s->l.leaf == 0 && s->l.sig->ty->bits()) { Instr& i = emit(g, Op::NbaSig64, loc); i.e = e; i.p = s->l.sig; i.w = l->ty->w; return; }
   Instr& i = emit(g, Op::Nba, loc); i.e = e; i.e2 = d; i.l = lx; i.w = l->ty->w; i.fl = l->ty->bits();
@@ -127,8 +134,10 @@ void Elab::stmt(CodeGen& g, Stmt* st) {
 void Elab::loopBody(CodeGen& g, Stmt* b, int contTarget) {
   g.loops.push_back({{}, {}, g.depth, g.forkDepth}); stmt(g, b); int c = contTarget >= 0 ? contTarget : here(g); for (int i : g.loops.back().cont) g.c->i[i].t = c;
 }
+static bool hasFork(const Stmt* s) { if (!s) return false; if (s->k == SK::Fork) return true; if (hasFork(s->s1) || hasFork(s->s2)) return true; for (Stmt* b : s->body) if (hasFork(b)) return true; for (auto& c : s->cases) if (hasFork(c.body)) return true; return false; }
 void Elab::body(CodeGen& g, Stmt* st) {
   if (!st) return; SrcLoc l = st->loc; auto blocking = [&](const char* what) { g.blocks = true; if ((g.fn && !g.fn->isTask && !g.forkDepth) || g.isFinal) { err(l, "%s is not allowed in %s", what, g.isFinal ? "a final block" : "a function"); throw CompileError{}; } if (g.isComb && !g.forkDepth) { err(l, "%s is not allowed in %s", what, tokName(g.kind)); throw CompileError{}; } };
+  struct Span { CodeGen& g; bool on; size_t r, w; ~Span() { if (on && g.rw && g.log == &g.rw->r && g.rw->w.size() > w) g.rw->spans.push_back({r, g.rw->r.size(), w, g.rw->w.size()}); } } span{g, g.rw && g.log == &g.rw->r && (st->k == SK::Block || st->k == SK::For), g.rw ? g.rw->r.size() : 0, g.rw ? g.rw->w.size() : 0};
   Scope* save = g.sc; auto it = g.sc->blocks.find(st); if (it != g.sc->blocks.end()) g.sc = it->second; struct R { CodeGen& g; Scope* s; ~R() { g.sc = s; } } restore{g, save};
   auto jmp = [&](int t) { emit(g, Op::Jmp, l).t = t; }; auto jf = [&](BX* c) { Ex* e = rdBool(g, c); emit(g, Op::JF, l).e = e; return here(g) - 1; };
   auto endLoop = [&](int exit) { int e = here(g); if (exit >= 0) g.c->i[exit].t = e; for (int i : g.loops.back().brk) g.c->i[i].t = e; g.loops.pop_back(); };
@@ -136,8 +145,9 @@ void Elab::body(CodeGen& g, Stmt* st) {
     case SK::Null: case SK::Decl: case SK::Timing: return;
     case SK::Block: {
       Scope* s = g.sc; if (s == save) { stmts(g, st->body); return; }
-      u32 start = (u32)here(g); bool fr = s->fi != g.fi; FrameInfo* sf = g.fi; FrameInfo* cf = curFi; if (fr) { emit(g, Op::PushFrame, l).p = s->fi; g.fi = curFi = s->fi; g.depth++; }
-      blockDecls(g, s); stmts(g, st->body); if (fr) { emit(g, Op::PopFrame, l); g.fi = sf; curFi = cf; g.depth--; } g.c->blocks.push_back({s, start, (u32)here(g), sf}); blockCode[s] = g.c; return; }
+      u32 start = (u32)here(g); bool fr = s->fi != g.fi; FrameInfo* sf = g.fi; FrameInfo* cf = curFi; g.encl.push_back({s, g.depth, g.forkDepth, (!g.fn || !g.fn->isTask) && !hasFork(st), {}}); if (fr) { emit(g, Op::PushFrame, l).p = s->fi; g.fi = curFi = s->fi; g.depth++; }
+      struct Pop { CodeGen& g; ~Pop() { g.encl.pop_back(); } } pop{g};
+      blockDecls(g, s); stmts(g, st->body); if (fr) { emit(g, Op::PopFrame, l); g.fi = sf; curFi = cf; g.depth--; } g.c->blocks.push_back({s, start, (u32)here(g), sf}); blockCode[s] = g.c; for (int j : g.encl.back().out) g.c->i[j].t = here(g); return; }
     case SK::Fork: forkStmt(g, st); return;
     case SK::If: {
       BX* c = toBool(bind(st->e, g.sc)); bool u = st->qual != T::Eof && st->qual != T::kw_unique0; if (c->isConst && !u) { bool v = c->cv.isTrue(); if (v) stmt(g, st->s1); else stmt(g, st->s2); return; }
@@ -173,7 +183,7 @@ void Elab::body(CodeGen& g, Stmt* st) {
     case SK::EventCtl: {
       blocking("an event control");
       if (!st->list.empty()) { EvCtl* c = evctl(st->list, g.sc, l); emit(g, Op::WaitEv, l).p = c; stmt(g, st->s1); return; }
-      emit(g, Op::WaitEv, l); int w = here(g) - 1; vector<BX*> log, *sv = g.log; g.log = &log; stmt(g, st->s1); g.log = sv; if (sv) sv->insert(sv->end(), log.begin(), log.end()); depFn = false; EvCtl* c = levelCtl(log, l); g.c->i[w].p = c; if (c->deps.empty()) warnAt(l, "@* has no signals to wait for"); return; }
+      emit(g, Op::WaitEv, l); int w = here(g) - 1; RWLog rw, *srw = g.rw; vector<BX*>& log = rw.r; vector<BX*>* sv = g.log; g.log = &log; g.rw = &rw; stmt(g, st->s1); g.log = sv; g.rw = srw; if (sv) sv->insert(sv->end(), log.begin(), log.end()); depFn = false; EvCtl* c = levelCtl(log, l, &rw); g.c->i[w].p = c; if (c->deps.empty()) warnAt(l, "@* has no signals to wait for"); return; }
     case SK::Wait: {
       blocking("a wait statement"); BX* c = toBool(plain(bind(st->e, g.sc), g.sc, st->e)); int top = here(g); Ex* e = lowerBool(c); Instr& i = emit(g, Op::JT, l); i.e = e; EvCtl* ct = levelCtl({c}, l); emit(g, Op::WaitEv, l).p = ct; jmp(top); g.c->i[top].t = here(g); stmt(g, st->s1); return; }
     case SK::WaitFork: blocking("wait fork"); emit(g, Op::WaitFork, l); return;
@@ -181,7 +191,8 @@ void Elab::body(CodeGen& g, Stmt* st) {
     case SK::WaitOrder: waitOrder(g, st); return;
     case SK::Disable: {
       BX* b = nameRef(st->e, g.sc); auto* d = new DisableTgt; if (b->op == BO::ScopeR && b->sc && b->sc->k == Scope::Block) d->block = b->sc; else if (b->op == BO::Func) { if (!b->fn->isTask) { err(l, "only blocks and tasks can be disabled"); throw CompileError{}; } d->fn = b->fn; } else if (b->op == BO::Clk || b->op == BO::ModR) return; else { err(l, "only named blocks and tasks can be disabled"); throw CompileError{}; }
-      if (d->block && d->block->fn != (g.fn ? g.sc->fn : nullptr) && false) {} emit(g, Op::Disable, l).p = d; return; }
+      if (d->block) for (size_t k = g.encl.size(); k-- > 0;) { auto& e = g.encl[k]; if (e.fork != g.forkDepth || !e.jump) break; if (e.s != d->block) continue; popTo(g, e.depth); jmp(0); e.out.push_back(here(g) - 1); return; }   // 자신을 감싼 블록은 점프로 빠져나온다
+      emit(g, Op::Disable, l).p = d; return; }
     case SK::Trigger: case SK::NbTrigger: {
       BX* b = bind(st->e, g.sc); if (b->ty->k != Type::Event) { err(l, "'->' needs a named event"); throw CompileError{}; } Ex* e = lower(b);
       if (st->k == SK::NbTrigger && st->s2 && st->s2->k == SK::EventCtl) { FrameInfo *nf = new FrameInfo, *sf = g.fi, *cf = curFi; nf->up = g.fi; auto* fk = new ForkInfo; fk->kind = T::kw_join_none; emit(g, Op::Fork, l).p = fk; int fi = here(g) - 1; fk->br.push_back({(u32)here(g), nf}); g.fi = curFi = nf; g.forkDepth++; waitCtl(g, st, l); emit(g, Op::Trigger, l).e = lower(b); emit(g, Op::ForkEnd, l); g.forkDepth--; g.fi = sf; curFi = cf; g.c->i[fi].t = here(g); return; }
@@ -274,7 +285,7 @@ void Elab::callStmt(CodeGen& g, Expr* e, bool isVoid) {
 Code* Elab::genProcess(Scope* s, Stmt* st, const char* kind, bool comb) {
   Code* c = new Code; c->scope = s; c->name = kind; FrameInfo* fi = s->fis.count(st) ? s->fis[st] : new FrameInfo; c->fi = fi; CodeGen g{}; g.c = c; g.sc = s; g.fi = fi; FrameInfo* sf = curFi; curFi = fi; string k = kind; g.kind = k == "always_comb" ? T::kw_always_comb : k == "always_latch" ? T::kw_always_latch : k == "always_ff" ? T::kw_always_ff : T::kw_always;
   if (k == "initial" || k == "final") { g.isFinal = k == "final"; stmt(g, st); emit(g, Op::End, st->loc); }
-  else if (comb) { g.isComb = true; vector<BX*> log; g.log = &log; stmt(g, st); g.log = nullptr; depFn = true; EvCtl* e = levelCtl(log, st->loc); depFn = false; emit(g, Op::WaitEv, st->loc).p = e; emit(g, Op::Jmp, st->loc).t = 0; }
+  else if (comb) { g.isComb = true; RWLog rw; g.log = &rw.r; g.rw = &rw; stmt(g, st); g.log = nullptr; g.rw = nullptr; rw.spans = {{0, rw.r.size(), 0, rw.w.size()}}; depFn = true; EvCtl* e = levelCtl(rw.r, st->loc, &rw); depFn = false; emit(g, Op::WaitEv, st->loc).p = e; emit(g, Op::Jmp, st->loc).t = 0; }
   else { stmt(g, st); emit(g, Op::Jmp, st->loc).t = 0; if (!g.blocks && !diag.errors) { bool ctl = false; for (auto& i : c->i) if (i.op == Op::Sys || i.op == Op::Call) ctl = true; if (!ctl) err(st->loc, "always block has no delay or event control and would never stop"); else warnAt(st->loc, "always block has no delay or event control"); }
     if (k == "always_ff" && st->k != SK::EventCtl) err(st->loc, "always_ff needs exactly one event control"); }
   curFi = sf; return c;
@@ -307,11 +318,16 @@ void Elab::compileFn(FuncInfo* f) {
   std::function<void(Scope*)> stat = [&](Scope* q) { for (size_t i = 0; i < q->order.size(); i++) { Symbol* y = q->order[i]; if (y->k == Symbol::Var || y->k == Symbol::Net) { resolve(y); if (y->vd && y->vd->init) { if (running) { Value v; lower(assignConv(bind(y->vd->init, q, y->ty), y->ty, y->loc))->evv(nullptr, v); y->sig->v = v; } else inits.push_back({y, q}); } } } for (Scope* k : q->kids) if (k->k != Scope::Class) stat(k); }; stat(s);
   curFi = sf; constOnly = sc; sd.swap(dollar); running = sr; f->compiling = false; f->compiled = true;
 }
-void Elab::bindBodies(Scope* s) {
+static bool waitsFirst(Code* c) {   // 값 변화(에지 아님)를 기다리는 것으로 시작하는 always인지
+  if (c->i.empty() || c->i[0].op != Op::WaitEv) return false; auto* e = (EvCtl*)c->i[0].p; if (!e->isStatic) return false; for (auto* it : e->items) if (it->edge || it->isEvent) return false; return true;
+}
+static Scope* initScope(Scope* s) { while (s && (s->k == Scope::Block || s->k == Scope::Func || s->k == Scope::ClockingB)) s = s->parent; return s; }
+void Elab::bindBodies(Scope* s) {   // 프로세스는 generate 블록, 하위 인스턴스, 자신의 순서로 시작한다
+  vector<ProcDef> before; before.swap(procs); if (opt.gen <= 2005) for (auto& i : inits) if (initScope(i.sc) == s) { procs.push_back({nullptr, s, T::kw_var, s->loc}); break; }
   for (size_t i = 0; i < s->work.size(); i++) { Item* it = s->work[i]; try { switch (it->k) {
     case IK::Initial: procs.push_back({genProcess(s, it->body, "initial", false), s, T::kw_initial, it->loc}); break;
     case IK::Final: procs.push_back({genProcess(s, it->body, "final", false), s, T::kw_final, it->loc}); break;
-    case IK::Always: { bool comb = it->kw == T::kw_always_comb || it->kw == T::kw_always_latch; if (s->k == Scope::Program || s->isProgram) err(it->loc, "always blocks are not allowed in a program"); procs.push_back({genProcess(s, it->body, tokName(it->kw), comb), s, it->kw, it->loc}); break; }
+    case IK::Always: { bool comb = it->kw == T::kw_always_comb || it->kw == T::kw_always_latch; if (s->k == Scope::Program || s->isProgram) err(it->loc, "always blocks are not allowed in a program"); Code* c = genProcess(s, it->body, tokName(it->kw), comb); procs.push_back({c, s, it->kw, it->loc, !comb && waitsFirst(c)}); break; }
     case IK::ContAssign: for (auto& [l, r] : it->assigns) { implicitNets(l, s); BX* lb = l->k == EK::Pattern ? bindLvPattern(l, s, bind(r, s)->ty) : bind(l, s); if (!isLv(lb)) { err(it->loc, "invalid target of a continuous assignment"); continue; } BX* rb = bind(r, s, lb->ty); if (lb->op != BO::Stream) rb = assignConv(rb, lb->ty, it->loc, "continuous assignment"); contAssign(s, lb, rb, it->delay, it->str0, it->str1, it->loc); } break;
     case IK::Gate: gate(s, it); break;
     case IK::Inst: { ModuleDecl* m = findModule(it->name, it->loc); if (m && m->kind == ModuleDecl::Primitive) for (auto& d : it->insts) udpInst(s, m, it, d); break; }
@@ -321,10 +337,14 @@ void Elab::bindBodies(Scope* s) {
     case IK::Specify: bindSpecify(s, it); break;
     default: break; } } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; if (!diag.errors) throw; } }
   for (Symbol* y : s->order) if (y->k == Symbol::Net && y->vd) { VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; if (!v->init || (y->isPort && y->dir == Dir::In)) continue; try { BX* l = symRef(y, y->loc, s); contAssign(s, l, assignConv(bind(v->init, s, y->ty), y->ty, y->loc, "net initialization"), nullptr, v->str0, v->str1, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
-  for (Scope* c : s->kids) if (c->k != Scope::Func && c->k != Scope::Class && c->k != Scope::Block && c->k != Scope::ClockingB) bindBodies(c);
+  vector<ProcDef> mine; mine.swap(procs); procs.swap(before); vector<Scope*> gens, sub; for (Scope* c : s->kids) if (c->k != Scope::Func && c->k != Scope::Class && c->k != Scope::Block && c->k != Scope::ClockingB) (c->k == Scope::GenBlk ? gens : sub).push_back(c);
+  for (size_t i = 0, j; i < sub.size(); i = j) { for (j = i + 1; j < sub.size() && sub[j]->inst == sub[i]->inst; j++) {} std::stable_sort(sub.begin() + (long)i, sub.begin() + (long)j, [](Scope* a, Scope* b) { return a->arrIdx < b->arrIdx; }); }   // 인스턴스 배열은 번호가 작은 것부터
+  for (Scope* c : gens) bindBodies(c); for (Scope* c : sub) bindBodies(c);
+  procs.insert(procs.end(), mine.begin(), mine.end());
 }
-Code* Elab::initCode() {   // 변수 초기값을 시각 0의 첫 동작으로 대입
+Code* Elab::initCode(Scope* only) {   // 변수 초기값 대입. only: Verilog-2005에서 이 스코프의 초기값만(initial처럼 이벤트를 낸다)
+  std::unordered_set<Scope*> own; if (!only) for (auto& p : procs) if (p.kind == T::kw_var) own.insert(p.sc);
   Code* c = new Code; c->name = "init"; c->fi = new FrameInfo; c->scope = unit; CodeGen g{}; g.c = c; g.sc = unit; g.fi = c->fi; curFi = c->fi;
-  for (size_t i = 0; i < inits.size(); i++) { auto& [y, s] = inits[i]; try { g.sc = s; VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; BX* l = mk(BO::Sig, y->ty, y->loc); l->sig = y->sig; l->sym = y; BX* r = assignConv(bind(v->init, s, y->ty), y->ty, y->loc, "initialization"); assignBX(g, l, r, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
+  for (size_t i = 0; i < inits.size(); i++) { auto& [y, s] = inits[i]; if (only ? initScope(s) != only : own.count(initScope(s)) > 0) continue; try { g.sc = s; VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; BX* l = mk(BO::Sig, y->ty, y->loc); l->sig = y->sig; l->sym = y; BX* r = assignConv(bind(v->init, s, y->ty), y->ty, y->loc, "initialization"); assignBX(g, l, r, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
   emit(g, Op::End, {}); return c;
 }

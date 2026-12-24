@@ -85,6 +85,27 @@ void CaNode::run() {
   if (dly) { delayed(Value::mkWide(w, d)); return; } drive(d);
 }
 
+void CaNode::early() {   // 시각 0, 스레드가 시작하기 전
+  if (dly && isInt) drive(last.words()); if (!late) { fire(); return; }
+  if (!konst && !dly && isInt && !isIv) { Value x = Value::mkX(w); drive(x.words()); }
+}
+void CaNode::start() {   // 시각 0, always @(...)가 기다리기 시작한 뒤: 상수를 전파한다
+  if (!late) return; late = false; if (init) { drive(last.words()); never = false; } fire();
+}
+static bool hasUnsized(const BX* b) { if (b->isConst) return b->unsized; if (b->op != BO::Bin && b->op != BO::Un && b->op != BO::Conv) return false; for (const BX* k : b->k) if (k && hasUnsized(k)) return true; return false; }
+static void caKind(const BX* b, bool& imm, bool& cst) {   // Icarus의 functor 종류를 따라 즉시 전파할 식인지, 상수가 섞였는지 본다
+  if (b->isConst) { cst = true; return; }
+  switch (b->op) {
+    case BO::Sig: return;
+    case BO::Concat: case BO::Elem: case BO::Field: break;
+    case BO::Repl: caKind(b->k.back(), imm, cst); return;
+    case BO::Conv: { const BX* a = b->k[0]; if (a->ty->bits() && b->ty->bits()) { if (b->ty->w < a->ty->w) { bool ar = a->op == BO::Bin && (a->t == T::Plus || a->t == T::Minus || a->t == T::Star); if (!ar || !hasUnsized(a)) imm = false; } else if (b->ty->w > a->ty->w && !a->ty->sg) cst = true; } break; }
+    case BO::Un: if (b->t == T::Tilde) imm = false; else if (b->t == T::Minus) cst = true; break;
+    case BO::Bin: switch (b->t) { case T::And: case T::Or: case T::Xor: case T::Xnor: case T::AndAnd: case T::OrOr: imm = false; cst = true; break; case T::Shl: case T::Shr: case T::AShl: case T::AShr: if (b->k[1]->isConst) imm = false; break; default: break; } break;
+    default: imm = false; }
+  for (const BX* k : b->k) if (k) caKind(k, imm, cst);
+}
+
 // ---------------------------------------------------------------- 만들기
 DelaySpec* Elab::delaySpec(vector<Expr*>* d, Scope* s) {
   if (!d || d->empty()) return nullptr; auto* r = new DelaySpec; r->sc = s; for (Expr* e : *d) { BX* b = bind(e, s); if (b->ty->isReal()) b = conv(b, tyReal, e->loc); else if (!b->ty->bits()) { err(e->loc, "delay must be a number"); throw CompileError{}; } if (r->n < 3) { r->sg[r->n] = b->ty->sg; r->d[r->n++] = lower(b); } } return r;
@@ -106,7 +127,7 @@ void Elab::contAssign(Scope* s, BX* l, BX* r, vector<Expr*>* delay, T s0, T s1, 
     Code* c = new Code; c->scope = s; c->name = "assign"; c->fi = new FrameInfo; CodeGen g{}; g.c = c; g.sc = s; g.fi = c->fi; FrameInfo* sf = curFi; curFi = c->fi; vector<BX*> t; lvTargets(l, t); for (BX* b : t) { Signal* q; u32 a1, a2; i64 a3; bool a4; if (sigRef(b, q, a1, a3, a2, a4)) q->contDriven = true; } BX* lv = l; assignBX(g, lv, r, loc); EvCtl* e = levelCtl({r}, loc); emit(g, Op::WaitEv, loc).p = e; emit(g, Op::Jmp, loc).t = 0; curFi = sf; procs.push_back({c, s, T::kw_assign, loc}); return; }
   auto* n = new CaNode; n->rhs = lower(r); n->w = l->ty->w; n->isInt = l->ty->bits(); n->dly = delaySpec(delay, s); n->deps = dp; vector<BX*> t; lvTargets(l, t); u32 off = l->ty->w;
   if (!n->isInt) driveNet(l->op == BO::Conv ? l->k[0] : l, n, 0, s0, s1, loc); else for (BX* b : t) { if (b->op == BO::StrIdx || b->op == BO::Slice) { err(loc, "invalid target of a continuous assignment"); throw CompileError{}; } off -= b->ty->w; BX* q = b; while (!q->k.empty()) q = q->k[0]; VarDecl* v = q->sym && q->sym->k == Symbol::Net ? q->sym->vd : nullptr; if (v && v->netDelay && !v->init) { DelaySpec* nd = delaySpec(v->netDelay, q->sym->sc); if (!n->dly) n->dly = nd; else n->dly->add = nd; } driveNet(b, n, off, s0, s1, loc); }
-  if (n->isInt) n->last = Value::mkX(n->w); cas.push_back(n);
+  if (n->isInt) n->last = Value::mkX(n->w); n->imm = true; caKind(r, n->imm, n->late); n->konst = r->isConst; if (n->dly) n->imm = false; cas.push_back(n);
 }
 
 // ---------------------------------------------------------------- 게이트
@@ -135,7 +156,7 @@ void Elab::gate(Scope* s, Item* it) {
     for (int i = 0; i < std::max(1, n); i++) {
       auto in = [&](size_t q) -> BX* { if (!a[q]) return mkConst(Value::mkZ(1), tyLogic, d.loc); return term(this, a[q], i, n, d.loc); }; auto out = [&](size_t q) -> BX* { return a[q] ? term(this, a[q], i, n, d.loc) : nullptr; };
       dly = delaySpec(it->delay, s);
-      auto add = [&](BX* o, Ex* e, bool isIv, vector<Dep> dp, T x0, T x1) { if (!o) return; if (!isLv(o)) { err(d.loc, "gate output must be a net"); throw CompileError{}; } auto* c = new CaNode; c->rhs = e; c->isIv = isIv; c->w = isIv ? 8 : 1; c->dly = dly; c->deps = std::move(dp); c->last = isIv ? Value::mkInt(8, iv(-6, 6)) : Value::mkX(1); driveNet(o, c, 0, x0, x1, d.loc); if (c->t[0].drv) { c->t[0].drv->isIv = isIv; if (!(c->t[0].l.sig->flags & SF_NET) && o->op != BO::Sig && false) {} } cas.push_back(c); };
+      auto add = [&](BX* o, Ex* e, bool isIv, vector<Dep> dp, T x0, T x1) { if (!o) return; if (!isLv(o)) { err(d.loc, "gate output must be a net"); throw CompileError{}; } auto* c = new CaNode; c->rhs = e; c->konst = dp.empty(); c->late = c->konst || k == T::kw_and || k == T::kw_nand || k == T::kw_or || k == T::kw_nor || k == T::kw_xor || k == T::kw_xnor; c->imm = !dly && (k == T::kw_pullup || k == T::kw_pulldown); c->isIv = isIv; c->w = isIv ? 8 : 1; c->dly = dly; c->deps = std::move(dp); c->last = isIv ? Value::mkInt(8, iv(-6, 6)) : Value::mkX(1); driveNet(o, c, 0, x0, x1, d.loc); if (c->t[0].drv) { c->t[0].drv->isIv = isIv; if (!(c->t[0].l.sig->flags & SF_NET) && o->op != BO::Sig && false) {} } cas.push_back(c); };
       switch (k) {
         case T::kw_and: case T::kw_nand: case T::kw_or: case T::kw_nor: case T::kw_xor: case T::kw_xnor: { need_(2, 100000); T op = k == T::kw_and || k == T::kw_nand ? T::And : k == T::kw_or || k == T::kw_nor ? T::Or : T::Xor; BX* e = binop(op, in(1), mkConst(Value::mkInt(1, op == T::And), tyLogic, d.loc), d.loc); for (size_t q = 2; q < na; q++) e = binop(op, e, in(q), d.loc); if (k == T::kw_nand || k == T::kw_nor || k == T::kw_xnor) { BX* u = mk(BO::Un, tyLogic, d.loc, {e}); u->t = T::Tilde; e = fold(u); } vector<Dep> dp; deps(e, dp); add(out(0), lower(e), false, dp, s0, s1); break; }
         case T::kw_buf: case T::kw_not: { need_(2, 100000); BX* x = in(na - 1); BX* e; if (k == T::kw_buf) e = binop(T::Xor, x, mkConst(Value::mkInt(1, 0), tyLogic, d.loc), d.loc); else { BX* u = mk(BO::Un, tyLogic, d.loc, {x}); u->t = T::Tilde; e = fold(u); } for (size_t q = 0; q + 1 < na; q++) { vector<Dep> dp; deps(e, dp); add(out(q), lower(e), false, dp, s0, s1); } break; }
@@ -173,7 +194,7 @@ void Elab::udpInst(Scope* s, ModuleDecl* u, Item* it, const InstDecl& d) {
   if (d.conns.size() != ni + 1) { err(d.loc, "primitive '%s' expects %zu terminals but got %zu", u->name->c_str(), ni + 1, d.conns.size()); return; } int n = instCount(this, d, s); vector<BX*> a; for (auto& c : d.conns) { if (!c.e) { a.push_back(nullptr); continue; } implicitNets(c.e, s); a.push_back(bind(c.e, s)); } vector<Expr*> dl; for (auto& p : it->params) if (p.e) dl.push_back(p.e);
   for (int i = 0; i < std::max(1, n); i++) {
     auto* e = new UdpEx; e->w = 1; e->t = t; e->prev = string(ni, 'x'); e->st = u->udpHasInit ? (u->udpInit == 1 ? '1' : u->udpInit == 0 ? '0' : 'x') : 'x'; auto* c = new CaNode; for (size_t q = 1; q <= ni; q++) { BX* b = a[q] ? term(this, a[q], i, n, d.loc) : mkConst(Value::mkZ(1), tyLogic, d.loc); e->in.push_back(lower(b)); deps(b, c->deps); }
-    c->rhs = e; c->w = 1; c->last = Value::mkX(1); if (u->udpHasInit && u->udpSeq) c->last = Value::mkInt(1, u->udpInit == 1), c->init = true; auto* dv = dl.empty() ? nullptr : new vector<Expr*>(dl); c->dly = delaySpec(dv, s); if (!a[0]) continue; BX* o = term(this, a[0], i, n, d.loc); driveNet(o, c, 0, it->str0, it->str1, d.loc); cas.push_back(c); }
+    c->rhs = e; c->w = 1; c->last = Value::mkX(1); if (u->udpHasInit && u->udpSeq) c->last = Value::mkInt(1, u->udpInit == 1), c->init = c->late = c->konst = true; auto* dv = dl.empty() ? nullptr : new vector<Expr*>(dl); c->dly = delaySpec(dv, s); if (!a[0]) continue; BX* o = term(this, a[0], i, n, d.loc); driveNet(o, c, 0, it->str0, it->str1, d.loc); cas.push_back(c); }
 }
 
 // ---------------------------------------------------------------- 마무리

@@ -24,7 +24,7 @@ void Parser::directive() {
     const string& a = *t.aux; noDefNet = false;
     static const std::map<string, T> m = {{"wire", T::kw_wire}, {"tri", T::kw_tri}, {"tri0", T::kw_tri0}, {"tri1", T::kw_tri1}, {"wand", T::kw_wand}, {"triand", T::kw_triand}, {"wor", T::kw_wor}, {"trior", T::kw_trior}, {"trireg", T::kw_trireg}, {"uwire", T::kw_uwire}};
     if (a == "none") noDefNet = true; else if (m.count(a)) defNet = m.at(a); else errorAt(t.loc, "`default_nettype: invalid net type '%s'", a.c_str());
-  } else if (n == "resetall") { defNet = T::kw_wire; noDefNet = false; hasTs = false; unitExp = precExp = -9; cell = false; unconn = T::Eof; }
+  } else if (n == "resetall") { defNet = T::kw_wire; noDefNet = false; hasTs = false; unitExp = precExp = 0; cell = false; unconn = T::Eof; }
   else if (n == "celldefine") cell = true; else if (n == "endcelldefine") cell = false;
   else if (n == "unconnected_drive") { if (*t.aux == "pull0") unconn = T::kw_pull0; else if (*t.aux == "pull1") unconn = T::kw_pull1; else errorAt(t.loc, "`unconnected_drive: pull0 or pull1 expected"); }
   else if (n == "nounconnected_drive") unconn = T::Eof;

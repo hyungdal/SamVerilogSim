@@ -101,9 +101,12 @@ static void memWrite(Frame* f, SrcLoc loc, const string& name, bool hex, const s
 }
 
 // ---------------------------------------------------------------- $monitor
-struct Monitor : Waiter { vector<FmtArg> a; char def; Scope* sc; SrcLoc loc; string name; Ex* fd = nullptr; bool dirty = false, once = false, reg = false; vector<Dep> deps; void fire() override { dirty = true; } };
-static Monitor* curMon = nullptr; static bool monOn = true; static vector<Monitor*> fmons; static bool monHook = false;
-static void monStep() { auto pr = [](Monitor* m) { if (!m->dirty) return; m->dirty = false; string s = formatArgs(m->a, 0, m->def, nullptr, m->sc, m->loc, m->name.c_str(), false) + "\n"; u32 fd = 1; if (m->fd) fd = (u32)m->fd->ev(nullptr).a; outStr(fd, s); }; if (curMon && (monOn || curMon->once)) { curMon->once = false; pr(curMon); } for (auto* m : fmons) pr(m); }
+struct Monitor : Waiter { vector<FmtArg> a; char def; Scope* sc; SrcLoc loc; string name; Ex* fd = nullptr; bool dirty = false, reg = false; vector<Dep> deps; void fire() override; void later(); };
+static Monitor* curMon = nullptr; static bool monOn = true;
+void Monitor::fire() { if (fd || (this == curMon && monOn)) later(); }
+void Monitor::later() {   // 처음 바뀐 때에 예약해 $strobe와의 순서를 지킨다
+  if (dirty) return; dirty = true; sim.postponed.push_back([this] { dirty = false; if (!fd && this != curMon) return; string s = formatArgs(a, 0, def, nullptr, sc, loc, name.c_str(), false) + "\n"; outStr(fd ? (u32)fd->ev(nullptr).a : 1, s); });
+}
 
 // ---------------------------------------------------------------- task 만들기
 static const std::unordered_set<string> ignored = {"$assertoff", "$asserton", "$assertkill", "$assertcontrol", "$assertpasson", "$assertpassoff", "$assertfailon", "$assertfailoff", "$assertnonvacuouson", "$assertvacuousoff", "$dumplimit", "$dumpflush", "$sdf_annotate", "$set_coverage_db_name", "$load_coverage_db", "$dumpports", "$dumpportson", "$dumpportsoff", "$dumpportsall", "$dumpportslimit", "$dumpportsflush", "$fsdbDumpfile", "$fsdbDumpvars", "$vcdpluson", "$log", "$nolog", "$key", "$nokey", "$showvariables", "$showscopes", "$reset"};
@@ -122,8 +125,8 @@ void Elab::sysTask(CodeGen& g, Expr* e) {
     Ex* fd = nullptr; if (f) { need(1, 100000); fd = num(0); } auto v = fmt(f); put([=](Frame* fr, Thread*) { retain(fr); u32 d = fd ? (u32)fd->ev(fr).a : 1; sim.postponed.push_back([=] { outStr(d, formatArgs(v, 0, c, fr, s, l, n.c_str(), false) + "\n"); release(fr); }); return 0; }); return; }
   for (int f = 0; f < 2; f++) if (string stem = f ? "$fmonitor" : "$monitor"; n.rfind(stem, 0) == 0 && (c = baseOf(n, stem.c_str()))) {
     auto* m = new Monitor; if (f) { need(1, 100000); m->fd = num(0); } m->a = fmt(f); m->def = c; m->sc = s; m->loc = l; m->name = n; for (auto& a : m->a) if (a.b && a.e) { deps(a.b, m->deps); if (usesFrame(a.b)) { err(l, "automatic variables cannot be used in %s", n.c_str()); throw CompileError{}; } }
-    put([=](Frame*, Thread*) { if (!monHook) { monHook = true; sim.stepEnd.push_back(monStep); } if (!m->reg) { m->reg = true; for (auto& d : m->deps) if (d.sig) addDep(d, m); } m->dirty = true; if (f) { if (std::find(fmons.begin(), fmons.end(), m) == fmons.end()) fmons.push_back(m); } else curMon = m; return 0; }); return; }
-  if (n == "$monitoron" || n == "$monitoroff") { need(0, 0); bool on = n == "$monitoron"; put([=](Frame*, Thread*) { monOn = on; if (curMon) { if (on) curMon->dirty = true; else curMon->once = curMon->dirty; } return 0; }); return; }
+    put([=](Frame*, Thread*) { if (!m->reg) { m->reg = true; for (auto& d : m->deps) if (d.sig) addDep(d, m); } if (!f) curMon = m; m->later(); return 0; }); return; }
+  if (n == "$monitoron" || n == "$monitoroff") { need(0, 0); bool on = n == "$monitoron"; put([=](Frame*, Thread*) { monOn = on; if (curMon && on) curMon->later(); return 0; }); return; }
   if (n == "$finish" || n == "$stop" || n == "$exit") {
     need(0, 1); Ex* a = na ? num(0) : nullptr; put([=](Frame* fr, Thread* t) { if (n == "$exit") { (void)t; programExit(s); return sim.finished ? 3 : 0; } int k = a ? (int)a->ev(fr).a : 1; if (k) outStr(1, strf("%s: %s called at %llu (%s)\n", locStr(l).c_str(), n.c_str(), (unsigned long long)sim.now, precStr(sim.prec).c_str())); sim.finish(0); return 3; }); return; }
   if (n == "$fatal" || n == "$error" || n == "$warning" || n == "$info") {

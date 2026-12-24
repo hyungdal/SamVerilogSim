@@ -13,7 +13,7 @@ struct Parser {
   vector<Token> toks; size_t p = 0; ParseResult& res; bool fromLib = false;
   bool noLe = false, noArrow = false, noIndex = false, noParam = false, noWith = false, allowMtm = false;
   // 지시어 상태
-  int unitExp = -9, precExp = -9; bool hasTs = false; T defNet = T::kw_wire; bool noDefNet = false, cell = false; T unconn = T::Eof;
+  int unitExp = 0, precExp = 0; bool hasTs = false; T defNet = T::kw_wire; bool noDefNet = false, cell = false; T unconn = T::Eof;
   vector<ast::ModuleDecl*> modStack;
 
   Parser(vector<Token> t, ParseResult& r) : toks(std::move(t)), res(r) {}

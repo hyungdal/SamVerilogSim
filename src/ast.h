@@ -161,7 +161,7 @@ struct ModuleDecl {
   Atom name; SrcLoc loc; int life = 0; bool isMacro = false, isExtern = false, cell = false;
   vector<VarDecl*> params; bool hasParamPorts = false; vector<Port> ports; bool ansi = false, portStar = false;
   vector<Item*> items; vector<Item*> headerImports;
-  int unitExp = -9, precExp = -9; bool hasTimescale = false; T defaultNet = T::kw_wire; bool noDefaultNet = false; T unconnDrive = T::Eof;
+  int unitExp = 0, precExp = 0; bool hasTimescale = false; T defaultNet = T::kw_wire; bool noDefaultNet = false; T unconnDrive = T::Eof;
   // UDP
   bool udpSeq = false; vector<UdpRow> rows; int udpInit = -1; bool udpHasInit = false;
   bool isTop = false; int instCount = 0; ModuleDecl* outer = nullptr; bool fromLib = false;

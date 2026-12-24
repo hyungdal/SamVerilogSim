@@ -178,6 +178,7 @@ struct NewCopyEx : ValEx { Ex* e; NewCopyEx(Ex* x) : e(x) {} void evv(Frame* f, 
 struct OutT { Lx* l; u32 off, w; HoldEx* hold; };
 struct CallArg { ast::Dir dir; Type* ty; u32 slot; Signal* sig; Ex* in = nullptr; Lx* out = nullptr; vector<OutT>* targets = nullptr; Ex* outConv = nullptr; };
 struct CallEx : ValEx {
+  bool nest = false;   // 인자 식 안에 함수 호출이 있다
   FuncInfo* fn; Ex* self = nullptr; bool virt = false; Atom vifName = nullptr; vector<CallArg> args; Type* ret = nullptr; SrcLoc loc;
   Frame* enter(Frame* f, FuncInfo*& tgt, ClassObj* obj = nullptr); void leave(Frame* f, Frame* c, FuncInfo* tgt);
   V2 ev(Frame* f) override; void evv(Frame* f, Value& o) override; void evw(Frame* f, u64* d) override { Value t; evv(f, t); wv::copy(d, t.words(), t.w); }
