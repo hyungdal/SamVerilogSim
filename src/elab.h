@@ -1,0 +1,125 @@
+// Elaboration: 계층 생성, 이름/타입 결정, 식과 문장을 실행 노드로 변환
+#pragma once
+#include "rt.h"
+#include "parser.h"
+
+struct BX;
+struct Symbol {
+  enum K : u8 { Param, Var, Net, TypeS, Func, ScopeS, ScopeArr, EnumC, ClassS, Genvar, Local, Prop, Modport, Clocking, Property, Sequence, Let, CoverG, FwdType, NetType, ClockVar, Specparam } k = Var;
+  Atom name = nullptr; SrcLoc loc; Scope* sc = nullptr; u8 state = 0;     // 0 미결정, 1 결정 중, 2 완료
+  ast::VarDecl* vd = nullptr; ast::TypeSpec* ts = nullptr; const vector<ast::Dim>* dims = nullptr; ast::Item* item = nullptr;
+  Type* ty = nullptr; Value val; bool unsizedParam = false;
+  Signal* sig = nullptr; FuncInfo* fn = nullptr; Scope* scope = nullptr; vector<Scope*> arr; i64 al = 0, ar = 0;
+  FrameInfo* fi = nullptr; u32 slot = 0; u32 idx = 0; ClassType* cls = nullptr; ast::ClassDecl* cdecl = nullptr; std::unordered_map<string, ClassType*>* specs = nullptr;
+  bool isRef = false, isConst = false, isPort = false, isStatic = false, isLocalAcc = false, isProt = false, waited = false, implicitNet = false, usedProc = false, ansi = false; ast::Dir dir = ast::Dir::None;
+  bool hasOvr = false; Value ovr; Type* ovrTy = nullptr; bool ovrUnsized = false; ast::Expr* ovrE = nullptr; Scope* ovrSc = nullptr;
+  BX* alias = nullptr;                 // foreach 변수나 let 인자처럼 식으로 대체되는 이름
+  void* aux = nullptr; Scope* modportScope = nullptr; Atom viaModport = nullptr; ast::VarDecl* vd2 = nullptr; ast::EnumItem* ei = nullptr;
+};
+
+struct Import { Scope* pkg; };
+struct PortInfo { Atom name; Symbol* sym; ast::Expr* e; ast::Dir dir; SrcLoc loc; ast::VarDecl* vd; bool isIf = false; };
+struct PendDefparam { vector<std::pair<Atom, vector<i64>>> path; ast::Expr* val; Scope* sc; SrcLoc loc; bool* used; };
+struct Scope : Obj {
+  enum K : u8 { Root, Unit, Package, Module, Interface, Program, GenBlk, Block, Func, Class, Checker, ClockingB } k = Module;
+  Atom name = nullptr; Scope* parent = nullptr; Scope* lex = nullptr; ast::ModuleDecl* mod = nullptr; SrcLoc loc;
+  std::unordered_map<Atom, Symbol*> syms; vector<Symbol*> order; vector<Import> stars; vector<Scope*> kids; std::unordered_map<Atom, Symbol*> exported;
+  int unitExp = -9, precExp = -9; ClassType* cls = nullptr; FuncInfo* fn = nullptr; FrameInfo* fi = nullptr;  // fi: 자동 변수가 놓이는 프레임(없으면 정적)
+  bool automatic_ = false; i64 arrIdx = 0; bool isArr = false; int genCount = 0; bool isProgram = false;
+  std::unordered_map<const ast::Stmt*, Scope*> blocks; vector<PendDefparam> defparams;
+  vector<ast::Item*> work; vector<PortInfo> ports; std::unordered_map<const void*, FrameInfo*> fis; const ast::InstDecl* inst = nullptr; Scope* connScope = nullptr; i64 connIdx = -1; u32 connN = 1;
+  Symbol* defClocking = nullptr; ast::Expr* defDisable = nullptr; const void* codeKey = nullptr; vector<ast::Item*> covItems;
+  Scope* modScope() { Scope* s = this; while (s->k == GenBlk || s->k == Block || s->k == Func || s->k == ClockingB) s = s->parent; return s; }
+  bool procedural() const { return k == Block || k == Func; }
+};
+
+struct ConstraintInfo { Atom name; ast::ConstraintDecl* d; Scope* sc; ClassType* cls; int idx; bool isStatic; };
+struct ClassType {
+  Atom name; ast::ClassDecl* decl; Symbol* sym; Scope* scope = nullptr; ClassType* base = nullptr; Type* ty = nullptr; vector<Symbol*> props; vector<FuncInfo*> vt; std::unordered_map<Atom, int> vidx;
+  FuncInfo* ctor = nullptr; vector<ClassType*> ifaces; u8 layout = 0; bool isVirtual = false; vector<ConstraintInfo> cons; string specName; vector<ast::VarDecl*> dummy; int id = 0; bool bodies = false; u32 objSeq = 0;
+  void* randInfo = nullptr; int builtin = 0;    // 1 mailbox, 2 semaphore, 3 process
+  vector<Value> propInit; bool initReady = false; Type* mboxT = nullptr;
+};
+
+enum class BO : u8 {
+  Const, Sig, Local, Prop, This, Elem, Field, Sel, StrIdx, VifSig, Un, Bin, Cond, Concat, Repl, Stream, Conv, Call, Sys, Method, New, NewArr, NewCopy, Inside, AssignE, IncDec,
+  Agg, Slice, TypeR, ScopeR, Dollar, Null, SuperR, ModR, StrCat, PatDefault, Func, Assoc, Clk, Sampled, Match, TaggedE, Unbased, VMember, Randomize
+};
+struct BX {
+  BO op; Type* ty; SrcLoc loc; T t = T::Eof; vector<BX*> k; Value cv; bool isConst = false, unsized = false, paren = false, isLit = false;
+  Symbol* sym = nullptr; Signal* sig = nullptr; i64 n = 0, n2 = 0; u32 sw = 0; Atom name = nullptr; FuncInfo* fn = nullptr; void* aux = nullptr; bool flag = false, flag2 = false; ast::Expr* ast = nullptr; Scope* sc = nullptr;
+};
+
+struct NetLeaf { vector<struct Driver*> drv; Resolver* res = nullptr; };
+struct Driver { Signal* sig; u32 leaf; i64 lsb; u32 w; struct CaNode* ca = nullptr; u8 s0 = 6, s1 = 6; int idx = -1; Resolver* res = nullptr; };
+
+struct LoopCtx { vector<int> brk, cont; size_t frames; };
+struct CodeGen {   // 코드 하나를 만드는 동안의 상태
+  Code* c; Scope* sc; FrameInfo* fi; vector<LoopCtx> loops; vector<FrameInfo*> frames; FuncInfo* fn = nullptr; vector<int> rets; vector<std::pair<const void*, vector<int>>> blockExits; vector<size_t> blockDepth; int forkDepth = 0; vector<int> blockFork; bool isFinal = false, isComb = false;
+  vector<std::pair<SrcLoc, int>> dummy;
+};
+
+struct Elab {
+  ParseResult& pr; std::unordered_map<Atom, ast::ModuleDecl*> mods; std::unordered_map<Atom, Scope*> pkgs; std::unordered_map<Atom, ast::ModuleDecl*> pkgDecls;
+  Scope* unit = nullptr; Scope* root = nullptr; vector<Scope*> tops; vector<Scope*> insts; int minPrec = 100; bool hasForce = false;
+  vector<FuncInfo*> fnQueue; vector<ClassType*> classes; struct Init { Symbol* s; Scope* sc; }; vector<Init> inits; bool running = false; std::map<Atom, vector<ast::Item*>> binds; vector<std::pair<Scope*, ast::Item*>> bindInst;
+  std::unordered_set<ast::ModuleDecl*> instantiated;
+  std::unordered_map<ast::ModuleDecl*, Scope*> nested; vector<std::pair<Scope*, ast::Item*>> elabTasks; vector<Scope*> pkgOrder; std::unordered_set<string> libSeen; int defUnit = -9, defPrec = -9; std::map<std::pair<Scope*, Atom>, string> ovrTop;
+  struct PendCA { Scope* s; BX* l; BX* r; SrcLoc loc; }; vector<PendCA> pendCA, pendTran;
+  void outOfBody(Scope* s, const vector<ast::Item*>& items); void fillInst(Scope* s, const vector<ast::ParamArg>* params, SrcLoc l); void elabTask(Scope* s, ast::Item* it); string constFormat(const vector<ast::Expr*>& a, Scope* s); void tran(Scope* s, BX* a, BX* b, BX* ctl, T kind, SrcLoc l);
+  explicit Elab(ParseResult& r) : pr(r) {}
+
+  // 계층
+  void run(); void collect(ast::ModuleDecl* unitDecl); Scope* mkScope(Scope::K k, Atom name, Scope* parent, Scope* lex, SrcLoc l);
+  Scope* package(Atom n, SrcLoc l); void declareItems(Scope* s, const vector<ast::Item*>& items); void declareItem(Scope* s, ast::Item* it); void doGenerate(Scope* s, const vector<ast::Item*>& items); void genConstruct(Scope* s, ast::Item* it, int num);
+  Symbol* declare(Scope* s, Symbol::K k, Atom name, SrcLoc l); void declareVar(Scope* s, ast::VarDecl* v, ast::Item* it); void declareFunc(Scope* s, ast::Item* it); void addEnum(Scope* s, ast::TypeSpec* ts);
+  void enumsIn(Scope* s, ast::TypeSpec* ts);
+  void instantiate(Scope* parent, ast::Item* it); Scope* makeInst(ast::ModuleDecl* m, Atom name, Scope* parent, const vector<ast::ParamArg>* params, SrcLoc l, bool top); void declPorts(Scope* s, ast::ModuleDecl* m); void ifacePort(Scope* s, PortInfo& p, ast::VarDecl* d, size_t idx); ast::Expr* actualFor(Scope* s, size_t idx, bool& given); void blockScopes(Scope* s, ast::Stmt* st, bool aut, FrameInfo* fi); void declLocal(Scope* s, ast::VarDecl* v, bool aut, FrameInfo* fi); void procScopes(Scope* s, const vector<ast::Item*>& items);
+  void applyDefparams(Scope* inst); ast::ModuleDecl* findModule(Atom name, SrcLoc l); bool loadLib(Atom n);
+  void resolveAll(Scope* s); void connect(Scope* s); void connectPort(Scope* inst, PortInfo& port, ast::Expr* e, bool given); void implicitNets(ast::Expr* e, Scope* s); bool sigRef(BX* b, Signal*& s, u32& leaf, i64& lsb, u32& w, bool& part); void bindBodies(Scope* s); void link(Signal* s, Signal* to, u32 leaf, i64 lsb, u32 w, bool part);
+  void scanDrives(Scope* s); void noteDrive(Scope* s, ast::Expr* e); void finishNets(); vector<Signal*> netSigs; void runBinds();
+  void portNonAnsi(Scope* s, ast::ModuleDecl* m);
+
+  // 이름과 타입
+  Symbol* find(Scope* s, Atom name, bool hier = false); Symbol* findIn(Scope* s, Atom name); Symbol* findMember(ClassType* c, Atom name); Symbol* findUp(Scope* s, Atom name);
+  void resolve(Symbol* s); Type* type(ast::TypeSpec* t, Scope* s, bool allowVoid = false); Type* typeDims(Type* t, const vector<ast::Dim>& d, Scope* s, bool packed); Type* applyDim(Type* t, const ast::Dim& d, Scope* s, bool packed);
+  Type* typeOfExprName(ast::Expr* e, Scope* s, bool quiet); Type* structType(ast::TypeSpec* t, Scope* s); Type* enumType(ast::TypeSpec* t, Scope* s); std::map<std::pair<ast::TypeSpec*, Scope*>, Type*> typeCache;
+  Symbol* typeSymbol(ast::Expr* e, Scope* s, bool quiet); Symbol* scopedLookup(ast::Expr* e, Scope* s, bool quiet, Scope** outScope = nullptr);
+  ClassType* specialize(Symbol* s, const vector<ast::ParamArg>* args, Scope* argScope, SrcLoc l); void layout(ClassType* c); void queueBodies(ClassType* c); ClassType* builtinClass(const char* n);
+  Type* symType(Symbol* s, SrcLoc l); FuncInfo* sig(FuncInfo* f); void compileFn(FuncInfo* f); void need(FuncInfo* f); FuncInfo* findFunc(ClassType* c, Atom n);
+  bool isSub(const ClassType* a, const ClassType* b);
+
+  // 식
+  BX* bind(ast::Expr* e, Scope* s, Type* want = nullptr); BX* bindName(ast::Expr* e, Scope* s); BX* bindMember(ast::Expr* e, Scope* s); BX* memberOf(BX* b, Atom name, ast::Expr* e, Scope* s); BX* symRef(Symbol* y, SrcLoc l, Scope* from);
+  BX* bindIndex(ast::Expr* e, Scope* s); BX* bindCall(ast::Expr* e, Scope* s, Type* want); BX* bindSys(ast::Expr* e, Scope* s); BX* bindMethod(BX* obj, Atom name, ast::Expr* call, Scope* s); BX* callFunc(FuncInfo* f, BX* self, ast::Expr* call, Scope* s, bool isSuper, SrcLoc l, size_t firstArg = 1);
+  BX* bindPattern(ast::Expr* e, Scope* s, Type* want); BX* bindNew(ast::Expr* e, Scope* s, Type* want); BX* bindCast(ast::Expr* e, Scope* s); BX* bindStream(ast::Expr* e, Scope* s); BX* bindNumber(ast::Expr* e, bool allowUnbased); BX* bindBin(ast::Expr* e, Scope* s, Type* want); BX* bindUn(ast::Expr* e, Scope* s);
+  BX* sel(BX* b, BX* idx, SrcLoc l); BX* partSel(BX* b, i64 lsb, u32 w, SrcLoc l, Type* rt = nullptr); BX* dynSel(BX* b, BX* off, u32 w, SrcLoc l, Type* rt = nullptr);
+  BX* conv(BX* b, Type* t, SrcLoc l, bool isCast = false); BX* mk(BO op, Type* t, SrcLoc l, vector<BX*> k = {}); BX* mkConst(Value v, Type* t, SrcLoc l); BX* fold(BX* b); BX* toBool(BX* b);
+  BX* assignConv(BX* b, Type* t, SrcLoc l, const char* what = "assignment"); BX* boundInst(Symbol* y, SrcLoc l); BX* enumMethod(BX* b, Atom name, ast::Expr* call, Scope* s); bool isLv(BX* b); BX* bindRandomize(BX* obj, ast::Expr* call, Scope* s); BX* bindArrMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* bindStrMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
+  BX* bindClkVar(Symbol* y, BX* vif, SrcLoc l); BX* seqMethod(Symbol* y, Atom name, Scope* s, SrcLoc l); BX* aggSlice(BX* b, i64 lo, i64 n, bool dyn, BX* off, SrcLoc l);
+  Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; bool quietBind = false; Type* withTy = nullptr;
+  Ex* lower(BX* b); Ex* lowerCtx(BX* b, u32 w, bool sg); Ex* lowerBool(BX* b); Ex* lowerTo(BX* b, Type* t); Lx* lowerL(BX* b); Ex* lowerSys(BX* b); Ex* lowerMethod(BX* b); Ex* lowerCall(BX* b); Ex* lowerV(BX* b); Ex* lowerSel(BX* b);
+  void deps(BX* b, vector<Dep>& d, bool lhsIdx = false); void depsAst(ast::Stmt* st, Scope* s, vector<Dep>& d);
+  int vw(BX* b) { return b->ty->w; }
+
+  // 문장
+  Code* genProcess(Scope* s, ast::Stmt* st, const char* kind, bool comb); void stmt(CodeGen& g, ast::Stmt* st); void stmts(CodeGen& g, const vector<ast::Stmt*>& v); Instr& emit(CodeGen& g, Op op, SrcLoc l); void assign(CodeGen& g, ast::Expr* l, ast::Expr* r, T op, SrcLoc loc); void assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc); void nba(CodeGen& g, BX* l, Ex* r, SrcLoc loc, Ex* delay, EvCtl* ev, Ex* rep, Scope* sc);
+  EvCtl* evctl(const vector<ast::Expr*>& ev, Scope* s, SrcLoc l, bool isStatic); void evExpr(EvCtl* c, ast::Expr* e, Scope* s, bool isStatic, ast::Expr* extraIff = nullptr); void popTo(CodeGen& g, size_t depth); void blockDecls(CodeGen& g, Scope* s, const vector<ast::VarDecl*>& d); int newSlot(CodeGen& g, Type* t); Symbol* tempVar(CodeGen& g, Type* t); void callStmt(CodeGen& g, ast::Expr* e, bool isVoid); void sysTask(CodeGen& g, ast::Expr* e);
+  void loopBody(CodeGen& g, ast::Stmt* body, int contTarget); void foreachStmt(CodeGen& g, ast::Stmt* st); void caseStmt(CodeGen& g, ast::Stmt* st); void forkStmt(CodeGen& g, ast::Stmt* st); void taskCall(CodeGen& g, BX* c, SrcLoc l); void assertStmt(CodeGen& g, ast::Stmt* st); void randSeq(CodeGen& g, ast::Stmt* st);
+  void checkLhs(BX* l, bool nb, CodeGen& g, SrcLoc loc); vector<Symbol*> combWrites;
+  void initVar(CodeGen& g, Symbol* y); Code* initCode();
+  void contAssign(Scope* s, BX* l, BX* r, vector<ast::Expr*>* delay, T s0, T s1, SrcLoc loc); void gate(Scope* s, ast::Item* it); void udpInst(Scope* s, ast::ModuleDecl* u, ast::Item* it, const ast::InstDecl& d); void lvTargets(BX* l, vector<BX*>& out); struct DelaySpec* delaySpec(vector<ast::Expr*>* d, Scope* s);
+  void driveNet(BX* target, struct CaNode* ca, u32 off, T s0, T s1, SrcLoc loc);
+  void bindAssert(Scope* s, ast::Item* it, CodeGen* g = nullptr); void bindClocking(Symbol* y); void bindSpecify(Scope* s, ast::Item* it);
+  Type* covergroupType(Symbol* y); BX* coverMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* newCover(Type* t, ast::Expr* e, Scope* s);
+  void err(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
+};
+extern Elab* gElab;
+Value* leafValue(Signal* s, u32 leaf);
+inline ast::Expr* mkIdent(Atom n, SrcLoc l) { ast::Expr* e = new ast::Expr; e->k = ast::EK::Ident; e->name = n; e->loc = l; return e; }
+
+// 형식 문자열 출력
+struct FmtArg { BX* b; Ex* e; };
+struct SysCallEx;
+string formatValue(const Value& v, const Type* t, char conv, int width, bool zeroPad, bool left);
+string fmtP(const Value& v, const Type* t, bool nested = false);
