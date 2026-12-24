@@ -296,14 +296,21 @@ FuncInfo* Elab::sig(FuncInfo* f) {
   if (f->sigDone) return f; f->sigDone = true; if (!f->decl) return f; FuncDecl* d = f->decl; Scope* ps = f->scope;
   Scope* s = mkScope(Scope::Func, f->name, ps, ps, d->loc); s->fn = f; s->automatic_ = f->automatic_; s->cls = nullptr; FrameInfo* fi = new FrameInfo; f->fi = fi; s->fi = fi; f->body = s; f->isCtor = f->isCtor || *f->name == "new"; vector<BX*> sd; sd.swap(dollar); int sc = constOnly; constOnly = 0;
   for (Item* it : d->items) if (it->k == IK::Import || it->k == IK::Typedef) declareItem(s, it);
+  if (!f->isTask) { f->ret = d->ret ? type(d->ret, s, true) : tyVoid; if (f->isCtor) f->ret = tyVoid; }   // 반환 범위에서는 아직 인자 이름이 보이지 않는다
   for (VarDecl* v : d->ports) {
-    enumsIn(s, v->type); Type* t = typeDims(type(v->type, s), v->dims, s, false); VarDecl* vd = v; for (Item* it : d->items) if (it->k == IK::Var && it->var->name == v->name && !v->typeGiven) { t = typeDims(type(it->var->type, s), it->var->dims, s, false); if (!v->type->packed.empty()) { Type* t1 = type(v->type, s); if (t1->w == t->w && v->type->sign == 1) t = t1; } }
+    enumsIn(s, v->type); Type* t = typeDims(type(v->type, s), v->dims, s, false); VarDecl* vd = v; int body = 0; for (Item* it : d->items) if (it->k == IK::Var && it->var->name == v->name && !it->var->isParam) {
+      if (v->typeGiven || body++) { err(it->loc, "'%s' is already declared in this scope (%s)", v->name->c_str(), locStr(v->loc).c_str()); continue; }
+      Type* bt = type(it->var->type, s); portRange(v->loc, v->name, v->type, t, it->var->type, bt); if (v->type->sign == 1 && bt->bits() && !bt->sg && bt->k != Type::Enum && bt->k != Type::PStruct) { bt = new Type(*bt); bt->sg = true; } t = typeDims(bt, it->var->dims, s, false); }
     bool ref = v->dir == Dir::Ref || v->dir == Dir::ConstRef; if (ref && !f->automatic_ && !f->isStatic) err(v->loc, "ref arguments are only allowed in automatic functions and tasks");
     Symbol* y = declare(s, f->automatic_ || ref ? Symbol::Local : Symbol::Var, v->name, v->loc); y->vd = nullptr; y->ty = t; y->state = 2; y->isConst = v->dir == Dir::ConstRef; y->isRef = ref; y->dir = v->dir; if (y->k == Symbol::Local) { y->fi = fi; y->slot = fi->n; } else { Signal* g = new Signal; g->ty = t; g->sym = y; g->v = defVal(t); y->sig = g; } fi->n++; (void)vd;
     f->args.push_back({v->name, t, v->dir, y, v->init}); }
-  if (!f->isTask) { f->ret = d->ret ? type(d->ret, s, true) : tyVoid; if (f->isCtor) f->ret = tyVoid; }
   if (f->ret && f->ret->k != Type::Void) { Symbol* y = new Symbol; y->k = f->automatic_ ? Symbol::Local : Symbol::Var; y->name = f->name; y->loc = d->loc; y->sc = s; y->ty = f->ret; y->state = 2; if (y->k == Symbol::Local) { y->fi = fi; y->slot = fi->n; } else { Signal* g = new Signal; g->ty = f->ret; g->sym = y; g->v = defVal(f->ret); y->sig = g; } fi->n++; f->retSym = y; if (!s->syms.count(f->name)) s->syms[f->name] = y; }
   constOnly = sc; sd.swap(dollar); return f;
+}
+void Elab::fnDecls(FuncInfo* f) {   // 본문의 지역 선언과 안쪽 블록. 계층 이름으로 먼저 찾을 수도 있어 코드 생성과 분리했다
+  sig(f); Scope* s = f->body; if (!s || s->codeKey) return; FuncDecl* d = f->decl; s->codeKey = f;
+  for (Item* it : d->items) { if (it->k == IK::Import || it->k == IK::Typedef) continue; if (it->k == IK::Var && !it->var->isParam) { bool port = false; for (auto& a : f->args) if (a.name == it->var->name) port = true; if (port) continue; if (f->retSym && it->var->name == f->name) continue; declLocal(s, it->var, f->automatic_, f->fi); } else declareItem(s, it); }
+  for (Stmt* b : d->body) blockScopes(s, b, f->automatic_, f->fi);
 }
 void Elab::need(FuncInfo* f) { if (!f->compiled && !f->inFlight && f->decl) { f->inFlight = true; if (running) compileFn(f); else fnQueue.push_back(f); } }
 void Elab::compileFn(FuncInfo* f) {
@@ -311,7 +318,7 @@ void Elab::compileFn(FuncInfo* f) {
   if (d->dpi) { bindDpi(f); f->compiling = false; f->compiled = true; return; }
   if (d->isPure || (d->proto && !d->dpiExport)) { if (!d->isPure && !d->isExtern) {} else if (d->isExtern && f->cls) err(d->loc, "extern method '%s' has no body", f->name->c_str()); f->compiling = false; f->compiled = true; return; }
   Code* c = new Code; c->fi = f->fi; c->scope = s; c->name = *f->name; f->code = c; CodeGen g{}; g.c = c; g.sc = s; g.fi = f->fi; g.fn = f; FrameInfo* sf = curFi; curFi = f->fi; vector<BX*> sd; sd.swap(dollar); int sc = constOnly; constOnly = 0; bool sr = running; WithInfo* w = nullptr; (void)w; f->reads.clear(); g.log = &f->reads;
-  if (!s->codeKey) { s->codeKey = f; for (Item* it : d->items) { if (it->k == IK::Import || it->k == IK::Typedef) continue; if (it->k == IK::Var && !it->var->isParam) { bool port = false; for (auto& a : f->args) if (a.name == it->var->name) port = true; if (port) continue; if (f->retSym && it->var->name == f->name) continue; declLocal(s, it->var, f->automatic_, f->fi); } else declareItem(s, it); } for (Stmt* b : d->body) blockScopes(s, b, f->automatic_, f->fi); }
+  fnDecls(f);
   if (f->retSym && f->automatic_) { Instr& i = emit(g, Op::InitSlot, d->loc); i.t = (i32)f->retSym->slot; i.p = new Value(defVal(f->ret)); i.fl = f->ret->aggr() || f->ret->k == Type::Event; i.e2 = (Ex*)f->ret; }
   for (auto& a : f->args) if (f->automatic_ && a.dir == Dir::Out) { Instr& i = emit(g, Op::InitSlot, d->loc); i.t = (i32)a.sym->slot; i.p = new Value(defVal(a.ty)); i.fl = a.ty->aggr() || a.ty->k == Type::Event; i.e2 = (Ex*)a.ty; }
   if (f->isCtor && f->cls) ctorPrologue(g, f); blockDecls(g, s);

@@ -29,6 +29,7 @@ struct ForceStmt : Waiter, Runnable {
   void apply(bool claim); void drop(bool release);
 };
 struct ForceInfo { struct L { vector<ForceStmt*> f, a; Value shadow; }; std::map<u32, L> m; };
+bool isForced(Signal* s, u32 leaf, u32 bit, V2& under) { if (!s->force) return false; auto it = s->force->m.find(leaf); if (it == s->force->m.end() || bit >= it->second.f.size() || !it->second.f[bit]) return false; if (it->second.shadow.k == VK::Int) under = wv::bit(it->second.shadow.words(), it->second.shadow.w, bit); return true; }
 static bool shadowed(Signal* s) { return (s->flags & SF_NET) || s->contDriven; }
 // 강제된 비트는 이전 값을 지키도록 새 값을 고친다
 static bool forceMerge(Signal* s, u32 leaf, const Value& cur, Value& nv) {
@@ -56,10 +57,12 @@ static void releaseTargets(const vector<CaTarget>& t, bool isForce) {
 void Elab::forceStmt(CodeGen& g, ast::Stmt* st) {
   SrcLoc l = st->loc; bool isF = st->k == ast::SK::Force || st->k == ast::SK::Release, on = st->k == ast::SK::Force || st->k == ast::SK::ProcAssign; const char* what = isF ? "force" : "assign"; BX* lv = bind(st->e, g.sc); if (!isLv(lv)) { err(l, "invalid %s target", what); throw CompileError{}; }
   auto* f = new ForceStmt; f->isForce = isF; f->w = lv->ty->w; f->isInt = lv->ty->bits(); vector<BX*> t; lvTargets(lv, t); u32 off = lv->ty->w;
+  auto outside = [](BX* b) { for (; !b->k.empty(); b = b->k[0]) { if (b->op == BO::Elem && b->k[0]->ty->k == Type::Fixed && b->k[1]->isConst) { if (b->k[1]->cv.hasX()) return true; i64 i = b->k[0]->ty->pos(b->k[1]->cv.toI64(b->k[1]->ty->sg)); if (i < 0 || i >= (i64)b->k[0]->ty->count()) return true; } else if (b->op == BO::Sel && b->k.size() == 1 && (b->n + b->sw <= 0 || b->n >= (i64)b->k[0]->ty->w)) return true; } return false; };
   std::function<void(BX*, u32)> add = [&](BX* b, u32 o) {
+    if (outside(b)) { warnAt(l, "%s target is out of range and is ignored", what); return; }
     if (b->ty->aggr()) { err(l, "%s of an unpacked aggregate is not supported", what); throw CompileError{}; } Signal* s; u32 lf, w; i64 ls; bool p; if (!sigRef(b, s, lf, ls, w, p)) { BX* r = b; while (!r->k.empty() && r->op != BO::Prop) r = r->k[0]; if (r->op == BO::Sig && b->op == BO::Sel && b->k.size() == 1) { err(l, "%s target is out of range", what); throw CompileError{}; } err(l, "%s target must be a net or a static variable with constant selects", what); throw CompileError{}; }
-    if (!isF && ((s->flags & SF_NET) || (b->op != BO::Sig))) { err(l, (s->flags & SF_NET) ? "procedural assign target must be a variable" : "procedural assign target cannot be a bit or part select"); throw CompileError{}; }
-    CaTarget c{}; SigLx* lx = (SigLx*)lowerL(b->op == BO::Sel ? b->k[0] : b); BX* q = b; i64 add0 = 0; while (q->op == BO::Sel) { add0 += q->n; q = q->k[0]; } if (b->op == BO::Sel) { lx = (SigLx*)lowerL(q); } c.l = lx->l; if (b->op == BO::Sel) { c.l.lsb = (c.l.part ? c.l.lsb : 0) + add0; c.l.part = true; c.l.w = b->ty->w; } c.off = o; c.w = b->ty->w; f->t.push_back(c); };
+    if (!isF && (s->flags & SF_NET)) { err(l, "procedural assign target must be a variable"); throw CompileError{}; } if (!isF && on && b->op != BO::Sig) warnAt(l, "procedural assign to a bit or part select is not standard (10.6.1)");
+    CaTarget c{}; BX* q = b; i64 add0 = 0; while (q->op == BO::Sel) { add0 += q->n; q = q->k[0]; } lowerL(q)->loc(nullptr, c.l); if (b->op == BO::Sel) { c.l.lsb = (c.l.part ? c.l.lsb : 0) + add0; c.l.part = true; c.l.w = b->ty->w; } c.off = o; c.w = b->ty->w; f->t.push_back(c); };
   for (BX* b : t) { off -= b->ty->w; add(b, off); }
   if (!on) { Instr& i = emit(g, isF ? Op::Release : Op::Deassign, l); i.p = f; return; }
   BX* r = assignConv(bind(st->e2, g.sc, lv->ty), lv->ty, l); f->rhs = rd(g, r); if (usesFrame(r)) { err(l, "automatic variables cannot be used in %s", what); throw CompileError{}; } deps(r, f->deps); emit(g, isF ? Op::Force : Op::PAssign, l).p = f;

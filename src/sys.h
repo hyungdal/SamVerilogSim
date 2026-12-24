@@ -13,6 +13,7 @@ FmtArg mkArg(Elab* E, BX* b);
 struct FnEx : ValEx { std::function<void(Frame*, Value&)> fn; void evv(Frame* f, Value& o) override { fn(f, o); } V2 ev(Frame* f) override { Value t; fn(f, t); return t.v2(); } };
 struct FnTask : SysTask { std::function<int(Frame*, Thread*)> fn; int run(Frame* f, Thread* t) override { return fn(f, t); } };
 extern int tfUnit, tfPrec, tfWidth; extern string tfSuffix; void tfReset();
-void vcdFile(const string& n); void vcdVars(Elab* E, Scope* sc, const vector<BX*>& a, int levels); void vcdCtl(int op); void vcdClose();
+void vcdFile(const string& n); struct VcdItem { Scope* sc = nullptr; Symbol* sym = nullptr; Signal* sig = nullptr; Value* v = nullptr; const Type* t = nullptr; string name; };   // 스코프, 변수, 배열 원소 중 하나
+void vcdVars(const vector<VcdItem>& a, int levels); void vcdCtl(int op); void vcdClose();
 int distRandom(int* seed, const string& kind, int a, int b); int lrmRandom(int* seed);
 extern int gRandSeed;

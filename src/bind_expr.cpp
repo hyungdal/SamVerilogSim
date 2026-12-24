@@ -120,7 +120,7 @@ BX* Elab::plain(BX* b, Scope* s, Expr* e) {   // 함수 이름만 쓴 경우 인
 }
 BX* Elab::bindName(Expr* e, Scope* s) { return plain(nameRef(e, s), s, e); }
 BX* Elab::bindMember(Expr* e, Scope* s) {
-  BX* b = nameRef(e->a[0], s); if (b->op == BO::Func) { sig(b->fn); if (!b->fn->automatic_ && b->fn->body) if (Symbol* y = findIn(b->fn->body, e->name)) return symRef(y, e->loc, b->fn->body); b = plain(b, s, e->a[0]); }
+  BX* b = nameRef(e->a[0], s); if (b->op == BO::Func) { fnDecls(b->fn); if (!b->fn->automatic_ && b->fn->body) if (Symbol* y = findIn(b->fn->body, e->name)) return symRef(y, e->loc, b->fn->body); b = plain(b, s, e->a[0]); }
   return memberOf(b, e->name, e, s);
 }
 BX* Elab::memberOf(BX* b, Atom n, Expr* e, Scope* s) {

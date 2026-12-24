@@ -16,5 +16,6 @@ struct Resolver : Waiter {   // 드라이버가 여럿인 net 한 leaf
   bool plain = true; Value hold; vector<struct TranLink*> trans; bool queued = false; Value ext; vector<u8> extStr; bool hasExt = false;
   void fire() override {} void update(); void compute(u64* out, vector<u8>* st, bool withExt = true);
 };
-void netUpdate(Driver* d, const u64* v);
+void netUpdate(Driver* d, const u64* v); void countDrivers(Signal* s, u32 leaf, u32 bit, u32 cnt[3]);
+bool isForced(Signal* s, u32 leaf, u32 bit, V2& under);
 u8 strengthOf(T t, bool one);

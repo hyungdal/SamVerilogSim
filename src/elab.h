@@ -20,6 +20,7 @@ struct Symbol {
 
 struct Import { Scope* pkg; };
 struct PortInfo { Atom name; Symbol* sym; ast::Expr* e; ast::Dir dir; SrcLoc loc; ast::VarDecl* vd; bool isIf = false; };
+bool sameRange(const Type* a, const Type* b);
 struct PendDefparam { vector<std::pair<Atom, vector<i64>>> path; ast::Expr* val; Scope* sc; SrcLoc loc; bool* used; };
 struct Scope : Obj {
   enum K : u8 { Root, Unit, Package, Module, Interface, Program, GenBlk, Block, Func, Class, Checker, ClockingB } k = Module;
@@ -72,7 +73,7 @@ struct Elab {
   std::unordered_set<ast::ModuleDecl*> instantiated;
   std::unordered_map<ast::ModuleDecl*, Scope*> nested; vector<std::pair<Scope*, ast::Item*>> elabTasks; vector<Scope*> pkgOrder; std::unordered_set<string> libSeen; int defUnit = 0, defPrec = 0; std::map<std::pair<Scope*, Atom>, string> ovrTop;
   struct PendCA { Scope* s; BX* l; BX* r; SrcLoc loc; }; vector<PendCA> pendCA, pendTran;
-  void outOfBody(Scope* s, const vector<ast::Item*>& items); void fillInst(Scope* s, const vector<ast::ParamArg>* params, SrcLoc l); void elabTask(Scope* s, ast::Item* it); string constFormat(const vector<ast::Expr*>& a, Scope* s); void tran(Scope* s, BX* a, BX* b, BX* ctl, T kind, SrcLoc l);
+  void outOfBody(Scope* s, const vector<ast::Item*>& items); void fillInst(Scope* s, const vector<ast::ParamArg>* params, SrcLoc l); void elabTask(Scope* s, ast::Item* it); string constFormat(const vector<ast::Expr*>& a, Scope* s); void tran(Scope* s, BX* a, BX* b, BX* ctl, T kind, SrcLoc l, bool port = false);
   explicit Elab(ParseResult& r) : pr(r) {}
 
   // 계층
@@ -110,7 +111,7 @@ struct Elab {
   void deps(BX* b, vector<Dep>& d, bool lhsIdx = false); void depsAst(ast::Stmt* st, Scope* s, vector<Dep>& d);
   int vw(BX* b) { return b->ty->w; }
 
-  Ex* lowerSelf(BX* b); Ex* extend(Ex* e, u32 from, u32 to, bool sg); Ex* sigEx(Signal* s, u32 leaf, Type* t); IdxEv idxEv(BX* b); int depthOf(Symbol* y); bool depFn = false; vector<FuncInfo*> depSeen;
+  Ex* lowerSelf(BX* b); Ex* extend(Ex* e, u32 from, u32 to, bool sg); Ex* sigEx(Signal* s, u32 leaf, Type* t); IdxEv idxEv(BX* b); void fnDecls(FuncInfo* f); void lateDefparam(PendDefparam& d); void portRange(SrcLoc l, Atom n, ast::TypeSpec* ps, const Type* pt, ast::TypeSpec* bs, const Type* bt); int depthOf(Symbol* y); bool depFn = false; vector<FuncInfo*> depSeen;
 
   vector<struct OutT>* outTargets(BX* v, Type* formal, Ex*& cv); Ex* lowerClk(BX* b); Ex* lowerRandomize(BX* b); void fnDeps(FuncInfo* f, vector<Dep>& d); void clkDeps(BX* b, vector<Dep>& d);
 

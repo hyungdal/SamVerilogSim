@@ -58,6 +58,9 @@ BX* Elab::bindSys(Expr* e, Scope* s) {
   if (n == "$fgets") { need(2, 2); return sys(tyInteger, {lvArg(0), bitsArg(1)}); } if (n == "$ferror") { need(1, 2); vector<BX*> k{bitsArg(0)}; if (na > 1) k.push_back(lvArg(1)); return sys(tyInteger, k); }
   if (n == "$fscanf" || n == "$sscanf") { if (na < 2) need(2, 2); vector<BX*> k{n[1] == 'f' ? bitsArg(0) : conv(arg(0), tyString, l), conv(arg(1), tyString, l)}; for (size_t i = 2; i < na; i++) k.push_back(lvArg(i)); return sys(tyInteger, k); }
   if (n == "$fread") { need(2, 4); vector<BX*> k{lvArg(0), bitsArg(1)}; for (size_t i = 2; i < na; i++) k.push_back(arg(i)); return sys(tyInteger, k); }
+  if (n == "$countdrivers") {
+    need(1, 6); vector<BX*> k; for (size_t i = 0; i < na; i++) k.push_back(i ? lvArg(i) : arg(0)); Signal* q; u32 lf, w; i64 ls; bool p; if (!k[0]->ty->bits() || k[0]->ty->w != 1 || !sigRef(k[0], q, lf, ls, w, p)) { err(l, "$countdrivers: the first argument must be a scalar net or a bit of a net"); throw CompileError{}; }
+    BX* r = k[0]; while (!r->k.empty()) r = r->k[0]; if (r->sym && r->sym->k != Symbol::Net) { err(l, "$countdrivers: '%s' is not a net", r->sym->name->c_str()); throw CompileError{}; } return sys(tyInteger, k); }
   if (n == "$test$plusargs") { need(1, 1); return sys(tyInteger, {conv(arg(0), tyString, l)}); } if (n == "$value$plusargs") { need(2, 2); return sys(tyInteger, {conv(arg(0), tyString, l), lvArg(1)}); }
   if (n == "$system") { need(0, 1); vector<BX*> k; if (na) k.push_back(conv(arg(0), tyString, l)); return sys(tyInt, k); } if (n == "$getenv") { need(1, 1); return sys(tyString, {conv(arg(0), tyString, l)}); }
   if (n.rfind("$dist_", 0) == 0) { size_t c = n == "$dist_chi_square" || n == "$dist_exponential" || n == "$dist_poisson" || n == "$dist_t" ? 2 : 3; need(c, c); vector<BX*> k{lvArg(0)}; for (size_t i = 1; i < na; i++) k.push_back(conv(assignConv(arg(i), tyInteger, l), tyInteger, l)); return sys(tyInteger, k); }

@@ -1,6 +1,7 @@
 // 연속 대입, 게이트, UDP, 다중 드라이버 net, 강도, 지연
 #include "net.h"
 #include "nodes.h"
+#include <set>
 using namespace ast;
 
 // ---------------------------------------------------------------- 강도: 비트마다 구간 [lo,hi] (-7..7), 음수는 0 쪽
@@ -21,7 +22,7 @@ static Iv loose(Iv x) { return iv(std::min(0, ivLo(x)), std::max(0, ivHi(x))); }
 u8 strengthOf(T t, bool one) { switch (t) { case T::kw_supply0: case T::kw_supply1: return 7; case T::kw_strong0: case T::kw_strong1: return 6; case T::kw_pull0: case T::kw_pull1: return 5; case T::kw_large: return 4; case T::kw_weak0: case T::kw_weak1: return 3; case T::kw_medium: return 2; case T::kw_small: return 1; case T::kw_highz0: case T::kw_highz1: return 0; default: (void)one; return 6; } }
 
 // ---------------------------------------------------------------- 해석기
-struct TranLink : Waiter, Runnable { Resolver *a, *b; u32 al, bl, w; Ex* ctl = nullptr; bool inv = false, res = false, queued = false; void fire() override { if (!queued) { queued = true; sim.push(this); } } void run() override { queued = false; a->update(); b->update(); } };
+struct TranLink : Waiter, Runnable { Resolver *a, *b; u32 al, bl, w; Ex* ctl = nullptr; bool port = false, inv = false, res = false, queued = false; void fire() override { if (!queued) { queued = true; sim.push(this); } } void run() override { queued = false; a->update(); b->update(); } };
 static int wiredMode(T k) { return k == T::kw_wand || k == T::kw_triand ? 1 : k == T::kw_wor || k == T::kw_trior ? 2 : 0; }
 static std::unordered_map<Resolver*, vector<vector<Iv>>> drvIv;   // 구간으로 직접 주어진 드라이버 값
 static void ownIv(Resolver* r, vector<Iv>& o) {
@@ -50,6 +51,15 @@ void Resolver::update() {
 }
 void netUpdate(Driver* d, const u64* v) { Value& x = d->res->val[d->idx]; if (wv::same(x.words(), v, d->w)) return; wv::copy(x.words(), v, d->w); d->res->update(); }
 static void netUpdateIv(Driver* d, Iv x) { auto& v = drvIv[d->res]; if (v.size() < d->res->d.size()) v.resize(d->res->d.size()); auto& q = v[d->idx]; if (q.size() == 1 && q[0] == x) return; q.assign(1, x); d->res->update(); }
+void countDrivers(Signal* s, u32 leaf, u32 bit, u32 cnt[3]) {   // $countdrivers: 0, 1, x를 내는 드라이버 수. tran 게이트는 건너편 net의 값을 내는 드라이버 하나로 센다
+  auto add = [&](V2 b) { if (b.b) { if (b.a) cnt[2]++; } else cnt[b.a ? 1 : 0]++; };
+  Resolver* r0 = s->net && leaf < s->net->size() ? (*s->net)[leaf].res : nullptr;
+  if (!r0) { Value* v = leafValue(s, leaf); if (v->k != VK::Int || bit >= v->w) return; V2 b = wv::bit(v->words(), v->w, bit); isForced(s, leaf, bit, b); add(b); return; }
+  vector<std::pair<Resolver*, u32>> q{{r0, bit}}; std::set<std::pair<Resolver*, u32>> seen{q[0]};
+  for (size_t i = 0; i < q.size(); i++) { auto [r, n] = q[i]; auto& di = drvIv[r];
+    for (size_t k = 0; k < r->d.size(); k++) { Driver* d = r->d[k]; if ((i64)n < d->lsb || (i64)n >= d->lsb + (i64)d->w) continue; u32 p = (u32)(n - d->lsb); add(k < di.size() && !di[k].empty() ? ivVal(di[k][p]) : wv::bit(r->val[k].words(), r->val[k].w, p)); }
+    for (auto* t : r->trans) { if (t->ctl) { V2 v = t->ctl->ev(nullptr); if (!v.b && (v.a != 0) == t->inv) continue; } auto go = [&](Resolver* a, u32 al, Resolver* b, u32 bl) { if (r != a || n < al || n >= al + t->w) return; u32 m = n - al + bl; if (!t->port) add(wv::bit(b->v->words(), b->v->w, m)); else if (seen.insert({b, m}).second) q.push_back({b, m}); }; go(t->a, t->al, t->b, t->bl); go(t->b, t->bl, t->a, t->al); } }
+}
 static Iv strengthAt(Signal* s, u32 leaf, u32 bit) {
   Value* v = leafValue(s, leaf); if (v->k != VK::Int || bit >= v->w) return IV_Z; V2 b = wv::bit(v->words(), v->w, bit); if (s->force || !(s->flags & SF_NET) || !s->net || leaf >= s->net->size()) return mkIv((u32)b.a, (u32)b.b, 6, 6);
   NetLeaf& L = (*s->net)[leaf]; if (L.res && !L.res->plain && bit < L.res->str.size()) return L.res->str[bit]; int s0 = 0, s1 = 0; bool anyd = false; for (Driver* d : L.drv) if (bit >= d->lsb && bit < d->lsb + d->w) { if (L.res && L.res->plain) { V2 q = wv::bit(L.res->val[d->idx].words(), d->w, bit - (u32)d->lsb); if (q.b && !q.a) continue; } anyd = true; s0 = std::max<int>(s0, d->s0); s1 = std::max<int>(s1, d->s1); }
@@ -160,7 +170,7 @@ void Elab::gate(Scope* s, Item* it) {
       switch (k) {
         case T::kw_and: case T::kw_nand: case T::kw_or: case T::kw_nor: case T::kw_xor: case T::kw_xnor: { need_(2, 100000); T op = k == T::kw_and || k == T::kw_nand ? T::And : k == T::kw_or || k == T::kw_nor ? T::Or : T::Xor; BX* e = binop(op, in(1), mkConst(Value::mkInt(1, op == T::And), tyLogic, d.loc), d.loc); for (size_t q = 2; q < na; q++) e = binop(op, e, in(q), d.loc); if (k == T::kw_nand || k == T::kw_nor || k == T::kw_xnor) { BX* u = mk(BO::Un, tyLogic, d.loc, {e}); u->t = T::Tilde; e = fold(u); } vector<Dep> dp; deps(e, dp); add(out(0), lower(e), false, dp, s0, s1); break; }
         case T::kw_buf: case T::kw_not: { need_(2, 100000); BX* x = in(na - 1); BX* e; if (k == T::kw_buf) e = binop(T::Xor, x, mkConst(Value::mkInt(1, 0), tyLogic, d.loc), d.loc); else { BX* u = mk(BO::Un, tyLogic, d.loc, {x}); u->t = T::Tilde; e = fold(u); } for (size_t q = 0; q + 1 < na; q++) { vector<Dep> dp; deps(e, dp); add(out(q), lower(e), false, dp, s0, s1); } break; }
-        case T::kw_pullup: case T::kw_pulldown: { need_(1, 1); bool up = k == T::kw_pullup; T x = it->str0 != T::Eof ? it->str0 : it->str1, y = it->str1 != T::Eof ? it->str1 : it->str0; T st = up ? (isOne(x) ? x : isOne(y) ? y : T::kw_pull1) : (x != T::Eof && !isOne(x) ? x : y != T::Eof && !isOne(y) ? y : T::kw_pull0); auto* c = new ConstEx({up, 0}); c->w = 1; add(out(0), c, false, {}, up ? T::kw_pull0 : st, up ? st : T::kw_pull1); break; }
+        case T::kw_pullup: case T::kw_pulldown: { need_(1, 100000); bool up = k == T::kw_pullup; T x = it->str0 != T::Eof ? it->str0 : it->str1, y = it->str1 != T::Eof ? it->str1 : it->str0; T st = up ? (isOne(x) ? x : isOne(y) ? y : T::kw_pull1) : (x != T::Eof && !isOne(x) ? x : y != T::Eof && !isOne(y) ? y : T::kw_pull0); for (size_t q = 0; q < na; q++) { auto* c = new ConstEx({up, 0}); c->w = 1; add(out(q), c, false, {}, up ? T::kw_pull0 : st, up ? st : T::kw_pull1); } break; }
         case T::kw_tran: case T::kw_rtran: need_(2, 2); tran(s, out(0), out(1), nullptr, k, d.loc); break;
         case T::kw_tranif0: case T::kw_tranif1: case T::kw_rtranif0: case T::kw_rtranif1: need_(3, 3); tran(s, out(0), out(1), in(2), k, d.loc); break;
         default: {
@@ -168,11 +178,11 @@ void Elab::gate(Scope* s, Item* it) {
           Signal* g; u32 lf, w; i64 ls; bool p; if (k != T::kw_bufif0 && k != T::kw_bufif1 && k != T::kw_notif0 && k != T::kw_notif1 && sigRef(x, g, lf, ls, w, p)) { Lx* lx = lowerL(x->op == BO::Conv ? x->k[0] : x); Loc l; lx->loc(nullptr, l); if (l.v) e->src = {l.sig, l.leaf, l.part ? (u32)l.lsb : 0}; }
           add(out(0), e, true, dp, s0, s1); } } } }
 }
-void Elab::tran(Scope*, BX* a, BX* b, BX* ctl, T k, SrcLoc l) {
+void Elab::tran(Scope*, BX* a, BX* b, BX* ctl, T k, SrcLoc l, bool port) {
   auto res = [&](BX* x, u32& lsb) -> Resolver* {
     Signal* s; u32 lf, w; i64 ls; bool p; if (!x || !sigRef(x, s, lf, ls, w, p) || !x->ty->bits()) { err(l, "bidirectional connection needs a net"); throw CompileError{}; } Loc q; lowerL(x)->loc(nullptr, q); Signal* r = q.sig; if (!(r->flags & SF_NET)) { err(l, "bidirectional connection needs a net"); throw CompileError{}; }
     if (!r->net) { r->net = new vector<NetLeaf>; caSigs.push_back(r); } if (r->net->size() <= q.leaf) r->net->resize(q.leaf + 1); NetLeaf& L = (*r->net)[q.leaf]; if (!L.res) { L.res = new Resolver; L.res->sig = r; L.res->leaf = q.leaf; L.res->v = q.v; L.res->w = q.v->w; L.res->plain = false; } lsb = q.part ? (u32)q.lsb : 0; return L.res; };
-  u32 al, bl; Resolver *x = res(a, al), *y = res(b, bl); u32 w = std::min(a->ty->w, b->ty->w); if (x == y && al == bl) return; auto* t = new TranLink; t->a = x; t->b = y; t->al = al; t->bl = bl; t->w = w; t->inv = k == T::kw_tranif0 || k == T::kw_rtranif0; t->res = k == T::kw_rtran || k == T::kw_rtranif0 || k == T::kw_rtranif1; if (ctl) { t->ctl = lower(ctl); vector<Dep> d; deps(ctl, d); for (auto& q : d) if (q.sig) addDep(q, t); } x->trans.push_back(t); if (x != y) y->trans.push_back(t);
+  u32 al, bl; Resolver *x = res(a, al), *y = res(b, bl); u32 w = std::min(a->ty->w, b->ty->w); if (x == y && al == bl) return; auto* t = new TranLink; t->port = port; t->a = x; t->b = y; t->al = al; t->bl = bl; t->w = w; t->inv = k == T::kw_tranif0 || k == T::kw_rtranif0; t->res = k == T::kw_rtran || k == T::kw_rtranif0 || k == T::kw_rtranif1; if (ctl) { t->ctl = lower(ctl); vector<Dep> d; deps(ctl, d); for (auto& q : d) if (q.sig) addDep(q, t); } x->trans.push_back(t); if (x != y) y->trans.push_back(t);
 }
 
 // ---------------------------------------------------------------- UDP
@@ -191,6 +201,9 @@ struct UdpEx : Ex {
 void Elab::udpInst(Scope* s, ModuleDecl* u, Item* it, const InstDecl& d) {
   static std::unordered_map<ModuleDecl*, UdpTab*> tabs; UdpTab*& t = tabs[u]; size_t ni = u->ports.size() - 1;
   if (!t) { t = new UdpTab; t->seq = u->udpSeq; for (auto& r : u->rows) { UdpTab::Row q; const string& x = r.in; for (size_t i = 0; i < x.size();) { UdpTab::Sym y; if (x[i] == '(') { y.a = i + 1 < x.size() ? x[i + 1] : '?'; y.b = i + 2 < x.size() ? x[i + 2] : '?'; i += 4; if (q.edge >= 0) err(r.loc, "a primitive table row can have only one edge"); q.edge = (int)q.in.size(); } else { if (strchr("rfpn*", x[i])) { y.b = x[i]; if (q.edge >= 0) err(r.loc, "a primitive table row can have only one edge"); q.edge = (int)q.in.size(); } else y.a = x[i]; i++; } q.in.push_back(y); } if (q.in.size() != ni) { err(r.loc, "primitive table row has %zu inputs, expected %zu", q.in.size(), ni); continue; } if (!u->udpSeq && q.edge >= 0) err(r.loc, "edges are not allowed in a combinational primitive"); q.st = r.state.empty() ? '?' : r.state[0]; q.out = r.out.empty() ? 'x' : r.out[0]; t->rows.push_back(q); } }
+  if (!d.conns.empty() && d.conns[0].name) {   // 이름으로 연결. 빠진 입력은 z
+    InstDecl* q = new InstDecl(d); q->conns.assign(ni + 1, {}); for (auto& c : d.conns) { bool ok = false; for (size_t i = 0; i <= ni; i++) if (u->ports[i].name == c.name) { q->conns[i] = c; q->conns[i].name = nullptr; ok = true; } if (!ok) { err(d.loc, "primitive '%s' has no port '%s'", u->name->c_str(), c.name ? c.name->c_str() : "?"); return; } }
+    for (size_t i = 1; i <= ni; i++) if (!q->conns[i].e) warnAt(d.loc, "input '%s' of primitive '%s' is not connected", u->ports[i].name->c_str(), u->name->c_str()); udpInst(s, u, it, *q); return; }
   if (d.conns.size() != ni + 1) { err(d.loc, "primitive '%s' expects %zu terminals but got %zu", u->name->c_str(), ni + 1, d.conns.size()); return; } int n = instCount(this, d, s); vector<BX*> a; for (auto& c : d.conns) { if (!c.e) { a.push_back(nullptr); continue; } implicitNets(c.e, s); a.push_back(bind(c.e, s)); } vector<Expr*> dl; for (auto& p : it->params) if (p.e) dl.push_back(p.e);
   for (int i = 0; i < std::max(1, n); i++) {
     auto* e = new UdpEx; e->w = 1; e->t = t; e->prev = string(ni, 'x'); e->st = u->udpHasInit ? (u->udpInit == 1 ? '1' : u->udpInit == 0 ? '0' : 'x') : 'x'; auto* c = new CaNode; for (size_t q = 1; q <= ni; q++) { BX* b = a[q] ? term(this, a[q], i, n, d.loc) : mkConst(Value::mkZ(1), tyLogic, d.loc); e->in.push_back(lower(b)); deps(b, c->deps); }

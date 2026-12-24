@@ -255,12 +255,18 @@ Symbol* Elab::find(Scope* s, Atom n, bool hier) {
   }
   return hier ? findUp(s, n) : nullptr;
 }
+bool sameRange(const Type* a, const Type* b) { while (a->k == Type::PArray && b->k == Type::PArray) { if (a->l != b->l || a->r != b->r) return false; a = a->el; b = b->el; } return a->k == Type::Int && b->k == Type::Int && a->w == 1 && b->w == 1 && !a->atom && !b->atom; }
+void Elab::portRange(SrcLoc l, Atom n, TypeSpec* ps, const Type* pt, TypeSpec* bs, const Type* bt) {   // 방향 선언과 본문 선언의 범위는 같아야 한다 (23.2.2.1)
+  bool scalar = ps->packed.empty(), vec = (bs->k == TypeSpec::Implicit || bs->k == TypeSpec::Builtin) && bt->bits() && !bt->atom;
+  if (scalar ? !vec || bs->packed.empty() : sameRange(pt, bt)) return;
+  if (scalar && !opt.ioRange) warnAt(l, "scalar port '%s' has a vector declaration", n->c_str()); else err(l, "port '%s' and its declaration have different ranges", n->c_str());
+}
 Symbol* Elab::findUp(Scope* s, Atom n) {   // 계층 이름의 첫 요소: 위쪽 인스턴스에서 찾는다
   static std::unordered_map<Scope*, Symbol*> self;
   auto me = [&](Scope* c) { Symbol*& y = self[c]; if (!y) { y = new Symbol; y->k = Symbol::ScopeS; y->name = c->name; y->scope = c; y->state = 2; } return y; };
   for (Scope* c = s; c; c = c->parent) {
     auto it = c->syms.find(n); if (it != c->syms.end()) return it->second;
-    if (c->name == n || (c->mod && c->mod->name == n)) return me(c);
+    if (c->name == n || (c->mod && c->k != Scope::GenBlk && c->k != Scope::Block && c->k != Scope::Func && c->mod->name == n)) return me(c);
   }
   for (Scope* t : tops) if (t->name == n) return me(t);
   auto p = pkgs.find(n); if (p != pkgs.end()) return me(p->second);
@@ -300,8 +306,7 @@ void Elab::resolve(Symbol* y) {
       break; }
     case Symbol::Var: case Symbol::Net: {
       VarDecl* v = y->vd; Type* t = v ? type(v->type, y->sc) : tyLogic;
-      if (v && y->vd2 && y->vd2->type->k != TypeSpec::Implicit && v->type->k == TypeSpec::Implicit) { t = type(y->vd2->type, y->sc); if (!v->type->packed.empty()) { Type* t1 = type(v->type, y->sc); if (t1->w != t->w) err(y->loc, "port '%s' and its declaration have different ranges", y->name->c_str()); } }
-      else if (v && y->vd2) { Type* t2 = type(y->vd2->type, y->sc); if (v->type->packed.empty() && t2->w > 1) { if (!y->vd2->type->packed.empty() && opt.gen < 2005) t = t2; else { err(y->loc, "port '%s' and its declaration have different ranges", y->name->c_str()); t = t2; } } else if (t2->w != t->w && !y->vd2->type->packed.empty()) err(y->loc, "port '%s' and its declaration have different ranges", y->name->c_str()); if (t2->sg && !t->sg) { t = t2->w == t->w ? t2 : tyBits(t->w, true, true); } }
+      if (v && y->vd2) { Type *t1 = t, *t2 = type(y->vd2->type, y->sc); portRange(y->loc, y->name, v->type, t1, y->vd2->type, t2); t = t2; if (v->type->sign == 1 && t->bits() && !t->sg && t->k != Type::Enum && t->k != Type::PStruct) { t = new Type(*t); t->sg = true; } }
       if (v) { t = typeDims(t, v->dims.empty() && y->vd2 ? y->vd2->dims : v->dims, y->sc, false); }
       y->ty = t; Signal* g = new Signal; g->ty = t; g->sym = y; y->sig = g; bool net = y->k == Symbol::Net;
       if (net && !(t->bits() || t->k == Type::Fixed || t->k == Type::Struct || t->isReal())) { err(y->loc, "net '%s' cannot have type %s", y->name->c_str(), tyName(t).c_str()); }
