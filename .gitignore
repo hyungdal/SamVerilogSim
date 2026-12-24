@@ -1,5 +1,5 @@
 build/
-ext/
+ext
 *.vcd
 *.vvp
 __pycache__/
