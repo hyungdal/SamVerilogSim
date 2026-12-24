@@ -187,7 +187,7 @@ Expr* Elab::actualFor(Scope* s, size_t i, bool& given) {   // 포트 i에 연결
   if (cs.empty()) return nullptr;
   if (!cs[0].name && !cs[0].star) { if (i < cs.size()) { given = cs[i].e != nullptr; return cs[i].e; } return nullptr; }
   for (auto& c : cs) if (c.name && c.name == p.name) { given = true; if (c.implicit && !find(s->connScope, c.name, true, c.loc)) err(c.loc, "implicit connection .%s: no such name in the instantiating scope", c.name->c_str()); return c.e; }
-  for (auto& c : cs) if (c.star && p.name) { if (quietFind(s->connScope, p.name, c.loc)) { given = true; return mkIdent(p.name, c.loc); } if (!p.vd || !p.vd->init) err(c.loc, "port '%s' of '%s' has no matching name for .*", p.name->c_str(), s->mod->name->c_str()); }
+  for (auto& c : cs) if (c.star && p.name) { if (quietFind(s->connScope, p.name, c.loc) && !lateHit) { given = true; return mkIdent(p.name, c.loc); } if (!p.vd || !p.vd->init) err(c.loc, "port '%s' of '%s' has no matching name for .*", p.name->c_str(), s->mod->name->c_str()); }
   return nullptr;
 }
 void Elab::ifacePort(Scope* s, PortInfo& p, VarDecl* d, size_t idx) {   // 인터페이스 포트를 실제 인스턴스에 연결
@@ -252,7 +252,7 @@ void Elab::fillInst(Scope* s, const vector<ParamArg>* params, SrcLoc l) {
   if (!m->hasParamPorts) for (Item* it : m->items) if (it->k == IK::Var && it->var->isParam && !it->var->isLocalParam) order.push_back(it->var->name);
   std::map<Atom, std::pair<Expr*, SrcLoc>> ovr;
   if (params) { size_t pos = 0; for (auto& a : *params) {
-    if (a.name) { bool ok = false; for (Atom n : order) if (n == a.name) ok = true; if (!ok) { bool local = false; for (VarDecl* v : m->params) if (v->name == a.name) local = true; for (Item* it : m->items) if (it->k == IK::Var && it->var->isParam && it->name == a.name) local = true; err(a.loc, local ? "parameter '%s' of '%s' cannot be overridden" : "module '%s' has no parameter '%s'", local ? a.name->c_str() : m->name->c_str(), local ? m->name->c_str() : a.name->c_str()); continue; } if (ovr.count(a.name)) err(a.loc, "parameter '%s' is overridden twice", a.name->c_str()); if (a.e) ovr[a.name] = {a.e, a.loc}; else ovr[a.name] = {nullptr, a.loc}; }
+    if (a.name) { bool ok = false; for (Atom n : order) if (n == a.name) ok = true; if (!ok) { bool local = false; for (VarDecl* v : m->params) if (v->name == a.name) local = true; for (Item* it : m->items) if (it->k == IK::Var && it->var->isParam && it->name == a.name) local = true; err(a.loc, local ? "parameter '%s' of '%s' cannot be overridden" : "module '%s' has no parameter '%s'", local ? a.name->c_str() : m->name->c_str(), local ? m->name->c_str() : a.name->c_str()); continue; } if (a.e) { if (ovr.count(a.name)) err(a.loc, "parameter '%s' is overridden twice", a.name->c_str()); ovr[a.name] = {a.e, a.loc}; } }   // .P()는 값을 주지 않는다
     else { if (pos >= order.size()) { err(a.loc, "too many parameter values for '%s'", m->name->c_str()); break; } if (a.e) ovr[order[pos]] = {a.e, a.loc}; pos++; } } }
   auto apply = [&] { for (auto& [n, e] : ovr) { auto it = s->syms.find(n); if (it != s->syms.end() && it->second->k == Symbol::Param && !it->second->hasOvr && e.first) { it->second->hasOvr = true; it->second->ovrE = e.first; it->second->ovrSc = s->connScope ? s->connScope : unit; } } };
   apply();
@@ -367,7 +367,8 @@ void Elab::resolveAll(Scope* s) {
 }
 void Elab::implicitNets(Expr* e, Scope* s) {   // 위쪽 인스턴스의 이름은 보지 않는다 (6.10)
   if (!e) return;
-  if (e->k == EK::Ident && !e->params) { if (find(s, e->name, false, e->loc)) return; ModuleDecl* m = s->mod; if (!m || m->noDefaultNet) return; Symbol* y = declare(s, Symbol::Net, e->name, e->loc); y->implicitNet = true; y->state = 0; VarDecl* v = new VarDecl; v->name = e->name; v->loc = e->loc; v->type = new TypeSpec; v->type->loc = e->loc; v->net = m->defaultNet; y->vd = v; resolve(y); return; }
+  if (e->k == EK::Ident && !e->params) { if (Symbol* o = quietFind(s, e->name, e->loc)) { if (lateHit && o->implicitNet) o->loc = e->loc; return; }   // 암시적 net은 가장 먼저 쓰인 자리에서 선언된다
+    ModuleDecl* m = s->mod; if (!m || m->noDefaultNet) return; Symbol* y = declare(s, Symbol::Net, e->name, e->loc); y->implicitNet = true; y->state = 0; VarDecl* v = new VarDecl; v->name = e->name; v->loc = e->loc; v->type = new TypeSpec; v->type->loc = e->loc; v->net = m->defaultNet; y->vd = v; resolve(y); return; }
   if (e->k == EK::Call || e->k == EK::Member || e->k == EK::Scope || e->k == EK::Cast) { if (e->k == EK::Call) for (size_t i = 1; i < e->a.size(); i++) implicitNets(e->a[i], s); return; }
   if (e->k == EK::Pattern || e->k == EK::Number || e->k == EK::String) return;
   for (Expr* x : e->a) if (x) implicitNets(x, s);

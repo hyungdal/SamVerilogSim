@@ -99,6 +99,7 @@ BX* Elab::nameRef(Expr* e, Scope* s) {   // 이름, 멤버, 스코프 참조. �
       if (n == "$unit") { BX* b = mk(BO::ScopeR, tyVoid, e->loc); b->sc = unitOf(s); return b; }
       if (n == "$root") { BX* b = mk(BO::ScopeR, tyVoid, e->loc); b->flag = true; return b; }
       Symbol* y = find(s, e->name, true, e->loc);
+      if (!y && n == "index" && !withIx.empty()) { warnAt(e->loc, "'index' without an iterator name is an Icarus extension; use 'item.index'"); return withIx.back(); }
       if (!y) { err(e->loc, "'%s' is not declared", n.c_str()); throw CompileError{}; }
       if (e->params) { if (y->k != Symbol::ClassS) { err(e->loc, "'%s' is not a parameterized class", n.c_str()); throw CompileError{}; } ClassType* c = specialize(y, e->params, s, e->loc); if (!c) throw CompileError{}; return mk(BO::TypeR, c->ty, e->loc); }
       if (y->k == Symbol::Let) return expandLet(y, nullptr, s);
@@ -281,7 +282,7 @@ BX* Elab::assignConv(BX* b, Type* t, SrcLoc l, const char* what) {
     case Type::Event: case Type::Chandle: if (b->op == BO::Clk) return b; if (f->k == t->k) return b; return bad();
     case Type::Fixed: case Type::Dyn: case Type::Queue:
       if (b->op == BO::Stream) return conv(b, t, l);
-      if (t->k == Type::Fixed && t->el->bits() && t->el->w == 8 && b->isConst && f->bits() && isStrLit(b)) {   // 5.9: 문자열을 byte 배열에 왼쪽부터 채운다
+      if (t->k == Type::Fixed && t->el->bits() && !t->el->four && t->el->w == 8 && b->isConst && f->bits() && isStrLit(b)) {   // 5.9: 문자열을 byte 배열에 왼쪽부터 채운다
         BX* a = mk(BO::Agg, t, l); u32 n = f->w / 8, m = t->count(); for (u32 i = 0; i < m; i++) { Value v = Value::mkInt(8, 0); if (i < n) wv::extract(v.words(), 8, b->cv.words(), f->w, (n - 1 - i) * 8); a->k.push_back(mkConst(v, t->el, l)); } return fold(a); }
       if (f->k != Type::Fixed && f->k != Type::Dyn && f->k != Type::Queue) return bad();
       if (t->k == Type::Fixed && f->k == Type::Fixed && t->count() != f->count()) return bad(" (array sizes differ)");
@@ -319,7 +320,8 @@ BX* Elab::binop(T op, BX* l, BX* r, SrcLoc loc) {
   if (a->handle() || b->handle() || l->op == BO::ScopeR || r->op == BO::ScopeR) {
     if (op != T::EqEq && op != T::NotEq && op != T::CaseEq && op != T::CaseNe) return bad();
     if (l->op == BO::ScopeR) { if (b->k != Type::VIf) return bad(); l = conv(l, b, loc); } else if (r->op == BO::ScopeR) { if (a->k != Type::VIf) return bad(); r = conv(r, a, loc); }
-    a = l->ty; b = r->ty; if (!a->handle() || !b->handle()) return bad(); if (a->k == Type::Class && b->k == Type::Class && !isSub(a->cls, b->cls) && !isSub(b->cls, a->cls)) return bad();
+    a = l->ty; b = r->ty; if (!a->handle() || !b->handle()) return bad(); if ((a->k == Type::VIf || b->k == Type::VIf) && op != T::EqEq && op != T::NotEq) return bad();   // 25.9: ==와 !=만 있다
+    if (a->k == Type::Class && b->k == Type::Class && !isSub(a->cls, b->cls) && !isSub(b->cls, a->cls)) return bad();
     if (a->k != b->k && a->k != Type::Null && b->k != Type::Null) return bad(); return mkb(tyBit); }
   if (a->k == Type::Str || b->k == Type::Str) {
     if (!isCmp(op) || op == T::WildEq || op == T::WildNe) return bad(); if (a->k != Type::Str) { if (!a->bits()) return bad(); l = conv(l, tyString, loc); } if (b->k != Type::Str) { if (!b->bits()) return bad(); r = conv(r, tyString, loc); } return mkb(tyBit); }
@@ -551,6 +553,8 @@ BX* Elab::bindCall(Expr* e, Scope* s, Type* want) {
     BX* t = thisRef(s, l); ClassType* base = t->ty->cls->base; if (!base) { err(l, "class has no base class"); throw CompileError{}; } if (!base->ctor) { BX* b = mk(BO::Null, tyVoid, l); return b; } return callFunc(base->ctor, t, e, s, true, l); }
   if (c->k == EK::Member) {
     BX* o = nameRef(c->a[0], s); if (o->op == BO::Func) o = plain(o, s, c->a[0]);
+    if (o->op == BO::Sig && o->aux && *c->name == "index") {   // 7.12.4: item.index(차원)
+      if (e->a.size() > 2) { err(l, "index(): wrong number of arguments"); throw CompileError{}; } if (e->a.size() == 2 && e->a[1]) { BX* d = bind(e->a[1], s); if (!d->isConst || d->cv.k != VK::Int || d->cv.toI64(true) != 1) { err(l, "index(): only dimension 1 is supported"); throw CompileError{}; } } return memberOf(o, c->name, c, s); }
     if (o->ty->k == Type::Class && o->op != BO::TypeR && !findMember(o->ty->cls, c->name)) return bindMethod(o, c->name, e, s);
     if (o->op != BO::ScopeR && o->op != BO::Clk && o->op != BO::ModR && o->op != BO::TypeR && o->ty->k != Type::Class && o->ty->k != Type::VIf) { if (!(o->ty->k == Type::Struct)) return bindMethod(o, c->name, e, s); }
     if (o->op == BO::ScopeR && !o->sc && !o->flag) return bindMethod(o, c->name, e, s);

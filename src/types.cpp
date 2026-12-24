@@ -248,7 +248,7 @@ Symbol* Elab::findMember(ClassType* c, Atom n) {
 bool ordered(const Symbol* y) {   // 쓰기 전에 선언해야 하는 종류 (6.5). 함수, task, 인스턴스, 블록 이름은 뒤에서 선언해도 된다
   switch (y->k) { case Symbol::Var: case Symbol::Net: case Symbol::Param: case Symbol::Specparam: case Symbol::EnumC: case Symbol::TypeS: case Symbol::NetType: case Symbol::Local: case Symbol::ClassS: case Symbol::GateS: case Symbol::Genvar: case Symbol::Let: return true; default: return false; }
 }
-Symbol* Elab::quietFind(Scope* s, Atom n, SrcLoc at) { bool q = quietBind; quietBind = true; Symbol* y = find(s, n, false, at); quietBind = q; return y; }
+Symbol* Elab::quietFind(Scope* s, Atom n, SrcLoc at) { bool q = quietBind; quietBind = true; lateHit = false; Symbol* y = find(s, n, false, at); quietBind = q; return y; }
 Symbol* Elab::find(Scope* s, Atom n, bool hier, SrcLoc at, bool wantType) {   // at이 있으면 그 뒤에 선언된 이름은 건너뛴다
   Symbol* late = nullptr;
   for (Scope* c = s; c; c = c->lex) {
@@ -266,7 +266,7 @@ Symbol* Elab::find(Scope* s, Atom n, bool hier, SrcLoc at, bool wantType) {   //
     if (hit) return hit;
   }
   if (late && hier) if (Symbol* u = findUp(s, n)) if (u->k == Symbol::ScopeS || u->k == Symbol::ScopeArr) return u;
-  if (late) { if (!quietBind) err(at, "'%s' is used before its declaration (%s)", n->c_str(), locStr(late->loc).c_str()); return late; }
+  if (late) { lateHit = true; if (!quietBind) err(at, "'%s' is used before its declaration (%s)", n->c_str(), locStr(late->loc).c_str()); return late; }
   return hier ? findUp(s, n) : nullptr;
 }
 bool sameRange(const Type* a, const Type* b) { while (a->k == Type::PArray && b->k == Type::PArray) { if (a->l != b->l || a->r != b->r) return false; a = a->el; b = b->el; } return a->k == Type::Int && b->k == Type::Int && a->w == 1 && b->w == 1 && !a->atom && !b->atom; }

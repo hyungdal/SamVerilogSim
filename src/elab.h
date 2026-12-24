@@ -90,7 +90,8 @@ struct Elab {
   void portNonAnsi(Scope* s, ast::ModuleDecl* m);
 
   // 이름과 타입
-  Symbol* find(Scope* s, Atom n, bool hier = false, SrcLoc at = {}, bool wantType = false); Symbol* quietFind(Scope* s, Atom n, SrcLoc at); Symbol* findIn(Scope* s, Atom name); Symbol* findMember(ClassType* c, Atom name); Symbol* findUp(Scope* s, Atom name);
+  Symbol* find(Scope* s, Atom n, bool hier = false, SrcLoc at = {}, bool wantType = false); Symbol* quietFind(Scope* s, Atom n, SrcLoc at); bool lateHit = false; vector<BX*> withIx;   // lateHit: 마지막 find가 뒤에 선언된 이름을 돌려줌. withIx: 바인딩 중인 with 절의 색인
+  Symbol* findIn(Scope* s, Atom name); Symbol* findMember(ClassType* c, Atom name); Symbol* findUp(Scope* s, Atom name);
   void resolve(Symbol* s); Type* type(ast::TypeSpec* t, Scope* s, bool allowVoid = false); Type* typeDims(Type* t, const vector<ast::Dim>& d, Scope* s, bool packed); Type* applyDim(Type* t, const ast::Dim& d, Scope* s, bool packed);
   Type* typeOfExprName(ast::Expr* e, Scope* s, bool quiet); Type* structType(ast::TypeSpec* t, Scope* s); Type* enumType(ast::TypeSpec* t, Scope* s); std::map<std::pair<ast::TypeSpec*, Scope*>, Type*> typeCache;
   Symbol* typeSymbol(ast::Expr* e, Scope* s, bool quiet); Symbol* scopedLookup(ast::Expr* e, Scope* s, bool quiet, Scope** outScope = nullptr);
@@ -107,7 +108,7 @@ struct Elab {
   BX* assignConv(BX* b, Type* t, SrcLoc l, const char* what = "assignment"); BX* boundInst(Symbol* y, SrcLoc l); BX* enumMethod(BX* b, Atom name, ast::Expr* call, Scope* s); bool isLv(BX* b); BX* bindRandomize(BX* obj, ast::Expr* call, Scope* s); BX* bindArrMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* bindStrMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
   BX* bindC(ast::Expr* e, Scope* s, Type* want = nullptr); BX* nameRef(ast::Expr* e, Scope* s); BX* thisRef(Scope* s, SrcLoc l); BX* plain(BX* b, Scope* s, ast::Expr* e); Scope* ifProto(Type* t); BX* expandLet(Symbol* y, ast::Expr* call, Scope* s); BX* binop(T op, BX* l, BX* r, SrcLoc loc); bool isStrLit(BX* b); struct WRec { u32 l0, l1; i64 lo, hi; SrcLoc loc; }; std::unordered_map<Signal*, vector<WRec>> procW, contW; std::unordered_map<Signal*, SrcLoc> realDrv; bool noThis = false; void noteW(std::unordered_map<Signal*, vector<WRec>>& m, BX* t, SrcLoc l); void checkMixed(); void checkExtern(FuncInfo* f);
   BX* assocKey(BX* i, Type* k, SrcLoc l); void connectConcat(Scope* c, PortInfo& p, ast::Expr* e, SrcLoc l); BX* lvPart(BX* b, u32 off, u32 w, SrcLoc l);
-  bool pure(BX* b); BX* freezeIdx(struct CodeGen& g, BX* l); BX* slotTmp(struct CodeGen& g, BX* v); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
+  bool pure(BX* b); BX* freezeIdx(struct CodeGen& g, BX* l, bool all = false); BX* slotTmp(struct CodeGen& g, BX* v); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
   BX* sampledFn(ast::Expr* e, Scope* s, BX* b); Type* preludeType(const string& n, vector<BX*>& k, Scope* s); BX* randMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
   BX* bindClkVar(Symbol* y, BX* vif, SrcLoc l); BX* seqMethod(Symbol* y, Atom name, Scope* s, SrcLoc l); BX* aggSlice(BX* b, i64 lo, i64 n, bool dyn, BX* off, SrcLoc l);
   Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; Atom asgName = nullptr;   // asgName: 대입 패턴 경고에 쓰는 대상 이름

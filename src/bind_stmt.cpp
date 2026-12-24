@@ -98,14 +98,14 @@ void Elab::assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc) {
 BX* Elab::slotTmp(CodeGen& g, BX* v) {   // 값을 프레임의 임시 자리에 담고 그 자리를 가리키는 식을 돌려준다
   Symbol* y = new Symbol; y->k = Symbol::Local; y->name = intern("tmp$"); y->loc = v->loc; y->ty = v->ty; y->state = 2; y->fi = g.fi; y->slot = g.fi->n++; Instr& i = emit(g, Op::InitSlot, v->loc); i.t = (i32)y->slot; i.e = lower(v); BX* b = mk(BO::Local, v->ty, v->loc); b->sym = y; return b;
 }
-BX* Elab::freezeIdx(CodeGen& g, BX* l) {   // 복합 대입의 왼쪽에 부작용이 있으면 첨자와 객체를 한 번만 계산해 둔다 (11.4.1)
-  if (pure(l)) return l; BX* r = new BX(*l); if (l->op == BO::Call || l->op == BO::Method || l->op == BO::Sys) return slotTmp(g, l);
-  bool part = l->op == BO::Concat || l->op == BO::Agg || l->op == BO::Stream; for (size_t i = 0; i < r->k.size(); i++) if (r->k[i] && !pure(r->k[i])) r->k[i] = part || i == 0 ? freezeIdx(g, r->k[i]) : slotTmp(g, r->k[i]); return r;
+BX* Elab::freezeIdx(CodeGen& g, BX* l, bool all) {   // 복합 대입의 왼쪽에 부작용이 있으면 첨자와 객체를 한 번만 계산해 둔다 (11.4.1). all: 오른쪽에 부작용이 있어 순수한 식도 담는다
+  if (l->k.empty() || (!all && pure(l))) return l; if (all && l->ty->handle() && pure(l)) return slotTmp(g, l); BX* r = new BX(*l); if (l->op == BO::Call || l->op == BO::Method || l->op == BO::Sys) return slotTmp(g, l);
+  bool part = l->op == BO::Concat || l->op == BO::Agg || l->op == BO::Stream; for (size_t i = 0; i < r->k.size(); i++) if (r->k[i] && !r->k[i]->isConst && (all || !pure(r->k[i]))) r->k[i] = part ? freezeIdx(g, r->k[i], all) : i == 0 ? (all && r->k[i]->ty->handle() && r->k[i]->op != BO::This ? slotTmp(g, r->k[i]) : freezeIdx(g, r->k[i], all)) : slotTmp(g, r->k[i]); return r;
 }
 void Elab::assign(CodeGen& g, Expr* le, Expr* re, T op, SrcLoc loc) {
   BX* l = le->k == EK::Pattern ? nullptr : bind(le, g.sc);
   if (!l) { BX* r0 = re->k == EK::Pattern ? nullptr : bind(re, g.sc); if (!r0 && !le->ty) { err(loc, "the type of the assignment pattern is not known"); throw CompileError{}; } l = bindLvPattern(le, g.sc, r0 ? r0->ty : type(le->ty, g.sc)); }
-  checkLhs(l, false, g, loc); if (op != T::Assign && !pure(l)) l = freezeIdx(g, l); asgName = l->sym ? l->sym->name : nullptr; BX* r = bind(re, g.sc, l->ty);
+  checkLhs(l, false, g, loc); asgName = l->sym ? l->sym->name : nullptr; BX* r = bind(re, g.sc, l->ty); if (op != T::Assign) { if (!pure(r)) l = freezeIdx(g, l, true); else if (!pure(l)) l = freezeIdx(g, l); }
   if (op != T::Assign) { r = asgOp(l, op, r, loc); assignBX(g, l, r, loc); return; }
   if (l->op == BO::Stream) { if (!(r->ty->bits() || r->ty->aggr() || r->ty->k == Type::Str)) { err(loc, "invalid source for a stream assignment"); throw CompileError{}; } assignBX(g, l, r, loc); return; }
   assignBX(g, l, assignConv(r, l->ty, loc), loc);

@@ -1,5 +1,6 @@
 // system task와 system function
 #include "sys.h"
+#include <sys/stat.h>
 #include "net.h"
 #include <cerrno>
 #include <cmath>
@@ -109,10 +110,19 @@ static bool memRange(const MemReq& q, const Type* mt, i64 st, i64 en, i64 lo, i6
   string m = q.mem + (mt->k == Type::Fixed ? strf("[%lld:%lld]", (long long)mt->l, (long long)mt->r) : ""); auto bad = [&](const char* w, i64 a) { outStr(1, strf("ERROR: %s: %s: %s address %lld is out of bounds for memory '%s'!\n", locStr(q.loc).c_str(), q.name.c_str(), w, (long long)a, m.c_str())); return false; };
   if (st < lo || st > hi) return bad("Start", st); if (en < lo || en > hi) return bad("Finish", en); return true;
 }
+static bool badText(const string& t, SrcLoc l, const string& what) {   // 빈 글자열이나 출력할 수 없는 글자
+  string at = "WARNING: " + locStr(l) + ": "; if (t.empty()) { outStr(1, at + what + " has an empty or undefined value.\n"); return true; }
+  for (char c : t) if (!isprint((u8)c)) { string x; for (char d : t) x += isprint((u8)d) ? string(1, d) : strf("\\%03o", (u8)d); outStr(1, at + what + " contains non-printable characters.\n" + string(at.size(), ' ') + "\"" + x + "\"\n"); return true; } return false;
+}
+static string memPath;   // $readmempath: 상대 경로 파일을 찾을 디렉터리들(':'로 구분)
+static FILE* openMem(const string& fn) {
+  FILE* fp = fopen(fn.c_str(), "r"); if (fp || fn[0] == '/') return fp;
+  for (size_t p = 0; p < memPath.size();) { size_t q = std::min(memPath.find(':', p), memPath.size()); if (q > p) if ((fp = fopen((memPath.substr(p, q - p) + "/" + fn).c_str(), "r"))) return fp; p = q + 1; } return nullptr;
+}
 static void memRead(Frame* f, const MemReq& rq, Lx* mem, const Type* mt) {
   SrcLoc loc = rq.loc; const string &name = rq.name, &fn = rq.fn; bool hex = rq.hex, hasS = rq.hasS, hasE = rq.hasE; i64 s = rq.s, e = rq.e; if (!memName(rq)) return; Loc L; mem->loc(f, L); if (!L.v) return;
   bool fixed = mt->k == Type::Fixed; i64 lo = 0, hi = -1; if (fixed) { lo = std::min(mt->l, mt->r); hi = std::max(mt->l, mt->r); } else if (mt->k != Type::Assoc) hi = (i64)L.v->g->size() - 1; else hi = (i64)1 << 62; i64 st = hasS ? s : lo, en = hasE ? e : hi; if (fixed || hi >= 0 || hasS || hasE) if (!memRange(rq, mt, st, en, lo, hi)) return;
-  FILE* fp = fopen(fn.c_str(), "r"); if (!fp) { outStr(1, strf("ERROR: %s: %s: Unable to open %s for reading.\n", locStr(loc).c_str(), name.c_str(), fn.c_str())); return; }
+  FILE* fp = openMem(fn); if (!fp) { outStr(1, strf("ERROR: %s: %s: Unable to open %s for reading.\n", locStr(loc).c_str(), name.c_str(), fn.c_str())); return; }
   int step = st <= en ? 1 : -1; i64 a = st; bool jumped = false, full = false; const Type* leafT = mt->el; u32 sub = 1; while (leafT->k == Type::Fixed) { sub *= leafT->count(); leafT = leafT->el; } if (!leafT->bits()) { fclose(fp); return; } u32 subI = 0;
   auto put = [&](const string& t) -> bool {
     if (full || (step > 0 ? a > en : a < en)) { outStr(1, strf("WARNING: %s: %s(%s): Too many words in the file for the requested range [%lld:%lld].\n", locStr(loc).c_str(), name.c_str(), fn.c_str(), (long long)st, (long long)en)); return false; }
@@ -173,7 +183,7 @@ void Elab::sysTask(CodeGen& g, Expr* e) {
     need(2, 4); bool hex = n.back() == 'h', rd = n[1] == 'r'; Ex* fn = str(0); BX* m = B(1); if (!m->ty->array()) { err(l, "%s: the second argument must be a memory", n.c_str()); throw CompileError{}; } Type* mt = m->ty; Ex *a = na > 2 && av[2] ? num(2) : nullptr, *b = na > 3 && av[3] ? num(3) : nullptr; Lx* lx = nullptr; Ex* mx = nullptr; if (rd) { checkLhs(m, false, g, l); lx = lowerL(m); } else mx = lower(m);
     MemReq q{l, n, "", "", hex, a != nullptr, b != nullptr, a && B(2)->ty->isReal(), b && B(3)->ty->isReal(), 0, 0}; BX* rt = m; while (!rt->sym && !rt->k.empty()) rt = rt->k[0]; if (rt->sym) q.mem = (rt->sym->sc ? hierName(rt->sym->sc) + "." : "") + *rt->sym->name;
     put([=](Frame* fr, Thread*) { Value t; MemReq r = q; r.fn = fn->evp(fr, t)->str(); r.s = a ? (i32)a->ev(fr).a : 0; r.e = b ? (i32)b->ev(fr).a : 0; if (rd) memRead(fr, r, lx, mt); else memWrite(fr, r, mx, mt); return 0; }); return; }
-  if (n == "$readmempath") { return; }
+  if (n == "$readmempath") { need(1, 1); Ex* p = str(0); put([=](Frame* fr, Thread*) { Value t; string d = p->evp(fr, t)->str(); if (badText(d, l, n + "'s argument")) return 0; memPath = d; for (size_t i = 0; i < d.size();) { size_t j = std::min(d.find(':', i), d.size()); string x = d.substr(i, j - i); struct stat st; if (!x.empty() && (stat(x.c_str(), &st) || !S_ISDIR(st.st_mode))) outStr(1, strf("WARNING: %s: %s %s \"%s\"!\n", locStr(l).c_str(), n.c_str(), stat(x.c_str(), &st) ? "could not find directory" : "given a none directory", x.c_str())); i = j + 1; } return 0; }); return; }
   if (n == "$timeformat") {
     if (na != 0) need(4, 4); if (!na) { put([](Frame*, Thread*) { tfReset(); return 0; }); return; } Ex *a = num(0), *b = num(1), *d = str(2), *w = num(3); put([=](Frame* fr, Thread*) { int u = (i32)a->ev(fr).a, p = (i32)b->ev(fr).a; if (u < -18 || u > 3 || p < 0 || p > 4096) { rtWarn(l, "$timeformat: invalid argument"); return 0; } tfUnit = u; tfPrec = p; Value t; tfSuffix = d->evp(fr, t)->str(); tfWidth = (i32)w->ev(fr).a; return 0; }); return; }
   if (n == "$printtimescale") {

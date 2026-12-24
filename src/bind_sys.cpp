@@ -85,7 +85,7 @@ WithInfo* Elab::bindWith(Expr* call, Type* el, Type* idxTy, Scope* s) {
   w->it = new Signal; w->it->ty = el; w->it->v = defVal(el); w->ix = new Signal; w->ix->ty = idxTy; w->ix->v = defVal(idxTy);
   Scope* sc = new Scope; sc->ref = 1; sc->otype = OT_SCOPE; sc->k = Scope::Block; sc->lex = s; sc->mod = s->mod; sc->parent = s; sc->unitExp = s->unitExp; sc->precExp = s->precExp; Symbol* y = new Symbol; y->k = Symbol::Var; y->name = nm; y->state = 2; y->sc = sc; y->ty = el; y->sig = w->it; BX* a = mk(BO::Sig, el, call->loc); a->sig = w->it; a->sym = y; a->aux = w->ix; y->alias = a; sc->syms[nm] = y;
   if (call->a.size() > 2 && call->a[2] && call->a[2]->k == EK::Ident) { Symbol* z = new Symbol; z->k = Symbol::Var; z->name = call->a[2]->name; z->state = 2; z->sc = sc; z->ty = idxTy; z->sig = w->ix; BX* b = mk(BO::Sig, idxTy, call->loc); b->sig = w->ix; b->sym = z; z->alias = b; sc->syms[z->name] = z; }
-  w->e = bind(call->with, sc); return w;
+  struct Ix { vector<BX*>& v; ~Ix() { v.pop_back(); } } pop{withIx}; BX* xb = mk(BO::Sig, idxTy, call->loc); xb->sig = w->ix; xb->sym = y; withIx.push_back(xb); w->e = bind(call->with, sc); return w;
 }
 BX* Elab::bindArrMethod(BX* o, const string& n, Expr* call, Scope* s) {
   Type* t = o->ty; SrcLoc l = call ? call->loc : o->loc; size_t na = call ? call->a.size() - 1 : 0; if (na == 1 && !call->a[1]) na = 0;
