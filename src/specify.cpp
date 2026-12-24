@@ -1,0 +1,169 @@
+// specify 블록의 모듈 경로 지연(IEEE 1800-2017 30장)과 $sdf_annotate(32장). -gspecify일 때만 동작한다
+#include <cmath>
+#include <fstream>
+#include <sstream>
+#include "net.h"
+#include "sys.h"
+using namespace ast;
+
+// ---------------------------------------------------------------- 경로
+// 전이 번호: 01 10 0z z1 1z z0 0x x1 1x x0 xz zx. 상태 번호: 0, 1, z=2, x=3
+static const u8 EDGE[4][4] = {{0, 0, 2, 6}, {1, 1, 4, 8}, {5, 3, 5, 11}, {9, 7, 10, 9}};
+struct Term { Atom name = nullptr; bool sel = false; i64 idx = 0; u32 w = 1; const Type* ty = nullptr; u32 off = 0; };   // 단자. sel: 비트 하나를 고름(idx는 선언한 번호), off: 포트 안의 위치
+struct PathSrc : Waiter {   // 입력 단자 하나에서 출력 비트 [dl +: dw]로 가는 경로
+  u64 wake = 0, d[12]; Ex* cond = nullptr; string key; bool ifnone = false; u8 edge = 0; Term s, t; u32 dl = 0, dw = 1; Dep dep; vector<PathSrc*> rivals; SrcLoc loc;
+  void fire() override { wake = sim.now; }
+  bool on() const { V2 v = cond->ev(nullptr); return (v.a | v.b) & 1; }   // x와 z는 참으로 본다(30.4.4.1)
+  bool active() const { if (ifnone) { for (auto* r : rivals) if (r->on()) return false; return true; } return !cond || on(); }
+};
+struct ModPath {   // 출력 포트 하나로 오는 모든 경로
+  Symbol* port = nullptr; vector<PathSrc*> src;
+  u64 at(u32 bit, int o, int n) const {   // 출력이 바뀔 시각. 가장 최근에 바뀐 입력의 경로 중 가장 짧은 지연(30.5.3)
+    bool any = false; u64 wk = 0, best = 0; int k = EDGE[o][n];
+    for (auto* s : src) { if (bit < s->dl || bit >= s->dl + s->dw || (any && s->wake < wk) || !s->active()) continue; if (!any || s->wake > wk) { any = true; wk = s->wake; best = s->d[k]; } else best = std::min(best, s->d[k]); }
+    return any ? std::max(sim.now, wk + best) : sim.now; }
+};
+struct MpDrv : Runnable {   // 드라이버 하나의 값을 경로 지연만큼 늦춰 출력에 넣는다. 지연보다 짧은 펄스는 사라진다(30.7)
+  // cur: 드라이버의 값, out: 내보낸 값, pend: at에 내보낼 값. base*: 이 시각에 처음 바뀌기 전의 상태(지연 없는 글리치를 무시하려고 둔다)
+  struct B { u8 cur, out, pend = 0, base = 0, bpend = 0; bool has = false, bhas = false; u64 at = 0, bat = 0, bt = ~0ull; };
+  CaTarget t; bool iv = false; ModPath* mp = nullptr; u32 lsb = 0; vector<B> b; vector<u64> times;
+  static int st(V2 v) { return (int)(v.a & 1) | (int)(v.b & 1) << 1; }
+  int logic(u8 c) const { return iv ? st(ivLogic(c)) : c; }
+  void sched(u64 at) { for (u64 x : times) if (x == at) return; times.push_back(at); sim.later(this, at - sim.now); }
+  void put() { if (iv) { u64 v = b[0].out; caPut(t, &v, true); return; } u64* w = WTMP(t.w); wv::zero(w, t.w); for (u32 i = 0; i < t.w; i++) if (b[i].out) wv::setBit(w, t.w, i, b[i].out & 1, b[i].out >> 1); caPut(t, w, false); }
+  void recv(const u64* v) {
+    u64 now = sim.now; for (u32 i = 0; i < b.size(); i++) {
+      u8 n = iv ? (u8)v[0] : (u8)st(wv::bit(v, t.w, i)); B& q = b[i]; if (n == q.cur) continue;
+      if (q.bt != now) { q.bt = now; q.base = q.cur; q.bhas = q.has; q.bpend = q.pend; q.bat = q.at; } q.cur = n;
+      if (n == q.base) { q.has = q.bhas; q.pend = q.bpend; q.at = q.bat; if (q.has) sched(std::max(q.at, now)); continue; }
+      q.has = false; if (n == q.out) continue; q.has = true; q.pend = n; q.at = mp->at(lsb + i, logic(q.base), logic(n)); sched(q.at); } }
+  void run() override { std::erase(times, sim.now); bool ch = false; for (B& q : b) if (q.has && q.at <= sim.now) { q.has = false; if (q.out != q.pend) { q.out = q.pend; ch = true; } } if (ch) put(); }
+};
+void mpRecv(MpDrv* m, const u64* v) { m->recv(v); }
+void mpInit(MpDrv* m) { m->put(); }
+
+static void watch(PathSrc* p) {   // 같은 신호의 즉시 전파 노드보다 먼저 알아야 하므로 목록의 맨 앞에 넣는다
+  if (!p->dep.sig) return; auto& v = p->dep.sig->sens; p->dep.sig->holes = 0; std::erase_if(v, [](const Sens& e) { return !e.w; }); addDep(p->dep, p, p->edge); std::rotate(v.begin(), v.end() - 1, v.end());
+}
+static void fill12(u64* d, size_t n) {   // 표 30-3, 30-4: 적게 준 지연을 12개로 늘린다
+  if (n == 12) return; if (n == 1) for (int i = 1; i < 6; i++) d[i] = d[0]; else if (n == 2) { d[2] = d[3] = d[0]; d[4] = d[5] = d[1]; } else if (n == 3) { u64 z = d[2]; d[3] = d[0]; d[4] = z; d[5] = d[1]; }
+  d[6] = std::min(d[0], d[2]); d[7] = std::max(d[0], d[3]); d[8] = std::min(d[1], d[4]); d[9] = std::max(d[1], d[5]); d[10] = std::max(d[4], d[2]); d[11] = std::min(d[3], d[5]);
+}
+static string condKey(const Expr* e) {   // 조건식이 같은지 비교하는 글. 괄호와 한 비트 상수의 표기 차이는 무시한다
+  if (!e) return ""; if (e->k == EK::Number && e->name) { string s; for (char c : *e->name) if (c != '_') s += (char)tolower(c); if (s == "1'b1" || s == "'b1" || s == "1'h1" || s == "1'd1") s = "1"; if (s == "1'b0" || s == "'b0" || s == "1'h0" || s == "1'd0") s = "0"; return s; }
+  string r = e->name ? *e->name : ""; if (e->op != T::Eof) r += string("<") + tokName(e->op) + ">"; if (r.empty()) r = "#" + std::to_string((int)e->k); if (e->a.empty()) return r; r += "("; for (auto* x : e->a) r += condKey(x) + ","; return r + ")";
+}
+static std::unordered_map<Scope*, vector<PathSrc*>> scopePaths;   // $sdf_annotate가 찾는 목록
+
+ModPath* Elab::specPort(Scope* c, Symbol* y) {   // 경로 지연의 목적지인 출력 포트인지
+  static std::unordered_map<ModuleDecl*, std::unordered_set<Atom>> dst; auto it = dst.find(c->mod);
+  if (it == dst.end()) { it = dst.emplace(c->mod, std::unordered_set<Atom>{}).first; for (Item* b : c->mod->items) if (b->k == IK::Specify) for (Item* x : b->items) if (x->k == IK::SpecPath) for (Expr* e : x->list2) { while (!e->a.empty()) e = e->a[0]; if (e->name) it->second.insert(e->name); } }
+  if (!it->second.count(y->name) || !y->ty->bits()) return nullptr; ModPath*& m = specPorts[y]; if (!m) { m = new ModPath; m->port = y; } return m;
+}
+void Elab::bindSpecify(Scope* s, Item* it) {
+  static std::unordered_set<Item*> told; if (!opt.specify) return;   // -gspecify가 없으면 Icarus처럼 경로 지연을 쓰지 않는다
+  auto once = [&](Item* x, const char* m) { if (told.insert(x).second) warnAt(x->loc, "%s", m); }; bool tc = false; vector<PathSrc*>& all = scopePaths[s];
+  for (Item* x : it->items) {
+    if (x->k == IK::TimingCheck) { if (!tc) once(x, "timing checks are not supported yet and are ignored"); tc = true; continue; } if (x->k == IK::PulseStyle) { if (x->kw == T::kw_showcancelled || x->kw == T::kw_pulsestyle_ondetect) once(x, "pulse style declarations are not supported yet and are ignored"); continue; }
+    if (x->k == IK::Var && x->var && x->var->name && x->var->name->rfind("PATHPULSE$", 0) == 0) once(x, "PATHPULSE$ limits are not supported yet and are ignored"); if (x->k != IK::SpecPath) continue;
+    try {
+      u64 d[12]; size_t nd = std::min<size_t>(x->delay->size(), 12); for (size_t i = 0; i < nd; i++) { BX* b = bindC((*x->delay)[i], s); if (!b->isConst || !(b->ty->bits() || b->ty->isReal())) { err((*x->delay)[i]->loc, "a path delay must be a constant"); throw CompileError{}; } bool neg = b->ty->isReal() ? b->cv.r < 0 : b->ty->sg && b->cv.toI64(true) < 0; d[i] = neg ? 0 : scaleDelay(b->cv, b->ty->sg, s); } fill12(d, nd);
+      struct TB { BX* b; Term t; }; auto terms = [&](vector<Expr*>& v, bool src) { vector<TB> o; for (Expr* e : v) { Expr* n = e; while (!n->a.empty()) n = n->a[0]; Symbol* y = n->name ? findIn(s, n->name) : nullptr; if (!y) { err(e->loc, "'%s' is not a port of module '%s'", n->name ? n->name->c_str() : "?", s->mod->name->c_str()); throw CompileError{}; } bool ok = y->isPort && (y->dir == Dir::InOut || y->dir == (src ? Dir::In : Dir::Out)); if (!ok) { err(e->loc, src ? "path source '%s' must be an input or inout port" : "path destination '%s' must be an output or inout port", y->name->c_str()); throw CompileError{}; }
+          BX* b = bind(e, s); if (!b->ty->bits()) { err(e->loc, "a path terminal must be a scalar or a vector"); throw CompileError{}; } TB t{b, {}}; t.t.name = y->name; t.t.ty = y->ty; t.t.w = b->ty->w; if (b->op == BO::Sel && b->k.size() == 1) t.t.off = (u32)b->n; else if (b->op != BO::Sig) { err(e->loc, "a path terminal must use constant selects"); throw CompileError{}; } if (t.t.w == 1 && b->op != BO::Sig) { t.t.sel = true; t.t.idx = y->ty->k == Type::PArray ? (y->ty->l > y->ty->r ? y->ty->r + (i64)t.t.off : y->ty->r - (i64)t.t.off) : 0; } o.push_back(t); } return o; };
+      auto ss = terms(x->list, true), ds = terms(x->list2, false); bool full = x->genvarDecl;
+      if (!full) { bool one = true; for (auto& t : ss) if (t.t.w != 1) one = false; for (auto& t : ds) if (t.t.w != 1) one = false; if ((ss.size() != 1 || ds.size() != 1) && !one) { err(x->loc, "a parallel path (=>) connects one source to one destination (found %zu/%zu)", ss.size(), ds.size()); continue; } if (ss[0].t.w != ds[0].t.w) { err(x->loc, "the source and destination of a parallel path (=>) must have the same width (found %u/%u)", ss[0].t.w, ds[0].t.w); continue; } }
+      Ex* cond = nullptr; string key; if (x->cond) { BX* c = bind(x->cond, s); if (c->ty->isReal()) c = toBool(c); if (!c->ty->bits()) { err(x->loc, "a path condition must be a number"); continue; } cond = lower(c); key = condKey(x->cond); }
+      for (auto& dt : ds) { Symbol* y = findIn(s, dt.t.name); ModPath* mp = specPort(s, y); if (!mp) { once(x, "path delays are supported only for scalar and vector outputs"); continue; }
+        for (auto& st : ss) { u32 n = full ? 1 : dt.t.w; for (u32 i = 0; i < n; i++) {
+          auto* p = new PathSrc; p->loc = x->loc; std::copy(d, d + 12, p->d); p->cond = cond; p->key = key; p->ifnone = x->named; p->edge = x->kw == T::kw_posedge ? E_POS : x->kw == T::kw_negedge ? E_NEG : x->kw == T::kw_edge ? E_BOTH : E_ANY; p->s = st.t; p->t = dt.t; p->dl = dt.t.off + i; p->dw = full ? dt.t.w : 1;
+          BX* b = st.b; if (n > 1) { b = partSel(b, i, 1, x->loc); auto pick = [&](Term& t) { t.off += i; t.w = 1; t.sel = true; t.idx = t.ty->k == Type::PArray ? (t.ty->l > t.ty->r ? t.ty->r + (i64)t.off : t.ty->r - (i64)t.off) : 0; }; pick(p->s); pick(p->t); } vector<Dep> dp; deps(b, dp); if (dp.size() == 1) p->dep = dp[0]; if (p->edge && p->dep.sig && p->dep.hi > p->dep.lo) p->dep.hi = p->dep.lo;
+          mp->src.push_back(p); all.push_back(p); } } }
+    } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
+}
+void Elab::finishSpecify() {   // 드라이버를 정한 뒤, 감시를 등록하기 전에 부른다
+  if (specPorts.empty()) return; struct Rg { i64 lsb; u32 w; ModPath* m; }; std::unordered_map<Signal*, vector<Rg>> at;
+  for (auto& [y, m] : specPorts) { if (y->k != Symbol::Net) continue; Signal* s = y->sig; i64 l = 0; while (s->alias) { if (s->aPart) l += s->aLsb; s = s->alias; } at[s].push_back({l, y->ty->w, m}); }
+  auto attach = [](CaNode* c, CaTarget& t, ModPath* m, u32 lsb) { auto* q = new MpDrv; q->t = t; q->iv = c->isIv; q->mp = m; q->lsb = lsb; MpDrv::B b{}; b.cur = b.out = q->iv ? (u8)0x1d : 3; q->b.assign(t.w, b); t.mp = q; };
+  for (CaNode* c : cas) if (c->isInt) { if (c->mp) { for (auto& t : c->t) attach(c, t, c->mp, t.off); continue; } for (auto& t : c->t) { if (!t.l.sig || !t.l.v || t.l.leaf) continue; auto f = at.find(t.l.sig); if (f == at.end()) continue; i64 l = t.l.part ? t.l.lsb : 0; for (auto& r : f->second) if (l >= r.lsb && l + (i64)t.w <= r.lsb + (i64)r.w) { attach(c, t, r.m, (u32)(l - r.lsb)); break; } } }
+  for (auto& [s, v] : scopePaths) for (auto* p : v) { if (p->ifnone) for (auto* q : v) if (q->cond && q->s.name == p->s.name && q->t.name == p->t.name && q->dl < p->dl + p->dw && p->dl < q->dl + q->dw) p->rivals.push_back(q); watch(p); }
+}
+
+// ---------------------------------------------------------------- SDF
+namespace {
+struct SdfErr {};
+struct Sdf {
+  string txt, file; size_t i = 0; int line = 1; Scope* top; int mtm; char div = '.'; double unit = 1e-9; string cellType; vector<Scope*> cells; bool wild = false, incr = false; std::unordered_set<string> told;
+  struct Port { string name; bool sel = false; i64 idx = 0; u8 edge = 0; bool odd = false; }; struct Val { bool ok = false; double v = 0; };
+  void say(int l, const char* kind, const string& m) { outStr(1, string("SDF ") + kind + ": " + file + ":" + std::to_string(l) + ": " + m + "\n"); }
+  void once(int l, const string& m) { if (told.insert(m).second && !diag.noWarn) say(l, "WARNING", m); }
+  void ws() {
+    for (; i < txt.size(); i++) { char c = txt[i]; if (c == '\n') line++; else if (c == '/' && i + 1 < txt.size() && txt[i + 1] == '/') { while (i < txt.size() && txt[i] != '\n') i++; i--; } else if (c == '/' && i + 1 < txt.size() && txt[i + 1] == '*') { i += 2; while (i + 1 < txt.size() && !(txt[i] == '*' && txt[i + 1] == '/')) { if (txt[i] == '\n') line++; i++; } i++; } else if (!isspace((u8)c)) break; } }
+  char peek() { ws(); return i < txt.size() ? txt[i] : 0; } bool is(char c) { if (peek() != c) return false; i++; return true; } void need(char c) { if (!is(c)) throw SdfErr{}; }
+  static bool idc(char c) { return isalnum((u8)c) || c == '_' || c == '$'; }
+  string word() { ws(); string r; while (i < txt.size()) { if (txt[i] == '\\' && i + 1 < txt.size()) { r += txt[i + 1]; i += 2; } else if (idc(txt[i])) r += txt[i++]; else break; } if (r.empty()) throw SdfErr{}; return r; }
+  string kw() { string r = word(); for (char& c : r) c = (char)toupper(c); return r; } bool ahead(const char* k) { size_t a = i; int l = line; bool ok = false; try { ok = is('(') && kw() == k; } catch (SdfErr&) {} i = a; line = l; return ok; }
+  string str() { need('"'); string r; while (i < txt.size() && txt[i] != '"') { if (txt[i] == '\n') line++; r += txt[i++]; } i++; return r; }
+  void rest() { for (int d = 1; d;) { char c = peek(); if (!c) throw SdfErr{}; if (c == '"') { str(); continue; } i++; if (c == '\\') i++; else if (c == '(') d++; else if (c == ')') d--; } }   // 닫는 괄호까지 건너뛴다
+  bool num(double& v) { ws(); size_t a = i; if (txt[a] == '+' || txt[a] == '-') a++; if (a >= txt.size() || !(isdigit((u8)txt[a]) || txt[a] == '.')) return false; const char* s = txt.c_str() + i; char* e; v = strtod(s, &e); i += (size_t)(e - s); return true; }
+  vector<string> path() { vector<string> r{word()}; for (;;) { if (i < txt.size() && txt[i] == '[') { size_t e = txt.find(']', i); if (e == string::npos || e + 1 >= txt.size() || txt[e + 1] != div) return r; r.back() += txt.substr(i, e + 1 - i); i = e + 1; } if (i < txt.size() && txt[i] == div) { i++; r.push_back(word()); } else return r; } }
+  Port port() { Port p; for (auto& x : path()) p.name += (p.name.empty() ? "" : ".") + x; if (is('[')) { double v; if (!num(v)) throw SdfErr{}; p.sel = true; p.idx = (i64)v; if (is(':')) { if (!num(v)) throw SdfErr{}; p.odd = true; } need(']'); } return p; }
+  Port portSpec() {   // 에지가 붙은 포트. odd: 아직 지원하지 않는 모양
+    if (!is('(')) return port(); ws(); string e; if (isdigit((u8)txt[i])) { e = txt.substr(i, 2); i += 2; } else e = kw(); if (e == "COND") { rest(); Port p; p.odd = true; return p; } for (char& c : e) c = (char)toupper(c); Port p = port(); need(')'); p.edge = e == "POSEDGE" || e == "01" ? E_POS : e == "NEGEDGE" || e == "10" ? E_NEG : E_BOTH; return p; }
+  Val triple() { Val v[3]; int n = 0; for (;; n++) { if (n > 2) throw SdfErr{}; v[n].ok = num(v[n].v); if (!is(':')) break; } return n ? v[mtm] : v[0]; }
+  Val rvalue() { need('('); if (peek() == '(') { Val v = rvalue(); while (peek() == '(') rvalue(); need(')'); once(line, "Pulse rejection limits ignored"); return v; } Val v = triple(); need(')'); return v; }
+
+  // 대상 찾기
+  static bool isInst(Scope* s) { return s->k == Scope::Module || s->k == Scope::Interface || s->k == Scope::Program; }
+  static void walk(Scope* s, const std::function<void(Scope*)>& f) { if (isInst(s)) f(s); for (Scope* c : s->kids) if (isInst(c) || c->k == Scope::GenBlk) walk(c, f); }
+  void select(int l) {
+    cells.clear(); wild = false; need('('); if (kw() != "INSTANCE") throw SdfErr{}; if (is('*')) { need(')'); wild = true; Atom n = intern(cellType); walk(top, [&](Scope* s) { if (s->mod->name == n) cells.push_back(s); }); if (cells.empty()) once(l, "No instance of " + cellType + " in " + hierName(top) + "."); return; }
+    Scope* s = top; if (peek() != ')') { vector<string> p = path(); while (i < txt.size() && txt[i] == '[') { size_t e = txt.find(']', i); if (e == string::npos) throw SdfErr{}; p.back() += txt.substr(i, e + 1 - i); i = e + 1; } string full; for (auto& x : p) full += (full.empty() ? "" : ".") + x;
+      for (auto& x : p) { Scope* n = nullptr; for (Scope* c : s->kids) if ((isInst(c) || c->k == Scope::GenBlk) && c->name && *c->name == x) n = c; if (!n) { say(l, "ERROR", "Cannot find " + x + " in scope " + hierName(s) + "."); say(l, "ERROR", "Unable to find " + full + " in scope " + hierName(top) + "."); need(')'); return; } s = n; }
+      if (!isInst(s)) say(l, "ERROR", "Scope " + p.back() + " in " + hierName(s) + " is not a module."); else if (*s->mod->name != cellType) say(l, "ERROR", "Module " + p.back() + " in " + hierName(s) + " is not a " + cellType + "; it is a " + *s->mod->name); }
+    need(')'); cells.push_back(s); }
+  static vector<PathSrc*> explode(Scope* c, PathSrc* p) {   // 벡터 경로를 비트별 경로로 나눈다
+    auto& all = scopePaths[c]; vector<PathSrc*> r; ModPath* m = gElab->specPorts[gElab->findIn(c, p->t.name)]; auto pick = [](Term& t, u32 i) { t.off += i; t.w = 1; t.sel = true; t.idx = t.ty->k == Type::PArray ? (t.ty->l > t.ty->r ? t.ty->r + (i64)t.off : t.ty->r - (i64)t.off) : 0; };
+    for (u32 a = 0; a < p->s.w; a++) for (u32 b = 0; b < p->dw; b++) { auto* q = new PathSrc(*p); pick(q->s, a); pick(q->t, b); q->dl += b; q->dw = 1; if (q->dep.sig) { q->dep.lo += (i32)a; q->dep.hi = q->dep.lo; watch(q); } r.push_back(q); m->src.push_back(q); all.push_back(q); }
+    if (p->dep.sig) delSens(p->dep.sig, p); std::erase(m->src, p); std::erase(all, p); for (auto* o : all) if (std::erase(o->rivals, p)) o->rivals.insert(o->rivals.end(), r.begin(), r.end()); return r; }
+  static string show(const Port& p) { return p.name + (p.sel ? "[" + std::to_string(p.idx) + "]" : ""); } static const char* edgeStr(u8 e) { return e == E_POS ? "posedge " : e == E_NEG ? "negedge " : e ? "edge " : ""; }
+  void iopath(int l, const string* key, bool ifnone) {
+    Port s = portSpec(), t = port(); vector<Val> v; while (peek() == '(') { if (ahead("RETAIN")) { need('('); kw(); rest(); once(l, "RETAIN is not supported and is ignored."); continue; } v.push_back(rvalue()); } need(')'); size_t n = v.size(); if (n != 1 && n != 2 && n != 3 && n != 6 && n != 12) { say(l, "ERROR", "Invalid/malformed IOPATH"); return; }
+    if (s.odd || t.odd) { once(l, "part selects and conditions on IOPATH ports are not supported; the entry is ignored."); return; }
+    for (Scope* c : cells) { bool hit = false; auto same = [](const Port& a, const Term& b) { return b.name && a.name == *b.name; }; auto range = [](const Port& a, const Term& b, u32 w) { if (!a.sel || b.sel) return !a.sel || a.idx == b.idx; i64 o = b.ty->k == Type::PArray ? (b.ty->l > b.ty->r ? a.idx - b.ty->r : b.ty->r - a.idx) : a.idx; return o >= b.off && o < (i64)b.off + w; };
+      auto ok = [&](PathSrc* p) { return same(s, p->s) && same(t, p->t) && range(s, p->s, p->s.w) && range(t, p->t, p->dw) && (!s.edge || s.edge == p->edge) && (!ifnone || p->ifnone) && (!key || p->key == *key); };
+      vector<PathSrc*> list = scopePaths[c]; if (s.sel || t.sel) { for (auto* p : list) if (ok(p) && ((s.sel && !p->s.sel && p->s.w > 1) || (t.sel && !p->t.sel && p->dw > 1))) explode(c, p); list = scopePaths[c]; }
+      for (auto* p : list) if (ok(p)) { hit = true; bool any = false; u64 d[12]; std::copy(p->d, p->d + 12, d); for (size_t k = 0; k < n; k++) if (v[k].ok) { any = true; double x = v[k].v * unit / std::pow(10.0, c->unitExp); u64 tk = scaleDelay(Value::mkReal(std::fabs(x)), true, c); d[k] = !incr ? (x < 0 ? 0 : tk) : x < 0 ? (d[k] > tk ? d[k] - tk : 0) : d[k] + tk; } if (any) { fill12(d, n); std::copy(d, d + 12, p->d); } }
+      if (!hit) say(l, "ERROR", string("Unable to match ") + (ifnone ? "CONDELSE " : "") + "ModPath " + edgeStr(s.edge) + show(s) + " -> " + show(t) + " in " + hierName(c)); } }
+  string condText() {   // (IOPATH 앞까지의 조건식을 Verilog 식으로 읽어 비교용 글로 바꾼다
+    ws(); if (peek() == '"') { str(); ws(); } size_t a = i; while (!ahead("IOPATH")) { char c = peek(); if (!c || c == ';') throw SdfErr{}; if (c == '\\') i++; i++; }
+    string v; for (size_t k = a; k < i;) { if (isalpha((u8)txt[k]) || txt[k] == '_' || txt[k] == '\\') { string w; bool esc = false; for (; k < i && (idc(txt[k]) || txt[k] == '\\'); k++) { if (txt[k] == '\\') { esc = true; k++; } w += txt[k]; } v += esc ? "\\" + w + " " : w; } else if (isdigit((u8)txt[k]) || txt[k] == '\'') { while (k < i && (isalnum((u8)txt[k]) || txt[k] == '\'' || txt[k] == '_')) v += txt[k++]; } else v += txt[k++]; }
+    PreOut po; po.text = v + "\n"; po.segs.push_back({0, 0, 1, false}); int e0 = diag.errors; try { ParseResult r{}; Parser p(lex(po), r); Expr* e = p.expr(); if (!p.is(T::Eof)) throw SdfErr{}; return condKey(e); } catch (CompileError&) { diag.errors = e0; throw SdfErr{}; } }
+  void delDef() {
+    int l = line; need('('); string k = kw(); size_t a = i; int la = line;
+    try {
+      if (k == "IOPATH") { iopath(l, nullptr, false); return; } if (k == "COND") { string key = condText(); need('('); kw(); iopath(l, &key, false); need(')'); return; } if (k == "CONDELSE") { need('('); if (kw() != "IOPATH") throw SdfErr{}; iopath(l, nullptr, true); need(')'); return; }
+      once(l, k + " is not supported and is ignored."); rest();
+    } catch (SdfErr&) { say(l, "ERROR", "Invalid/malformed " + k); i = a; line = la; rest(); } }
+  void check() {   // 타이밍 체크 자체를 아직 지원하지 않으므로 짝이 있는지만 본다
+    int l = line; need('('); string k = kw(); size_t a = i; int la = line; try { Port p = portSpec(), q; bool two = k != "WIDTH" && k != "PERIOD"; if (two) q = portSpec(); for (Scope* c : cells) { bool has = false; string n = "$"; for (char ch : k) n += (char)tolower(ch); for (Item* b : c->mod->items) if (b->k == IK::Specify) for (Item* x : b->items) if (x->k == IK::TimingCheck && *x->name == n) has = true; if (has) once(l, "timing checks are not supported yet; TIMINGCHECK entries are ignored."); else say(l, "ERROR", "Unable to match " + k + " " + (two ? show(p) + " -> " + show(q) : edgeStr(p.edge) + show(p)) + " in " + hierName(c)); } } catch (SdfErr&) { say(l, "ERROR", "Syntax error in TIMINGCHECK SPEC"); } i = a; line = la; rest(); }
+  void cell() {
+    int l = line; need('('); if (kw() != "CELLTYPE") throw SdfErr{}; cellType = str(); need(')'); select(l);
+    while (!is(')')) { int l2 = line; need('('); string k = kw(); if (k == "DELAY") { while (!is(')')) { need('('); string d = kw(); if (d != "ABSOLUTE" && d != "INCREMENT") { once(l2, d + " is not supported and is ignored."); rest(); continue; } incr = d == "INCREMENT"; while (!is(')')) delDef(); } } else if (k == "TIMINGCHECK") { while (!is(')')) check(); } else { once(l2, k + " is not supported and is ignored."); rest(); } } }
+  void parse() {
+    try { need('('); if (kw() != "DELAYFILE") throw SdfErr{};
+      while (!is(')')) { int l = line; need('('); string k = kw();
+        if (k == "CELL") { cell(); continue; }
+        if (k == "DIVIDER") { char c = peek(); if (c == '.' || c == '/') div = c; else say(l, "ERROR", "Invalid DIVIDER"); } else if (k == "TIMESCALE") { double v = 1; num(v); string u = word(); static const std::map<string, double> U = {{"s", 1}, {"ms", 1e-3}, {"us", 1e-6}, {"ns", 1e-9}, {"ps", 1e-12}, {"fs", 1e-15}}; auto f = U.find(u); if (f == U.end()) say(l, "ERROR", "Unknown TIMESCALE unit \"" + u + "\"; using 1ns."); else unit = v * f->second; }
+        rest(); }
+    } catch (SdfErr&) { say(line, "ERROR", "syntax error"); } }
+};
+}  // namespace
+void Elab::sdfAnnotate(CodeGen& g, Expr* e) {
+  vector<Expr*> a = e->a; SrcLoc l = e->loc; Scope* s = g.sc->modScope(); if (a.empty() || !a[0] || a.size() > 7) { err(l, "$sdf_annotate: wrong number of arguments"); throw CompileError{}; }
+  if (!opt.specify) { warnAt(l, "$sdf_annotate is ignored because specify blocks are not used (add -gspecify)"); return; }
+  BX* f = bind(a[0], g.sc); if (!f->ty->bits() && f->ty->k != Type::Str) { err(l, "$sdf_annotate: the file name must be a string"); throw CompileError{}; } Ex* fn = lower(conv(f, tyString, l)); if (a.size() > 1 && a[1]) { BX* b = nameRef(a[1], g.sc); if (b->op != BO::ScopeR || !b->sc) { err(l, "$sdf_annotate: the second argument must be a module instance"); throw CompileError{}; } s = b->sc; }
+  Ex* m = a.size() > 4 && a[4] ? lower(conv(bind(a[4], g.sc), tyString, l)) : nullptr; for (size_t i : {2, 3, 5, 6}) if (a.size() > i && a[i]) { warnAt(l, "$sdf_annotate: only the file, instance and mtm_spec arguments are used"); break; }
+  auto* t = new FnTask; t->loc = l; t->sc = g.sc; t->fn = [=](Frame* fr, Thread*) {
+    Value v; Sdf d; d.file = fn->evp(fr, v)->str(); std::ifstream in(d.file); if (!in) { rtWarn(l, "Unable to open SDF file \"%s\". Skipping this annotation.", d.file.c_str()); return 0; } std::stringstream ss; ss << in.rdbuf(); d.txt = ss.str(); d.top = s; d.mtm = opt.mtm;
+    if (m) { Value w; string q = m->evp(fr, w)->str(); if (q == "MINIMUM") d.mtm = 0; else if (q == "TYPICAL") d.mtm = 1; else if (q == "MAXIMUM") d.mtm = 2; else if (!q.empty() && q != "TOOL_CONTROL") rtWarn(l, "$sdf_annotate: unknown mtm_spec \"%s\"", q.c_str()); } d.parse(); return 0; }; emit(g, Op::Sys, l).p = t;
+}

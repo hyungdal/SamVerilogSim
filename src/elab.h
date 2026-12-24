@@ -72,7 +72,7 @@ struct Elab {
   vector<FuncInfo*> fnQueue; vector<ClassType*> classes; struct Init { Symbol* s; Scope* sc; }; vector<Init> inits; bool running = false; std::map<Atom, vector<ast::Item*>> binds; vector<std::pair<Scope*, ast::Item*>> bindInst;
   std::unordered_set<ast::ModuleDecl*> instantiated;
   std::unordered_map<ast::ModuleDecl*, Scope*> nested; vector<std::pair<Scope*, ast::Item*>> elabTasks; vector<Scope*> pkgOrder; std::unordered_set<string> libSeen; int defUnit = 0, defPrec = 0; std::map<std::pair<Scope*, Atom>, string> ovrTop;
-  struct PendCA { Scope* s; BX* l; BX* r; SrcLoc loc; }; vector<PendCA> pendCA, pendTran;
+  struct PendCA { Scope* s; BX* l; BX* r; SrcLoc loc; struct ModPath* mp = nullptr; }; vector<PendCA> pendCA, pendTran;
   void outOfBody(Scope* s, const vector<ast::Item*>& items); void fillInst(Scope* s, const vector<ast::ParamArg>* params, SrcLoc l); void elabTask(Scope* s, ast::Item* it); string constFormat(const vector<ast::Expr*>& a, Scope* s); void tran(Scope* s, BX* a, BX* b, BX* ctl, T kind, SrcLoc l, bool port = false);
   explicit Elab(ParseResult& r) : pr(r) {}
 
@@ -126,6 +126,7 @@ struct Elab {
   void contAssign(Scope* s, BX* l, BX* r, vector<ast::Expr*>* delay, T s0, T s1, SrcLoc loc); void gate(Scope* s, ast::Item* it); void udpInst(Scope* s, ast::ModuleDecl* u, ast::Item* it, const ast::InstDecl& d); void lvTargets(BX* l, vector<BX*>& out); struct DelaySpec* delaySpec(vector<ast::Expr*>* d, Scope* s);
   void driveNet(BX* target, struct CaNode* ca, u32 off, T s0, T s1, SrcLoc loc);  bool regDriven(BX* b, SrcLoc l);
   void bindAssert(Scope* s, ast::Item* it, CodeGen* g = nullptr); void bindClocking(Symbol* y); void bindSpecify(Scope* s, ast::Item* it);
+  std::unordered_map<Symbol*, struct ModPath*> specPorts; struct ModPath* specPort(Scope* c, Symbol* y); void finishSpecify(); void sdfAnnotate(CodeGen& g, ast::Expr* e);   // specify.cpp
   Type* covergroupType(Symbol* y); BX* coverMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* newCover(Type* t, ast::Expr* e, Scope* s);
   void err(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 };

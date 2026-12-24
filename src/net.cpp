@@ -46,7 +46,7 @@ void Resolver::update() {
   vector<Resolver*> comp{this}; std::unordered_map<Resolver*, size_t> ix{{this, 0}}; vector<TranLink*> links; std::unordered_set<TranLink*> seen;
   for (size_t i = 0; i < comp.size(); i++) for (auto* t : comp[i]->trans) { if (!seen.insert(t).second) continue; links.push_back(t); for (Resolver* r : {t->a, t->b}) if (ix.emplace(r, comp.size()).second) comp.push_back(r); }
   vector<vector<Iv>> own(comp.size()), cur; for (size_t i = 0; i < comp.size(); i++) ownIv(comp[i], own[i]); cur = own; vector<int> st; for (auto* t : links) { int s = 1; if (t->ctl) { V2 v = t->ctl->ev(nullptr); s = v.b ? 2 : (v.a != 0) != t->inv; } st.push_back(s); }
-  for (int it = 0; it < 200; it++) { auto nx = own; for (size_t k = 0; k < links.size(); k++) { auto* t = links[k]; if (!st[k]) continue; size_t a = ix[t->a], b = ix[t->b]; for (u32 i = 0; i < t->w; i++) { Iv x = reduceIv(cur[a][t->al + i], t->res), y = reduceIv(cur[b][t->bl + i], t->res); if (st[k] == 2) { x = loose(x); y = loose(y); } Iv &p = nx[a][t->al + i], &q = nx[b][t->bl + i]; p = combine(p, y, wiredMode(t->a->kind)); q = combine(q, x, wiredMode(t->b->kind)); } } if (nx == cur) break; cur = nx; }
+  for (int it = 0; it < 200; it++) { auto nx = own; for (size_t k = 0; k < links.size(); k++) { auto* t = links[k]; if (!st[k]) continue; size_t a = ix[t->a], b = ix[t->b]; for (u32 i = 0; i < t->w; i++) { Iv x = cur[a][t->al + i], y = cur[b][t->bl + i]; if (!t->port) { x = reduceIv(x, t->res); y = reduceIv(y, t->res); } if (st[k] == 2) { x = loose(x); y = loose(y); } Iv &p = nx[a][t->al + i], &q = nx[b][t->bl + i]; p = combine(p, y, wiredMode(t->a->kind)); q = combine(q, x, wiredMode(t->b->kind)); } } if (nx == cur) break; cur = nx; }
   for (size_t i = 0; i < comp.size(); i++) storeRes(comp[i], cur[i]);
 }
 void netUpdate(Driver* d, const u64* v) { Value& x = d->res->val[d->idx]; if (wv::same(x.words(), v, d->w)) return; wv::copy(x.words(), v, d->w); d->res->update(); }
@@ -73,10 +73,14 @@ string strengthStr(Signal* s, u32 leaf, u32 bit) {
 struct CaEv : Runnable { CaNode* c; u64 id; void run() override; };
 static vector<CaEv*> caPool;
 void CaEv::run() { CaNode* n = c; u64 i = id; caPool.push_back(this); if (!n->havePend || n->pendId != i) return; n->havePend = false; n->last = std::move(n->pend); n->drive(n->last.words()); }
+V2 ivLogic(u8 x) { return ivVal(x); }
+void caPut(CaTarget& x, const u64* v, bool iv) {   // 대상 하나에 값을 넣는다
+  bool r = x.drv && x.drv->res; if (iv) { if (r) netUpdateIv(x.drv, (Iv)v[0]); else storeV2(x.l, ivVal((Iv)v[0]), 1); return; } if (r) netUpdate(x.drv, v); else storeInt(x.l, v, x.w);
+}
 void CaNode::drive(const u64* v) {
-  if (isIv) { CaTarget& x = t[0]; if (x.drv && x.drv->res) netUpdateIv(x.drv, (Iv)v[0]); else storeV2(x.l, ivVal((Iv)v[0]), 1); return; }
-  if (t.size() == 1 && t[0].w == w) { CaTarget& x = t[0]; if (x.drv && x.drv->res) netUpdate(x.drv, v); else storeInt(x.l, v, w); return; }
-  for (auto& x : t) { u64* q = WTMP(x.w); wv::extract(q, x.w, v, w, x.off); if (x.drv && x.drv->res) netUpdate(x.drv, q); else storeInt(x.l, q, x.w); }
+  auto put = [&](CaTarget& x, const u64* q) { if (x.mp) mpRecv(x.mp, q); else caPut(x, q, isIv); };
+  if (isIv || (t.size() == 1 && t[0].w == w)) { put(t[0], v); return; }
+  for (auto& x : t) { u64* q = WTMP(x.w); wv::extract(q, x.w, v, w, x.off); put(x, q); }
 }
 static u64 delayOf(DelaySpec* s, V2 o, V2 n) {   // 한 비트 전이의 지연
   auto get = [&](int i) { Value v; s->d[i]->evv(nullptr, v); return scaleDelay(v, s->sg[i], s->sc); }; u64 r; if (s->n == 1) r = get(0); else { int k = n.b ? (n.a ? 3 : 2) : n.a ? 0 : 1; (void)o; if (k < 2) r = get(k); else if (k == 2) r = s->n == 3 ? get(2) : std::min(get(0), get(1)); else { r = std::min(get(0), get(1)); if (s->n == 3) r = std::min(r, get(2)); } }
@@ -96,7 +100,7 @@ void CaNode::run() {
 }
 
 void CaNode::early() {   // 시각 0, 스레드가 시작하기 전
-  if (dly && isInt) drive(last.words()); if (!late) { fire(); return; }
+  for (auto& x : t) if (x.mp) mpInit(x.mp); if (dly && isInt) drive(last.words()); if (!late) { fire(); return; }
   if (!konst && !dly && isInt && !isIv) { Value x = Value::mkX(w); drive(x.words()); }
 }
 void CaNode::start() {   // 시각 0, always @(...)가 기다리기 시작한 뒤: 상수를 전파한다
@@ -217,10 +221,11 @@ void Elab::udpInst(Scope* s, ModuleDecl* u, Item* it, const InstDecl& d) {
 
 // ---------------------------------------------------------------- 마무리
 void Elab::finishNets() {
+  finishSpecify(); std::unordered_set<Driver*> late; for (CaNode* c : cas) for (auto& t : c->t) if (t.mp && t.drv) late.insert(t.drv);   // 경로 지연이 있는 드라이버는 x에서 시작한다
   std::unordered_set<Signal*> done; vector<Signal*> all = caSigs; for (Signal* s : netSigs) all.push_back(s);
   for (Signal* s : all) {
     if (s->alias || !done.insert(s).second) continue; bool isNet = s->flags & SF_NET; T k = s->netKind; bool special = isNet && (k == T::kw_tri0 || k == T::kw_tri1 || k == T::kw_supply0 || k == T::kw_supply1 || k == T::kw_trireg); if (!s->net) { if (!special) continue; s->net = new vector<NetLeaf>; } if (special && s->net->size() < s->ty->leaves) s->net->resize(s->ty->leaves);
     for (u32 lf = 0; lf < s->net->size(); lf++) { NetLeaf& L = (*s->net)[lf]; Value* v = leafValue(s, lf); if (v->k != VK::Int) continue; bool ov = false, hz = false, plain = true, hasIv = false; auto ds = L.drv; std::sort(ds.begin(), ds.end(), [](Driver* a, Driver* b) { return a->lsb < b->lsb; }); i64 end = 0; for (Driver* d : ds) { if (d->lsb < end) { ov = true; if (!isNet || k == T::kw_uwire) { err(d->loc, "'%s' is driven by more than one continuous assignment", s->sym ? s->sym->name->c_str() : "variable"); break; } } end = std::max(end, d->lsb + (i64)d->w); if (!d->s0 || !d->s1) hz = true; if (d->s0 != 6 || d->s1 != 6) plain = false; if (d->isIv) hasIv = true; }
-      if (!isNet || (!ov && !hz && !special && !L.res && !(hasIv && false))) continue; Resolver* r = L.res ? L.res : (L.res = new Resolver); r->sig = s; r->leaf = lf; r->w = v->w; r->v = v; r->kind = k; if (!plain || hasIv || k == T::kw_supply0 || k == T::kw_supply1 || k == T::kw_trireg) r->plain = false; r->hold = Value::mkX(v->w); for (Driver* d : L.drv) { d->res = r; d->idx = (int)r->d.size(); r->d.push_back(d); r->val.push_back(d->ca && !d->ca->dly ? Value::mkZ(d->w) : Value::mkX(d->w)); } resolvers.push_back(r); } }
-  for (CaNode* c : cas) { for (auto& d : c->deps) if (d.sig) addDep(d, c); if (c->isInt && !c->isIv && !c->dly && c->t.size() == 1 && c->w <= 64) { CaTarget& t = c->t[0]; if (!t.l.v || t.l.part || t.l.leaf || (t.drv && t.drv->res) || t.w != c->w || !t.l.sig->ty->bits()) continue; c->fast = t.l.sig; } }
+      if (!isNet || (!ov && !hz && !special && !L.res && !(hasIv && false))) continue; Resolver* r = L.res ? L.res : (L.res = new Resolver); r->sig = s; r->leaf = lf; r->w = v->w; r->v = v; r->kind = k; if (!plain || hasIv || k == T::kw_supply0 || k == T::kw_supply1 || k == T::kw_trireg) r->plain = false; r->hold = Value::mkX(v->w); for (Driver* d : L.drv) { d->res = r; d->idx = (int)r->d.size(); r->d.push_back(d); r->val.push_back(d->ca && !d->ca->dly && !late.count(d) ? Value::mkZ(d->w) : Value::mkX(d->w)); } resolvers.push_back(r); } }
+  for (CaNode* c : cas) { for (auto& d : c->deps) if (d.sig) addDep(d, c); if (c->isInt && !c->isIv && !c->dly && c->t.size() == 1 && c->w <= 64) { CaTarget& t = c->t[0]; if (t.mp || !t.l.v || t.l.part || t.l.leaf || (t.drv && t.drv->res) || t.w != c->w || !t.l.sig->ty->bits()) continue; c->fast = t.l.sig; } }
 }

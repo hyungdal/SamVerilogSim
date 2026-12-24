@@ -410,7 +410,9 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
   if (!y) {   // 식으로 된 포트
     if (!p.e || !e) return; BX* in = bind(p.e, c); BX* out = bind(e, ps, in->ty);
     if (p.dir == Dir::In) pendCA.push_back({c, in, out, l}); else { if (out->ty->bits() && !isLv(out)) { err(l, "output port must be connected to a net or variable"); return; } pendCA.push_back({ps, out, in, l}); } return; }
-  resolve(y); Type* pt = y->ty; Signal* sg = y->sig;
+  resolve(y); Type* pt = y->ty; Signal* sg = y->sig; ModPath* mp = opt.specify && e && (p.dir == Dir::Out || p.dir == Dir::InOut) ? specPort(c, y) : nullptr;
+  if (mp && y->k == Symbol::Var) {   // 변수 출력의 경로 지연: 변수는 그대로 두고 지연된 net을 하나 끼워 부모에 연결한다
+    Symbol* d = new Symbol(*y); d->k = Symbol::Net; d->vd2 = nullptr; Signal* g = new Signal; g->ty = pt; g->sym = d; g->flags |= SF_NET; g->netKind = T::kw_wire; g->v = defValZ(pt); d->sig = g; netSigs.push_back(g); pendCA.push_back({c, symRef(d, l, c), symRef(y, l, c), l, mp}); y = d; sg = g; mp = nullptr; }
   if (!e) {
     if (p.dir == Dir::In) { VarDecl* v = y->vd; if (v && v->init) { pendCA.push_back({c, symRef(y, l, c), assignConv(bind(v->init, c, pt), pt, l), l}); } else if (c->mod->unconnDrive != T::Eof && pt->bits()) { sg->netKind = c->mod->unconnDrive == T::kw_pull1 ? T::kw_tri1 : T::kw_tri0; } if (y->k == Symbol::Var && pt->bits() && (!v || !v->init)) sg->v = defValZ(pt); }
     return; }
@@ -426,13 +428,16 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
   bool fourOk = pt->bits() ? pt->four == b->ty->four : true; Signal* rt = t; u32 rl = lf; i64 rs = ls; bool rp = part; if (ref && !rootOf(rt, rl, rs, rp)) ref = false;
   bool netActual = ref && (t->flags & SF_NET);
   if (rt == sg) return;
+  if (mp) {   // 경로 지연은 모듈 안의 드라이버에만 붙으므로 바깥 net과 합치지 않는다
+    if (netActual && same) { pendTran.push_back({c, symRef(y, l, c), b, l}); return; }
+    if (p.dir == Dir::Out) { if (!ref && !isLv(b)) { err(l, "output port '%s' must be connected to a net or variable", y->name->c_str()); return; } pendCA.push_back({ps, b, symRef(y, l, c), l}); return; } }
   if (p.dir == Dir::InOut) {
     if (sg->alias && netActual && same) { pendTran.push_back({c, symRef(y, l, c), b, l}); return; }   // module id(a, a): 같은 net에 연결이 둘
     if (!ref) {
-      if (b->op == BO::Concat) { vector<BX*> ts; lvTargets(b, ts); u32 off = b->ty->w; bool ok = b->ty->w == pt->w; for (BX* x : ts) { off -= x->ty->w; Signal* q; u32 qf, qw; i64 ql; bool qp; if (ok && sigRef(x, q, qf, ql, qw, qp)) { Signal* r = q; rootOf(r, qf, ql, qp); if (!qp && r->ty->bits() && !r->alias) { link(r, sg, 0, off, x->ty->w, true); continue; } } pendTran.push_back({c, partSel(symRef(y, l, c), off, x->ty->w, l), x, l}); } return; }
+      if (b->op == BO::Concat) { vector<BX*> ts; lvTargets(b, ts); u32 off = b->ty->w; bool ok = b->ty->w == pt->w; for (BX* x : ts) { off -= x->ty->w; Signal* q; u32 qf, qw; i64 ql; bool qp; if (ok && !mp && sigRef(x, q, qf, ql, qw, qp)) { Signal* r = q; rootOf(r, qf, ql, qp); if (!qp && r->ty->bits() && !r->alias) { link(r, sg, 0, off, x->ty->w, true); continue; } } pendTran.push_back({c, partSel(symRef(y, l, c), off, x->ty->w, l), x, l}); } return; }
       err(l, "inout port '%s' must be connected to a net", y->name->c_str()); return; }
     if (!netActual) { err(l, "inout port '%s' must be connected to a net, not a variable", y->name->c_str()); return; }
-    if (!same) { if (pt->bits() && b->ty->bits()) { warnAt(l, "port '%s' expects %u bits but got %u", y->name->c_str(), pt->w, b->ty->w); u32 m = std::min(pt->w, b->ty->w); if (pt->w <= b->ty->w) link(sg, t, lf, ls, m, true); else if (!rp && !rt->alias && rt->ty->bits()) link(rt, sg, 0, 0, m, true); else pendTran.push_back({c, partSel(symRef(y, l, c), 0, m, l), partSel(b, 0, m, l), l}); return; } err(l, "inout port '%s' type mismatch", y->name->c_str()); return; }
+    if (!same) { if (pt->bits() && b->ty->bits()) { warnAt(l, "port '%s' expects %u bits but got %u", y->name->c_str(), pt->w, b->ty->w); u32 m = std::min(pt->w, b->ty->w); if (mp) pendTran.push_back({c, partSel(symRef(y, l, c), 0, m, l), partSel(b, 0, m, l), l}); else if (pt->w <= b->ty->w) link(sg, t, lf, ls, m, true); else if (!rp && !rt->alias && rt->ty->bits()) link(rt, sg, 0, 0, m, true); else pendTran.push_back({c, partSel(symRef(y, l, c), 0, m, l), partSel(b, 0, m, l), l}); return; } err(l, "inout port '%s' type mismatch", y->name->c_str()); return; }
     link(sg, t, lf, ls, w, part); return; }
   if (pt->bits() && b->ty->bits() && pt->w != b->ty->w && !(b->isConst && b->unsized) && !diag.noWarn) warnAt(l, "port '%s' expects %u bits but got %u", y->name->c_str(), pt->w, b->ty->w);
   if (p.dir == Dir::In) {
@@ -491,7 +496,7 @@ void Elab::run() {
   for (Scope* s : tops) connect(s);
   if (diag.errors) return;
   minPrec = unit->mod->hasTimescale ? unit->precExp : 100; for (Scope* s : insts) minPrec = std::min(minPrec, s->precExp); for (Scope* s : pkgOrder) if (s->mod->hasTimescale) minPrec = std::min(minPrec, s->precExp); if (minPrec == 100) minPrec = 0; sim.prec = minPrec;
-  for (auto& c : pendCA) contAssign(c.s, c.l, c.r, nullptr, T::Eof, T::Eof, c.loc);
+  for (auto& c : pendCA) { contAssign(c.s, c.l, c.r, nullptr, T::Eof, T::Eof, c.loc); if (c.mp) cas.back()->mp = c.mp; }
   for (auto& c : pendTran) tran(c.s, c.l, c.r, nullptr, T::kw_tran, c.loc, true);
   for (Scope* s : pkgOrder) bindBodies(s); bindBodies(unit); for (Scope* s : tops) bindBodies(s);
   while (!fnQueue.empty()) { FuncInfo* f = fnQueue.back(); fnQueue.pop_back(); try { compileFn(f); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }

@@ -120,7 +120,7 @@ void Monitor::later() {   // 처음 바뀐 때에 예약해 $strobe와의 순서
 }
 
 // ---------------------------------------------------------------- task 만들기
-static const std::unordered_set<string> ignored = {"$assertoff", "$asserton", "$assertkill", "$assertcontrol", "$assertpasson", "$assertpassoff", "$assertfailon", "$assertfailoff", "$assertnonvacuouson", "$assertvacuousoff", "$dumplimit", "$dumpflush", "$sdf_annotate", "$set_coverage_db_name", "$load_coverage_db", "$dumpports", "$dumpportson", "$dumpportsoff", "$dumpportsall", "$dumpportslimit", "$dumpportsflush", "$fsdbDumpfile", "$fsdbDumpvars", "$vcdpluson", "$log", "$nolog", "$key", "$nokey", "$showvariables", "$showscopes", "$reset"};
+static const std::unordered_set<string> ignored = {"$assertoff", "$asserton", "$assertkill", "$assertcontrol", "$assertpasson", "$assertpassoff", "$assertfailon", "$assertfailoff", "$assertnonvacuouson", "$assertvacuousoff", "$dumplimit", "$dumpflush", "$set_coverage_db_name", "$load_coverage_db", "$dumpports", "$dumpportson", "$dumpportsoff", "$dumpportsall", "$dumpportslimit", "$dumpportsflush", "$fsdbDumpfile", "$fsdbDumpvars", "$vcdpluson", "$log", "$nolog", "$key", "$nokey", "$showvariables", "$showscopes", "$reset"};
 static char baseOf(const string& n, const char* stem) { size_t k = strlen(stem); if (n.size() == k) return 'd'; char c = n[k]; return n.size() == k + 1 && (c == 'b' || c == 'h' || c == 'o') ? c : 0; }
 void Elab::sysTask(CodeGen& g, Expr* e) {
   const string n = *e->name; SrcLoc l = e->loc; Scope* s = g.sc; vector<Expr*> av = e->a; if (av.size() == 1 && !av[0]) av.clear(); size_t na = av.size();
@@ -163,7 +163,8 @@ void Elab::sysTask(CodeGen& g, Expr* e) {
   if (n == "$srandom") { need(1, 1); Ex* a = num(0); put([=](Frame* fr, Thread*) { u64* r = curRng(); *r = mix((u32)a->ev(fr).a); return 0; }); return; }
   if (n.rfind("$q_", 0) == 0 && n != "$q_full") { qTask(g, e); return; }
   if (n == "$static_assert") { need(1, 100000); BX* b = bindC(av[0], s); if (!b->isConst || !b->cv.isTrue()) err(l, "$static_assert failed"); return; }
-  if (ignored.count(n)) { if (n != "$sdf_annotate" && n[1] != 'a') warnAt(l, "%s is ignored", n.c_str()); return; }
+  if (n == "$sdf_annotate") { sdfAnnotate(g, e); return; }
+  if (ignored.count(n)) { if (n[1] != 'a') warnAt(l, "%s is ignored", n.c_str()); return; }
   BX* b = bindSys(e, s); if (g.log) g.log->push_back(b); emit(g, Op::Eval, l).e = lower(b);
 }
 string precStr(int e) { static const char* U[] = {"s", "ms", "us", "ns", "ps", "fs"}; if (e > 0) return string(e == 1 ? "10" : "100") + "s"; int k = (-e + 2) / 3; int m = k * 3 + e; return string(m == 0 ? "1" : m == 1 ? "10" : "100") + U[k > 5 ? 5 : k]; }
