@@ -5,7 +5,10 @@
 결과는 build/ivtest-<list>.txt 에 저장하고, 직전 결과와 비교해 새로 깨진 테스트를 알린다.
 CE(컴파일 오류 기대) 테스트는 오류 종료 여부만 본다. NI/EF/TE와 VPI 테스트는 제외한다.
 """
-import argparse, concurrent.futures as cf, json, os, re, shutil, subprocess, sys, tempfile
+import resource, argparse, concurrent.futures as cf, json, os, re, shutil, subprocess, sys, tempfile
+
+# 테스트 하나가 메모리를 독점하지 못하게 제한
+def limit(): resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IVT = os.path.join(ROOT, "ext/iverilog/ivtest")
@@ -44,7 +47,7 @@ def norm(s): return [l.rstrip() for l in s.splitlines() if not NOISE.search(l)]
 
 def run(cmd, cwd, to):
     try:
-        p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=to)
+        p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, preexec_fn=limit, timeout=to)
         return p.returncode, p.stdout.decode("latin1"), p.stderr.decode("latin1")
     except subprocess.TimeoutExpired:
         return 124, "", "timeout"

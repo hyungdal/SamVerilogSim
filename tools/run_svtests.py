@@ -3,7 +3,10 @@
 
 사용: tools/run_svtests.py [--sim build/vsim | --icarus | --verilator] [경로 정규식]
 """
-import argparse, collections, concurrent.futures as cf, glob, os, re, shutil, subprocess, tempfile
+import resource, argparse, collections, concurrent.futures as cf, glob, os, re, shutil, subprocess, tempfile
+
+# 테스트 하나가 메모리를 독점하지 못하게 제한
+def limit(): resource.setrlimit(resource.RLIMIT_AS, (3 << 30, 3 << 30))
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SVT = os.path.join(ROOT, "ext/sv-tests/tests"); UVM = os.path.join(ROOT, "ext/uvm-core/src")
@@ -43,7 +46,7 @@ def one(fn, a):
             cmd = [a.sim, "-g2017"] + {"preprocessing": ["-E"], "parsing": ["--parse-only"], "elaboration": ["--compile-only"]}.get(m["mode"], []) + top
             cmd += ["-I" + i for i in inc] + ["-D" + d for d in defs] + files
         try:
-            p = subprocess.run(cmd, cwd=wd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=min(a.timeout, int(m.get("timeout", 30))))
+            p = subprocess.run(cmd, cwd=wd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, preexec_fn=limit, timeout=min(a.timeout, int(m.get("timeout", 30))))
             rc, log = p.returncode, p.stdout.decode("latin1")
         except subprocess.TimeoutExpired: return fn, "TIMEOUT"
         if rc < 0 or rc >= 126: return fn, "CRASH"
