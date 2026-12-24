@@ -74,7 +74,8 @@ Ex* Elab::lowerBool(BX* b) {
 Ex* Elab::lowerCtx(BX* b, u32 W, bool S) {
   if (b->op == BO::Unbased) { Value v; if (b->n == 1) { v = Value::mkInt(W, 0); u64* q = v.words(); for (u32 i = 0; i < nW(W); i++) q[i] = ~0ull; q[nW(W) - 1] &= topMask(W); } else v = b->n == 0 ? Value::mkInt(W, 0) : b->n == 2 ? Value::mkZ(W) : Value::mkX(W); return constEx(v); }
   u32 w = b->ty->w;
-  if (b->op == BO::Const || (b->isConst && W == w)) {
+  bool redo = b->isConst && b->ty->sg && !S && (b->op == BO::Bin || b->op == BO::Un || b->op == BO::Cond);   // 부호 없는 문맥에서는 접어 둔 값이 다를 수 있다
+  if (b->op == BO::Const || (b->isConst && W == w && !redo)) {
     if (W == w) return constEx(b->cv);
     u64* t = WTMP(W); wv::resize(t, W, b->cv.words(), b->cv.w, S && b->ty->sg); if (b->unsized && b->isLit) { V2 top = wv::bit(b->cv.words(), w, w - 1); if (top.b) for (u32 i = w; i < W; i++) wv::setBit(t, W, i, top.a, 1); } return constEx(Value::mkWide(W, t)); }
   if (b->isConst && b->op != BO::Bin && b->op != BO::Un && b->op != BO::Cond) { u64* t = WTMP(W); wv::resize(t, W, b->cv.words(), b->cv.w, S && b->ty->sg); return constEx(Value::mkWide(W, t)); }

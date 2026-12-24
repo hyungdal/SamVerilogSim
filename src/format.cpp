@@ -18,7 +18,9 @@ string fmtBits(const Value& v, bool sg, char c, int width, bool zero, bool left)
   int bits = c == 'b' ? 1 : c == 'o' ? 3 : 4; string r; for (i64 p = ((i64)w - 1) / bits * bits; p >= 0; p -= bits) { int d = 0, xs = 0, zs = 0, k = 0; for (int j = 0; j < bits && p + j < (i64)w; j++) { V2 b = wv::bit(s, w, (u32)(p + j)); k++; if (b.b) { if (b.a) xs++; else zs++; } else d |= (int)b.a << j; } r += xs ? (xs == k ? 'x' : 'X') : zs ? (zs == k ? 'z' : 'Z') : "0123456789abcdef"[d]; }
   if (zero) { size_t p = 0; while (p + 1 < r.size() && r[p] == '0') p++; r.erase(0, p); } return pad(r, width, zero, left);
 }
-static string bytesOf(const Value& v, bool trim) { string r; for (i64 p = ((i64)v.w - 1) / 8 * 8; p >= 0; p -= 8) { int c = 0; for (int j = 0; j < 8 && p + j < (i64)v.w; j++) { V2 b = wv::bit(v.words(), v.w, (u32)(p + j)); if (b.a && !b.b) c |= 1 << j; } if (c) r += (char)c; } if (!trim) { size_t n = (v.w + 7) / 8; if (r.size() < n) r.insert(0, n - r.size(), ' '); } return r; }
+static string bytesOf(const Value& v, bool trim) {   // 앞쪽의 0은 빈칸으로 채우거나(trim이면) 버리고, 글자 뒤의 0은 빈칸으로 쓴다
+  string r; for (i64 p = ((i64)v.w - 1) / 8 * 8; p >= 0; p -= 8) { int c = 0; for (int j = 0; j < 8 && p + j < (i64)v.w; j++) { V2 b = wv::bit(v.words(), v.w, (u32)(p + j)); if (b.a && !b.b) c |= 1 << j; } if (c) r += (char)c; else if (!trim || !r.empty()) r += ' '; } return r;
+}
 static string p10(double) = delete;
 string fmtTime(const Value& v, bool sg, int width, bool zero, Scope* sc) {
   if (tfUnit == 100) tfReset(); if (width < 0) width = zero ? 0 : tfWidth; string r; int u = sc ? sc->unitExp : sim.prec;
@@ -38,17 +40,17 @@ string fmtP(const Value& v, const Type* t, bool nested) {
     default: return "?"; }
 }
 FmtArg mkArg(Elab* E, BX* b) { FmtArg a{b, nullptr, nullptr}; if (!b || (b->op == BO::Null && b->ty->k == Type::Void)) { a.b = nullptr; return a; } if (b->op == BO::TypeR || b->op == BO::ScopeR || b->op == BO::ModR || b->op == BO::Func) { if (b->op != BO::ScopeR) { E->err(b->loc, "invalid argument"); throw CompileError{}; } return a; } a.t = b->ty; if (b->ty->k == Type::Void) { E->err(b->loc, "argument has no value"); throw CompileError{}; } a.e = E->lower(b); return a; }
-static string one(const FmtArg& a, char c, int width, bool zero, bool left, int prec, bool plus, Frame* f, Scope* sc) {
+static string one(const FmtArg& a, char c, int width, bool zero, bool left, int prec, bool plus, Frame* f, Scope* sc, bool up = false) {
   if (!a.e) return a.b && a.b->op == BO::ScopeR ? hierName(a.b->sc) : ""; Value v; a.e->evv(f, v); const Type* t = a.t;
   switch (c) {
     case 'd': case 'h': case 'o': case 'b': {
-      if (v.k == VK::Real) { if (std::isnan(v.r) || std::isinf(v.r)) return pad(strf("%g", v.r), width, false, left); if (c == 'd') return pad(strf(plus ? "%+.0f" : "%.0f", v.r), width, zero, left); double r = std::round(v.r); u64 q = (u64)(i64)r; return fmtBits(Value::mkInt(64, q), true, c, width < 0 ? 0 : width, true, left); }
+      if (v.k == VK::Real) { if (std::isnan(v.r) || std::isinf(v.r)) return pad(strf("%g", v.r), width, false, left); double r = std::round(v.r); if (c == 'd') return pad(strf(plus ? "%+.0f" : "%.0f", r), width, zero, left); u64 q = std::fabs(r) < 9.2e18 ? (u64)(i64)r : 0; return fmtBits(Value::mkInt(64, q), true, c, width < 0 ? 0 : width, true, left); }
       if (v.k == VK::Str) { if (c == 'd' && false) return ""; const string& s = v.str(); Value q; vector<u64> w(nW((u32)std::max<size_t>(1, s.size()) * 8) * 2); u32 bw = (u32)std::max<size_t>(1, s.size()) * 8; for (size_t i = 0; i < s.size(); i++) { size_t b = (s.size() - 1 - i) * 8; w[b / 64] |= (u64)(u8)s[i] << (b % 64); } return fmtBits(Value::mkWide(bw, w.data()), false, c, width, zero, left); }
       if (v.k == VK::Obj) { if (!v.o) return pad("0", width, false, left); return pad(strf("%llx", (unsigned long long)(size_t)v.o), width, false, left); } if (v.k != VK::Int) return fmtP(v, t);
       string r = fmtBits(v, t->sg, c, width, zero, left); if (plus && c == 'd' && r.find('-') == string::npos) { size_t p = r.find_first_not_of(' '); if (p != string::npos && p > 0) r[p - 1] = '+'; else r.insert(0, "+"); } return r; }
-    case 's': { if (v.k == VK::Str) return pad(v.str(), width, false, left); if (v.k == VK::Int) { if (a.b && a.b->isLit && a.b->name && a.b->op == BO::Const) return pad(*a.b->name, width, false, left); return pad(bytesOf(v, zero || width >= 0), width, false, left); } if (v.k == VK::Real) return strf("%g", v.r); return pad(fmtP(v, t), width, false, left); }
+    case 's': { if (v.k == VK::Str) return pad(v.str(), width, false, left); if (v.k == VK::Int) { if (a.b && a.b->isLit && a.b->name && a.b->op == BO::Const) { if (a.b->name->empty() && opt.gen >= 2006) return pad("", width, false, left); if (a.b->name->find('\0') == string::npos && !a.b->name->empty()) return pad(*a.b->name, width, false, left); } return pad(bytesOf(v, zero || width >= 0), width, false, left); } if (v.k == VK::Real) return strf("%g", v.r); return pad(fmtP(v, t), width, false, left); }
     case 'c': { int ch = v.k == VK::Str ? (v.str().empty() ? 0 : (u8)v.str()[0]) : v.k == VK::Int ? (int)(v.v2().a & ~v.v2().b & 255) : v.k == VK::Real ? (int)v.r : 0; return pad(string(1, (char)ch), width, false, left); }
-    case 'e': case 'f': case 'g': { double d = v.k == VK::Real ? v.r : v.k == VK::Int ? wv::toReal(v.words(), v.w, t->sg) : v.k == VK::Str ? strtod(v.str().c_str(), nullptr) : 0; string fs = "%"; if (left) fs += '-'; if (plus) fs += '+'; if (zero && width > 0) fs += '0'; if (width > 0) fs += std::to_string(width); if (prec >= 0) fs += "." + std::to_string(prec); fs += c; char buf[512]; snprintf(buf, sizeof buf, fs.c_str(), d); return buf; }
+    case 'e': case 'f': case 'g': { double d = v.k == VK::Real ? v.r : v.k == VK::Int ? wv::toReal(v.words(), v.w, t->sg) : v.k == VK::Str ? strtod(v.str().c_str(), nullptr) : 0; string fs = "%"; if (left) fs += '-'; if (plus) fs += '+'; if (zero && width > 0) fs += '0'; if (width > 0) fs += std::to_string(width); if (prec >= 0) fs += "." + std::to_string(prec); fs += up ? (char)toupper(c) : c; char buf[512]; snprintf(buf, sizeof buf, fs.c_str(), d); return buf; }
     case 't': return pad(fmtTime(v, t->sg, width, zero, sc), width < 0 ? 0 : width, false, left);
     case 'p': return pad(fmtP(v, t), width, false, left);
     case 'u': case 'z': { string r; if (v.k != VK::Int) return ""; u32 n = nW(v.w), words = (v.w + 31) / 32; const u64* s = v.words(); for (u32 i = 0; i < words; i++) { u32 a = (u32)(s[i / 2] >> (i % 2 * 32)), b = (u32)(s[n + i / 2] >> (i % 2 * 32)); if (c == 'u') { a &= ~b; r.append((char*)&a, 4); } else { r.append((char*)&a, 4); r.append((char*)&b, 4); } } return r; }
@@ -69,7 +71,7 @@ string formatArgs(const vector<FmtArg>& a, size_t i0, char def, Frame* f, Scope*
       if (c == '%') { o += '%'; continue; } if (c == 'm') { o += pad(hierName(sc), width, false, left); continue; } if (c == 'l') { o += "work." + (sc->mod ? *sc->mod->name : string("$unit")); continue; }
       if (!strchr("dhobscefgtpuzv", c)) { string bad = fs.substr(st, p - st + 1); outStr(1, strf("WARNING: %s: unknown format %s<%s>.\n", locStr(l).c_str(), name, bad.c_str())); o += "<" + bad + ">"; continue; }
       if (i + 1 >= a.size()) { string bad = fs.substr(st, p - st + 1); outStr(1, strf("WARNING: %s: missing argument for %s<%s>.\n", locStr(l).c_str(), name, bad.c_str())); o += "<" + bad + ">"; continue; }
-      i++; if (!a[i].b) { o += strchr("dhob", c) ? fmtBits(Value::mkInt(8, 32), false, c, width, zero, left) : " "; continue; } if ((c == 'e' || c == 'f' || c == 'g') && zero && width < 0) zero = false; o += one(a[i], c, width, zero, left, prec, plus, f, sc); } }
+      i++; if (!a[i].b) { o += strchr("dhob", c) ? fmtBits(Value::mkInt(8, 32), false, c, width, zero, left) : " "; continue; } if ((c == 'e' || c == 'f' || c == 'g') && zero && width < 0) zero = false; o += one(a[i], c, width, zero, left, prec, plus, f, sc, isupper((u8)fs[p])); } }
   return o;
 }
 string Elab::constFormat(const vector<ast::Expr*>& a, Scope* s) { vector<FmtArg> v; for (ast::Expr* e : a) v.push_back(mkArg(this, e ? bind(e, s) : nullptr)); return formatArgs(v, 0, 'd', nullptr, s, a.empty() ? SrcLoc{} : a[0]->loc, "elaboration task", false); }

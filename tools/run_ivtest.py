@@ -60,6 +60,7 @@ def one(name, t, a):
         args = list(t["args"]) + (["-s", t["top"]] if t["top"] else [])
         if not any(x.startswith("-g") for x in args) and t["list"] == "vlg": args.insert(0, "-g2005")
         if t["list"] == "vvp": args.append("-D__ICARUS_UNSIZED__")
+        if not a.icarus: args.insert(0, "-D__ICARUS__")   # iverilog가 스스로 정의한다. 이 매크로로 켜지는 검사까지 채점한다
         co = t["type"] in ("CO", "CN", "CE")
         if a.icarus:
             rc, out, err = run(["iverilog", "-o", "work/a.out"] + args + [t["src"]], wd, 60)

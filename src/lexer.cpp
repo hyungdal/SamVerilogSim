@@ -97,7 +97,7 @@ vector<Token> lex(const PreOut& in) {
       size_t j = i; while (j < n && isId(s[j])) j++;
       std::string_view w(&s[i], j - i);
       auto it = kws.find(w); auto [g, nocfg] = curGen();
-      if (it != kws.end() && it->second.since <= g && !(it->second.cfg && nocfg)) push(it->second.t, intern(w), j);
+      if (it != kws.end() && (it->second.since <= g || (it->second.t == T::kw_logic && g == 2005 && kwStack.empty())) && !(it->second.cfg && nocfg)) push(it->second.t, intern(w), j);
       else push(T::Ident, intern(w), j);
       continue;
     }

@@ -33,7 +33,7 @@ BX* Elab::bindSys(Expr* e, Scope* s) {
   if (n == "$countones" || n == "$onehot" || n == "$onehot0" || n == "$isunknown") { need(1, 1); BX* b = arg(0); if (!b->ty->bits()) b = conv(b, tyBits(1, false, true), l, true); return sys(n == "$countones" ? tyInt : tyBit, {b}, true); }
   if (n == "$countbits") { if (na < 2) need(2, 2); vector<BX*> k; for (size_t i = 0; i < na; i++) { BX* b = bitsArg(i); if (i) b = conv(b, tyLogic, l); k.push_back(b); } return sys(tyInt, k, true); }
   if (n == "$rtoi") { need(1, 1); BX* b = arg(0); return sys(tyInteger, {assignConv(b, tyReal, l)}, true); }
-  if (n == "$itor") { need(1, 1); return conv(assignConv(arg(0), tyReal, l), tyReal, l); }
+  if (n == "$itor") { need(1, 1); BX* b = arg(0); if (b->ty->isReal()) b = conv(b, tyInteger, l); return conv(assignConv(b, tyReal, l), tyReal, l); }   // 인자는 정수로 바꾼다(반올림)
   if (n == "$realtobits") { need(1, 1); return sys(tyBits(64, false, true), {assignConv(arg(0), tyReal, l)}, true); } if (n == "$shortrealtobits") { need(1, 1); return sys(tyBits(32, false, true), {assignConv(arg(0), tyReal, l)}, true); }
   if (n == "$bitstoreal") { need(1, 1); return sys(tyReal, {conv(bitsArg(0), tyBits(64, false, true), l)}, true); } if (n == "$bitstoshortreal") { need(1, 1); return sys(tyShortReal, {conv(bitsArg(0), tyBits(32, false, true), l)}, true); }
   static const std::map<string, int> math = {{"$ln", 1}, {"$log10", 1}, {"$exp", 1}, {"$sqrt", 1}, {"$floor", 1}, {"$ceil", 1}, {"$sin", 1}, {"$cos", 1}, {"$tan", 1}, {"$asin", 1}, {"$acos", 1}, {"$atan", 1}, {"$sinh", 1}, {"$cosh", 1}, {"$tanh", 1}, {"$asinh", 1}, {"$acosh", 1}, {"$atanh", 1}, {"$pow", 2}, {"$atan2", 2}, {"$hypot", 2}, {"$abs", 1}, {"$min", 2}, {"$max", 2}};
@@ -54,7 +54,7 @@ BX* Elab::bindSys(Expr* e, Scope* s) {
   if (n == "$sformatf" || n == "$psprintf") { vector<BX*> k; for (size_t i = 0; i < na; i++) k.push_back(arg(i)); bool all = !k.empty(); for (BX* x : k) if (!x->isConst) all = false; return sys(tyString, k, all); }
   if (n == "$fopen") { need(1, 2); vector<BX*> k; for (size_t i = 0; i < na; i++) k.push_back(conv(arg(i), tyString, l)); return sys(tyInteger, k); }
   if (n == "$feof" || n == "$fgetc" || n == "$ftell" || n == "$rewind") { need(1, 1); return sys(tyInteger, {bitsArg(0)}); }
-  if (n == "$ungetc") { need(2, 2); return sys(tyInteger, {bitsArg(0), bitsArg(1)}); } if (n == "$fseek") { need(3, 3); return sys(tyInteger, {bitsArg(0), bitsArg(1), bitsArg(2)}); }
+  if (n == "$ungetc" || n == "$fputc") { need(2, 2); return sys(tyInteger, {bitsArg(0), bitsArg(1)}); } if (n == "$fseek") { need(3, 3); return sys(tyInteger, {bitsArg(0), bitsArg(1), bitsArg(2)}); }
   if (n == "$fgets") { need(2, 2); return sys(tyInteger, {lvArg(0), bitsArg(1)}); } if (n == "$ferror") { need(1, 2); vector<BX*> k{bitsArg(0)}; if (na > 1) k.push_back(lvArg(1)); return sys(tyInteger, k); }
   if (n == "$fscanf" || n == "$sscanf") { if (na < 2) need(2, 2); vector<BX*> k{n[1] == 'f' ? bitsArg(0) : conv(arg(0), tyString, l), conv(arg(1), tyString, l)}; for (size_t i = 2; i < na; i++) k.push_back(lvArg(i)); return sys(tyInteger, k); }
   if (n == "$fread") { need(2, 4); vector<BX*> k{lvArg(0), bitsArg(1)}; for (size_t i = 2; i < na; i++) k.push_back(arg(i)); return sys(tyInteger, k); }

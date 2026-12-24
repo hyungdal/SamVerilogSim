@@ -220,7 +220,7 @@ BX* Elab::bindIndex(Expr* e, Scope* s) {
     BX* x = bindC(e->a[1], s); BX* y = bindC(e->a[2], s);
     if (!x->isConst || !y->isConst) { err(l, "part select bounds must be constant"); throw CompileError{}; }
     if (!x->ty->bits() || !y->ty->bits()) { err(l, "part select bounds must be integers"); throw CompileError{}; }
-    if (x->cv.hasX() || y->cv.hasX()) { err(l, "part select bounds contain x or z"); throw CompileError{}; }
+    if (x->cv.hasX() || y->cv.hasX()) { if (!t->bits() || !vecLike(t)) { err(l, "part select bounds contain x or z"); throw CompileError{}; } warnAt(l, "part select bounds contain x or z"); return partSel(b, t->w, t->w, l); }   // 읽으면 x, 쓰면 효과 없음 (11.5.1)
     i64 a = x->cv.toI64(x->ty->sg), c = y->cv.toI64(y->ty->sg);
     if (t->k == Type::Fixed) { i64 p = t->pos(a), q = t->pos(c); if (p > q) { err(l, "array slice direction does not match the declaration"); throw CompileError{}; } BX* r = mk(BO::Slice, tyArr(Type::Fixed, t->el, a, c), l, {b}); r->n = p; r->n2 = 0; r->sw = (u32)(q - p + 1); if (p < 0 || q >= (i64)t->count()) err(l, "array slice is out of range"); return fold(r); }
     if (!t->bits() || !vecLike(t)) { err(l, "cannot take a part select of %s", t->bits() ? "a scalar" : tyName(t).c_str()); throw CompileError{}; }
