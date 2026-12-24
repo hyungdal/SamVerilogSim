@@ -49,6 +49,9 @@ static void parseArgs(const vector<string>& a) {
     else if (s == "-o" || s == "-t" || s == "-l" || s == "-L" || s == "-m") val(99);
     else if (s == "-Tmin") opt.mtm = 0; else if (s == "-Ttyp") opt.mtm = 1; else if (s == "-Tmax") opt.mtm = 2;
     else if (s == "-gspecify") opt.specify = true; else if (s == "-gno-specify") opt.specify = false;
+    else if (s == "-gno-strict-declaration") opt.strictNV = opt.strictParam = false; else if (s == "-gstrict-declaration") opt.strictNV = opt.strictParam = true;
+    else if (s == "-gno-strict-net-var-declaration") opt.strictNV = false; else if (s == "-gstrict-net-var-declaration") opt.strictNV = true;
+    else if (s == "-gno-strict-parameter-declaration") opt.strictParam = false; else if (s == "-gstrict-parameter-declaration") opt.strictParam = true;
     else if (s == "-gno-io-range-error") opt.ioRange = false; else if (s == "-gio-range-error") opt.ioRange = true;
     else if (s == "-w") diag.noWarn = true;
     else if (s.rfind("-g", 0) == 0) {

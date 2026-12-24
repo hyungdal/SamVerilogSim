@@ -19,7 +19,7 @@ struct Parser {
   static void reqSV(SrcLoc l, const char* what) { if (!sv()) errorAt(l, "%s requires SystemVerilog", what); }
   void attributes(size_t from, vector<ast::Item*>& items);
 
-  Parser(vector<Token> t, ParseResult& r) : toks(std::move(t)), res(r) {}
+  Parser(vector<Token> t, ParseResult& r) : toks(std::move(t)), res(r) { static u32 seq = 0; for (Token& k : toks) k.loc.seq = ++seq; }
   const Token& cur() const { return toks[p]; }
   const Token& at(size_t n) const { return toks[std::min(p + n, toks.size() - 1)]; }
   bool is(T t) const { return toks[p].k == t; }
@@ -32,7 +32,7 @@ struct Parser {
   static ast::Stmt* mkS(ast::SK k, SrcLoc l);
   Atom ident(const char* what = "identifier");
   void endLabel(Atom name);
-  size_t skipBal(size_t q); size_t skipNamedType(size_t q); bool looksLikeDecl(size_t q);
+  size_t skipBal(size_t q); void anyOrder(size_t to); size_t skipNamedType(size_t q); bool looksLikeDecl(size_t q);
   static bool isTypeKw(T t); static bool isNetKw(T t); static bool isAssignOp(T t);
 
   vector<ast::Dim> packedDims(); vector<ast::Dim> unpackedDims(); ast::Dim dim(bool packed);

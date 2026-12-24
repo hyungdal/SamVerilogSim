@@ -98,9 +98,8 @@ BX* Elab::nameRef(Expr* e, Scope* s) {   // 이름, 멤버, 스코프 참조. �
       const string& n = *e->name;
       if (n == "$unit") { BX* b = mk(BO::ScopeR, tyVoid, e->loc); b->sc = unit; return b; }
       if (n == "$root") { BX* b = mk(BO::ScopeR, tyVoid, e->loc); b->flag = true; return b; }
-      Symbol* y = find(s, e->name, true);
+      Symbol* y = find(s, e->name, true, e->loc);
       if (!y) { err(e->loc, "'%s' is not declared", n.c_str()); throw CompileError{}; }
-      if (y->sc && !y->sc->stars.empty() && y->loc.file == e->loc.file && y->loc.line > e->loc.line && !y->isPort) for (auto& i : y->sc->stars) if (i.pkg->syms.count(e->name)) { err(y->loc, "'%s' is declared after it was used as an import from package '%s' (%s)", n.c_str(), i.pkg->name->c_str(), locStr(e->loc).c_str()); break; }   // 26.3
       if (e->params) { if (y->k != Symbol::ClassS) { err(e->loc, "'%s' is not a parameterized class", n.c_str()); throw CompileError{}; } ClassType* c = specialize(y, e->params, s, e->loc); if (!c) throw CompileError{}; return mk(BO::TypeR, c->ty, e->loc); }
       if (y->k == Symbol::Let) return expandLet(y, nullptr, s);
       return symRef(y, e->loc, s); }
@@ -203,7 +202,7 @@ BX* Elab::sel(BX* b, BX* idx, SrcLoc l) {
 }
 BX* Elab::bindIndex(Expr* e, Scope* s) {
   BX* b = nameRef(e->a[0], s); SrcLoc l = e->loc;
-  if (b->op == BO::TypeR) { Dim d; d.k = e->k == EK::Index ? Dim::Size : Dim::Range; d.l = e->a[1]; d.r = e->k == EK::PartSel ? e->a[2] : nullptr; return mk(BO::TypeR, applyDim(b->ty, d, s, b->ty->bits() && d.k == Dim::Range), l); }
+  if (b->op == BO::TypeR) { if (e->k == EK::PlusSel || e->k == EK::MinusSel) { err(l, "an indexed part select is not a valid type dimension"); throw CompileError{}; } Dim d; d.k = e->k == EK::Index ? Dim::Size : Dim::Range; d.l = e->a[1]; d.r = e->k == EK::PartSel ? e->a[2] : nullptr; return mk(BO::TypeR, applyDim(b->ty, d, s, b->ty->bits() && d.k == Dim::Range), l); }
   if (b->op == BO::ScopeR) {
     if (b->sc || !b->sym || b->sym->k != Symbol::ScopeArr) { err(l, "'%s' is not an array", b->sym ? b->sym->name->c_str() : "scope"); throw CompileError{}; }
     Symbol* y = b->sym; i64 i = constInt(e->a[1], s); Scope* r = nullptr;
@@ -438,7 +437,8 @@ BX* Elab::bind(Expr* e, Scope* s, Type* want) {
     case EK::Real: return mkConst(Value::mkReal(strtod(e->name->c_str(), nullptr)), tyReal, l);
     case EK::Time: { const string& u = *e->aux; if (u == "step") return mkConst(Value::mkReal(std::pow(10.0, minPrec == 100 ? s->precExp - s->unitExp : minPrec - s->unitExp)), tyReal, l); int x = u == "s" ? 0 : u == "ms" ? -3 : u == "us" ? -6 : u == "ns" ? -9 : u == "ps" ? -12 : -15; int d = x - s->unitExp; double v = strtod(e->name->c_str(), nullptr); v = d >= 0 ? v * std::pow(10.0, d) : v / std::pow(10.0, -d); double q = std::pow(10.0, s->unitExp - s->precExp); v = std::round(v * q) / q; return mkConst(Value::mkReal(v), tyReal, l); }
     case EK::String: return strConst(this, *e->name, l);
-    case EK::Ident: case EK::Member: case EK::Scope: return plain(nameRef(e, s), s, e);
+    case EK::Ident: case EK::Member: return plain(nameRef(e, s), s, e);
+    case EK::Scope: { if (*e->name == "new") { Expr* c = new Expr; c->k = EK::Call; c->loc = l; c->a = {e}; return bindCall(c, s, want); } return plain(nameRef(e, s), s, e); }
     case EK::Super: err(l, "'super' cannot be used alone"); throw CompileError{};
     case EK::Index: case EK::PartSel: case EK::PlusSel: case EK::MinusSel: return bindIndex(e, s);
     case EK::Unary: return bindUn(e, s);
@@ -534,7 +534,7 @@ BX* Elab::bindCall(Expr* e, Scope* s, Type* want) {
     BX* f = symRef(y, l, s); return callFunc(f->fn, f->k.empty() ? nullptr : f->k[0], e, s, false, l); }
   if (c->k == EK::Scope) {
     if (c->name == aRand && c->a[0]->k == EK::Ident && *c->a[0]->name == "std") { return bindRandomize(nullptr, e, s); }
-    if (c->name == aNew) { Type* t = typeOfExprName(c->a[0], s, false); if (!t) throw CompileError{}; Expr* n = new Expr; n->k = EK::New; n->op = T::LParen; n->loc = l; n->a.assign(e->a.begin() + 1, e->a.end()); n->argNames = e->argNames; BX* b = bindNew(n, s, t); (void)want; return b; }
+    if (c->name == aNew) { Type* t = typeOfExprName(c->a[0], s, false); if (!t) throw CompileError{}; Expr* n = new Expr; n->k = EK::New; n->op = T::LParen; n->loc = l; n->a.assign(e->a.begin() + 1, e->a.end()); n->argNames = e->argNames; if (want && want->k == Type::Class && t->k == Type::Class && !isSub(t->cls, want->cls)) { err(l, "'%s' is not derived from '%s'", tyName(t).c_str(), tyName(want).c_str()); throw CompileError{}; } return bindNew(n, s, t); }
     Symbol* y = scopedLookup(c, s, false); if (!y) throw CompileError{}; if (y->k == Symbol::Let) return expandLet(y, e, s); }
   if (c->k == EK::Member && c->name == aNew) {   // super.new(...)
     if (c->a[0]->k != EK::Super) { err(l, "'new' cannot be called on an object"); throw CompileError{}; }

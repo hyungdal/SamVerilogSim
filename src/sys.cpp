@@ -175,7 +175,7 @@ void Elab::sysTask(CodeGen& g, Expr* e) {
   if (n == "$timeformat") {
     if (na != 0) need(4, 4); if (!na) { put([](Frame*, Thread*) { tfReset(); return 0; }); return; } Ex *a = num(0), *b = num(1), *d = str(2), *w = num(3); put([=](Frame* fr, Thread*) { int u = (i32)a->ev(fr).a, p = (i32)b->ev(fr).a; if (u < -18 || u > 3 || p < 0 || p > 30) { rtWarn(l, "$timeformat: invalid argument"); return 0; } tfUnit = u; tfPrec = p; Value t; tfSuffix = d->evp(fr, t)->str(); tfWidth = (i32)w->ev(fr).a; return 0; }); return; }
   if (n == "$printtimescale") {
-    need(0, 1); Scope* q = s->modScope(); string nm = hierName(q);
+    need(0, 1); Scope* q = s->modScope(); while (q->k == Scope::Class) q = q->lex->modScope(); string nm = hierName(q) + (q->k == Scope::Package ? "::" : "");
     if (na) {
       Expr* x = av[0]; vector<Expr*> ix; while (x->k == EK::Index && x->a.size() == 2) { ix.insert(ix.begin(), x->a[1]); x = x->a[0]; } BX* b = nameRef(x, s); Symbol* y = b->sym; if (b->op == BO::Func && b->fn && b->fn->scope) { q = b->fn->scope; nm = hierName(q) + "." + *b->fn->name; } else if (b->op == BO::ScopeR && b->sc) { q = b->sc; nm = hierName(q) + (q->k == Scope::Package ? "::" : ""); } else if (y && y->sc) { q = y->sc; nm = hierName(q) + "." + *y->name; } else { err(l, "$printtimescale: a hierarchical name is expected"); throw CompileError{}; }
       const Type* t = b->ty; for (Expr* i : ix) { i64 v = constInt(i, s); nm += t && t->bits() ? strf("[%lld:%lld]", (long long)v, (long long)v) : strf("[%lld]", (long long)v); if (t) t = t->el; } q = q->modScope(); }

@@ -19,14 +19,15 @@ struct Symbol {
   void* aux = nullptr; Scope* modportScope = nullptr; Atom viaModport = nullptr; ast::VarDecl* vd2 = nullptr; ast::EnumItem* ei = nullptr;
 };
 
-struct Import { Scope* pkg; };
+struct Import { Scope* pkg; SrcLoc loc = {}; };
 struct PortInfo { Atom name; Symbol* sym; ast::Expr* e; ast::Dir dir; SrcLoc loc; ast::VarDecl* vd; bool isIf = false; };
 bool sameRange(const Type* a, const Type* b);
 struct PendDefparam { vector<std::pair<Atom, vector<i64>>> path; ast::Expr* val; Scope* sc; SrcLoc loc; bool *used, *found; };
 struct Scope : Obj {
   enum K : u8 { Root, Unit, Package, Module, Interface, Program, GenBlk, Block, Func, Class, Checker, ClockingB } k = Module;
   Atom name = nullptr; Scope* parent = nullptr; Scope* lex = nullptr; ast::ModuleDecl* mod = nullptr; SrcLoc loc;
-  std::unordered_map<Atom, Symbol*> syms; vector<Symbol*> order; vector<Import> stars; vector<Scope*> kids; std::unordered_map<Atom, Symbol*> exported; std::set<std::pair<Scope*, Atom>> imported;
+  std::unordered_map<Atom, Symbol*> syms; vector<Symbol*> order; vector<Import> stars; vector<Scope*> kids; std::unordered_map<Atom, Symbol*> exported; std::set<std::pair<Scope*, Atom>> imported; std::unordered_map<Atom, u32> impSeq;   // 이름으로 import한 위치
+ 
   int unitExp = 0, precExp = 0; ClassType* cls = nullptr; FuncInfo* fn = nullptr; FrameInfo* fi = nullptr;  // fi: 자동 변수가 놓이는 프레임(없으면 정적)
   bool automatic_ = false; i64 arrIdx = 0; bool isArr = false; int genCount = 0; bool isProgram = false;
   std::unordered_map<const ast::Stmt*, Scope*> blocks; vector<PendDefparam> defparams;
@@ -39,7 +40,7 @@ struct Scope : Obj {
 struct ConstraintInfo { Atom name; ast::ConstraintDecl* d; Scope* sc; ClassType* cls; int idx; bool isStatic; };
 struct ClassType {
   Atom name; ast::ClassDecl* decl; Symbol* sym; Scope* scope = nullptr; ClassType* base = nullptr; Type* ty = nullptr; vector<Symbol*> props; vector<FuncInfo*> vt; std::unordered_map<Atom, int> vidx;
-  FuncInfo* ctor = nullptr; vector<ClassType*> ifaces; u8 layout = 0; bool isVirtual = false; vector<ConstraintInfo> cons; string specName; vector<ast::VarDecl*> dummy; int id = 0; bool bodies = false; u32 objSeq = 0;
+  FuncInfo* ctor = nullptr; vector<ClassType*> ifaces; u8 layout = 0; bool isVirtual = false; vector<ConstraintInfo> cons; string specName; vector<ast::VarDecl*> dummy; int id = 0; bool bodies = false; int depth = 0; u32 objSeq = 0;
   void* randInfo = nullptr; int builtin = 0;    // 1 mailbox, 2 semaphore, 3 process
   vector<Value> propInit; bool initReady = false; Type* mboxT = nullptr;
 };
@@ -89,7 +90,7 @@ struct Elab {
   void portNonAnsi(Scope* s, ast::ModuleDecl* m);
 
   // 이름과 타입
-  Symbol* find(Scope* s, Atom name, bool hier = false); Symbol* findIn(Scope* s, Atom name); Symbol* findMember(ClassType* c, Atom name); Symbol* findUp(Scope* s, Atom name);
+  Symbol* find(Scope* s, Atom n, bool hier = false, SrcLoc at = {}, bool wantType = false); Symbol* quietFind(Scope* s, Atom n, SrcLoc at); Symbol* findIn(Scope* s, Atom name); Symbol* findMember(ClassType* c, Atom name); Symbol* findUp(Scope* s, Atom name);
   void resolve(Symbol* s); Type* type(ast::TypeSpec* t, Scope* s, bool allowVoid = false); Type* typeDims(Type* t, const vector<ast::Dim>& d, Scope* s, bool packed); Type* applyDim(Type* t, const ast::Dim& d, Scope* s, bool packed);
   Type* typeOfExprName(ast::Expr* e, Scope* s, bool quiet); Type* structType(ast::TypeSpec* t, Scope* s); Type* enumType(ast::TypeSpec* t, Scope* s); std::map<std::pair<ast::TypeSpec*, Scope*>, Type*> typeCache;
   Symbol* typeSymbol(ast::Expr* e, Scope* s, bool quiet); Symbol* scopedLookup(ast::Expr* e, Scope* s, bool quiet, Scope** outScope = nullptr);
@@ -104,7 +105,7 @@ struct Elab {
   BX* sel(BX* b, BX* idx, SrcLoc l); BX* partSel(BX* b, i64 lsb, u32 w, SrcLoc l, Type* rt = nullptr); BX* dynSel(BX* b, BX* off, u32 w, SrcLoc l, Type* rt = nullptr);
   BX* conv(BX* b, Type* t, SrcLoc l, bool isCast = false); BX* mk(BO op, Type* t, SrcLoc l, vector<BX*> k = {}); BX* mkConst(Value v, Type* t, SrcLoc l); BX* fold(BX* b); BX* toBool(BX* b);
   BX* assignConv(BX* b, Type* t, SrcLoc l, const char* what = "assignment"); BX* boundInst(Symbol* y, SrcLoc l); BX* enumMethod(BX* b, Atom name, ast::Expr* call, Scope* s); bool isLv(BX* b); BX* bindRandomize(BX* obj, ast::Expr* call, Scope* s); BX* bindArrMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* bindStrMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
-  BX* bindC(ast::Expr* e, Scope* s, Type* want = nullptr); BX* nameRef(ast::Expr* e, Scope* s); BX* thisRef(Scope* s, SrcLoc l); BX* plain(BX* b, Scope* s, ast::Expr* e); Scope* ifProto(Type* t); BX* expandLet(Symbol* y, ast::Expr* call, Scope* s); BX* binop(T op, BX* l, BX* r, SrcLoc loc); bool isStrLit(BX* b); bool pure(BX* b); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
+  BX* bindC(ast::Expr* e, Scope* s, Type* want = nullptr); BX* nameRef(ast::Expr* e, Scope* s); BX* thisRef(Scope* s, SrcLoc l); BX* plain(BX* b, Scope* s, ast::Expr* e); Scope* ifProto(Type* t); BX* expandLet(Symbol* y, ast::Expr* call, Scope* s); BX* binop(T op, BX* l, BX* r, SrcLoc loc); bool isStrLit(BX* b); bool pure(BX* b); BX* freezeIdx(struct CodeGen& g, BX* l); BX* slotTmp(struct CodeGen& g, BX* v); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
   BX* sampledFn(ast::Expr* e, Scope* s, BX* b); Type* preludeType(const string& n, vector<BX*>& k, Scope* s); BX* randMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
   BX* bindClkVar(Symbol* y, BX* vif, SrcLoc l); BX* seqMethod(Symbol* y, Atom name, Scope* s, SrcLoc l); BX* aggSlice(BX* b, i64 lo, i64 n, bool dyn, BX* off, SrcLoc l);
   Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; Atom asgName = nullptr;   // asgName: 대입 패턴 경고에 쓰는 대상 이름

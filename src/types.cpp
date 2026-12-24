@@ -2,6 +2,7 @@
 #include "elab.h"
 #include <cmath>
 using namespace ast;
+bool ordered(const Symbol* y);
 
 static Type* mkTy(Type::K k, u32 w = 1, bool sg = false, bool four = true, T kw = T::Eof, bool atom = false) { Type* t = new Type; t->k = k; t->w = w; t->sg = sg; t->four = four; t->kw = kw; t->atom = atom; if (atom) { t->l = w - 1; t->r = 0; } return t; }
 Type *tyInt = mkTy(Type::Int, 32, true, false, T::kw_int, true), *tyInteger = mkTy(Type::Int, 32, true, true, T::kw_integer, true), *tyReal = mkTy(Type::Real, 64), *tyShortReal = mkTy(Type::ShortReal, 32), *tyString = mkTy(Type::Str, 0), *tyVoid = mkTy(Type::Void, 0),
@@ -188,7 +189,7 @@ Type* Elab::type(TypeSpec* t, Scope* s, bool allowVoid) {
 
 Symbol* Elab::typeSymbol(Expr* e, Scope* s, bool quiet) {
   if (e->k == EK::Ident) {
-    Symbol* y = find(s, e->name); if (!y) { if (!quiet) err(e->loc, "unknown type '%s'", e->name->c_str()); return nullptr; } return y; }
+    Symbol* y = find(s, e->name, false, e->loc, true); if (!y) { if (!quiet) err(e->loc, "unknown type '%s'", e->name->c_str()); return nullptr; } return y; }
   if (e->k == EK::Scope) return scopedLookup(e, s, quiet);
   if (!quiet) err(e->loc, "type name expected"); return nullptr;
 }
@@ -196,9 +197,9 @@ Symbol* Elab::typeSymbol(Expr* e, Scope* s, bool quiet) {
 Symbol* Elab::scopedLookup(Expr* e, Scope* s, bool quiet, Scope** outScope) {
   Expr* l = e->a[0];
   if (l->k == EK::Ident && !l->params) {
-    if (*l->name == "$unit") { Symbol* y = findIn(unit, e->name); if (!y && !quiet) err(e->loc, "'%s' not found in $unit", e->name->c_str()); return y; }
+    if (*l->name == "$unit") { Symbol* y = findIn(unit, e->name); if (y && ordered(y) && y->sc == unit && y->loc.seq > e->loc.seq) { if (!quiet) err(e->loc, "'%s' is used before its declaration (%s)", e->name->c_str(), locStr(y->loc).c_str()); return nullptr; } if (!y && !quiet) err(e->loc, "'%s' not found in $unit", e->name->c_str()); return y; }
     if (*l->name == "local") return find(s, e->name);
-    Symbol* c = find(s, l->name);
+    Symbol* c = find(s, l->name, false, l->loc, true);
     if (!c || (c->k != Symbol::ClassS && c->k != Symbol::TypeS && c->k != Symbol::CoverG)) {
       if (Scope* p = package(l->name, l->loc)) { Symbol* y = findIn(p, e->name); if (!y) { for (auto& st : p->stars) { (void)st; } auto x = p->exported.find(e->name); if (x != p->exported.end()) y = x->second; } if (!y && !quiet) err(e->loc, "'%s' not found in package '%s'", e->name->c_str(), l->name->c_str()); if (outScope) *outScope = p; return y; }
       if (!quiet) err(l->loc, "unknown package or class '%s'", l->name->c_str()); return nullptr; }
@@ -213,7 +214,7 @@ Type* Elab::typeOfExprName(Expr* e, Scope* s, bool quiet) {
   if (e->k == EK::TypeRef) return type(e->ty, s, true);
   if (e->k == EK::Index || e->k == EK::PartSel) {   // T[3:0] 는 식으로 파싱된다
     Type* b = typeOfExprName(e->a[0], s, true); if (!b) { if (!quiet) err(e->loc, "type expected"); return nullptr; }
-    Dim d; d.k = e->k == EK::Index ? Dim::Size : Dim::Range; d.l = e->a[1]; d.r = e->k == EK::PartSel ? e->a[2] : nullptr; return applyDim(b, d, s, b->bits() && d.k == Dim::Range);
+    Dim d; if (!e->a[1]) { if (!quiet) err(e->loc, "type dimension expected"); return nullptr; } d.k = e->k == EK::Index ? Dim::Size : Dim::Range; d.l = e->a[1]; d.r = e->k == EK::PartSel ? e->a[2] : nullptr; return applyDim(b, d, s, b->bits() && d.k == Dim::Range);
   }
   if (e->k == EK::Member && !quiet) { BX* b = bind(e, s); if (b->op == BO::TypeR) return b->ty; err(e->loc, "type expected"); return nullptr; }
   if (e->k == EK::Member) { Expr* r = e; while (r->k == EK::Member || r->k == EK::Index) r = r->a[0]; if (r->k != EK::Ident) return nullptr; Symbol* y = find(s, r->name); if (!y || (y->k != Symbol::ScopeS && y->k != Symbol::ScopeArr)) return nullptr; Scope* c = y->scope; if (e->a[0]->k == EK::Ident && c) { Symbol* m = findIn(c, e->name); if (m && m->k == Symbol::TypeS) { resolve(m); return m->ty; } } return nullptr; }
@@ -244,16 +245,27 @@ Symbol* Elab::findMember(ClassType* c, Atom n) {
   }
   return nullptr;
 }
-Symbol* Elab::find(Scope* s, Atom n, bool hier) {
+bool ordered(const Symbol* y) {   // 쓰기 전에 선언해야 하는 종류 (6.5). 함수, task, 인스턴스, 블록 이름은 뒤에서 선언해도 된다
+  switch (y->k) { case Symbol::Var: case Symbol::Net: case Symbol::Param: case Symbol::Specparam: case Symbol::EnumC: case Symbol::TypeS: case Symbol::NetType: case Symbol::Local: case Symbol::ClassS: case Symbol::Genvar: case Symbol::Let: return true; default: return false; }
+}
+Symbol* Elab::quietFind(Scope* s, Atom n, SrcLoc at) { bool q = quietBind; quietBind = true; Symbol* y = find(s, n, false, at); quietBind = q; return y; }
+Symbol* Elab::find(Scope* s, Atom n, bool hier, SrcLoc at, bool wantType) {   // at이 있으면 그 뒤에 선언된 이름은 건너뛴다
+  Symbol* late = nullptr;
   for (Scope* c = s; c; c = c->lex) {
-    if (Symbol* y = findIn(c, n)) return y;
+    Symbol* own = findIn(c, n); if (own && at.seq && c->k != Scope::Class) {
+      u32 q = own->loc.seq; bool imp = own->sc != c && own->sc && own->sc->k == Scope::Package; if (imp) { auto x = c->impSeq.find(n); q = x == c->impSeq.end() ? 0 : x->second; }
+      if (q > at.seq && (imp || ordered(own))) { bool nv = own->k == Symbol::Var || own->k == Symbol::Net, pm = own->k == Symbol::Param || own->k == Symbol::Specparam || own->k == Symbol::EnumC; if (!wantType && !imp && ((nv && !opt.strictNV) || (pm && !opt.strictParam))) { if (!quietBind) warnAt(at, "'%s' is used before its declaration (%s)", n->c_str(), locStr(own->loc).c_str()); return own; } if (!late && !imp) late = own; } else return own; }
+    else if (own) return own;
     Symbol* hit = nullptr;
     for (auto& i : c->stars) {
+      if (at.seq && i.loc.seq > at.seq) continue;
       auto x = i.pkg->syms.find(n); Symbol* y = x != i.pkg->syms.end() ? x->second : nullptr; if (!y) { auto z = i.pkg->exported.find(n); if (z != i.pkg->exported.end()) y = z->second; }
       if (y && y != hit) { if (hit && !quietBind && hit->sc != y->sc) { err(s->loc, "'%s' is ambiguous: imported from both '%s' and '%s'", n->c_str(), hit->sc->name->c_str(), y->sc->name->c_str()); return hit; } hit = y; }
     }
+    if (hit && own && !quietBind) err(own->loc, "'%s' is declared after it was used as an import from package '%s' (%s)", n->c_str(), hit->sc->name->c_str(), locStr(at).c_str());   // 26.3
     if (hit) return hit;
   }
+  if (late) { if (!quietBind) err(at, "'%s' is used before its declaration (%s)", n->c_str(), locStr(late->loc).c_str()); return late; }
   return hier ? findUp(s, n) : nullptr;
 }
 bool sameRange(const Type* a, const Type* b) { while (a->k == Type::PArray && b->k == Type::PArray) { if (a->l != b->l || a->r != b->r) return false; a = a->el; b = b->el; } return a->k == Type::Int && b->k == Type::Int && a->w == 1 && b->w == 1 && !a->atom && !b->atom; }
@@ -267,7 +279,7 @@ Symbol* Elab::findUp(Scope* s, Atom n) {   // 계층 이름의 첫 요소: 위�
   auto me = [&](Scope* c) { Symbol*& y = self[c]; if (!y) { y = new Symbol; y->k = Symbol::ScopeS; y->name = c->name; y->scope = c; y->state = 2; } return y; };
   for (Scope* c = s; c; c = c->parent) {
     auto it = c->syms.find(n); if (it != c->syms.end()) return it->second;
-    if (c->name == n || (c->mod && c->k != Scope::GenBlk && c->k != Scope::Block && c->k != Scope::Func && c->mod->name == n)) return me(c);
+    if (c->name == n || (c->mod && c->k != Scope::GenBlk && c->k != Scope::Block && c->k != Scope::Func && c->k != Scope::Class && c->k != Scope::ClockingB && c->mod->name == n)) return me(c);
   }
   for (Scope* t : tops) if (t->name == n) return me(t);
   auto p = pkgs.find(n); if (p != pkgs.end()) return me(p->second);

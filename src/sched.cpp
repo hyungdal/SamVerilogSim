@@ -38,6 +38,7 @@ static bool forceMerge(Signal* s, u32 leaf, const Value& cur, Value& nv) {
 }
 static void rawSet(Signal* s, u32 leaf, Value* v, Value&& nv) {   // 값을 바꾸고 알린다
   if (v->k == VK::Int && nv.k == VK::Int) { if (wv::same(v->words(), nv.words(), v->w)) return; if (s->flags & (SF_SAMPLE | SF_VCD)) sigPre(s); Value o = std::move(*v); *v = std::move(nv); if (v->w <= 64) notify(s, leaf, (o.a ^ v->a) | (o.b ^ v->b), {o.a, o.b}, {v->a, v->b}); else notifyWide(s, leaf, o.p, v->p, v->w); return; }
+  if (v->k == VK::Real && nv.k == VK::Real && (v->r == nv.r || (std::isnan(v->r) && std::isnan(nv.r)))) { v->r = nv.r; return; }   // 0.0과 -0.0은 같은 값이라 이벤트가 아니다
   if (s->flags & (SF_SAMPLE | SF_VCD)) sigPre(s); *v = std::move(nv); notifyAny(s, leaf);
 }
 static void slowSet(Signal* s, u32 leaf, Value* v, Value&& nv) { if ((s->flags & SF_FORCE) && !forceMerge(s, leaf, *v, nv)) return; rawSet(s, leaf, v, std::move(nv)); }
@@ -207,7 +208,7 @@ static void doDisable(DisableTgt* d, Thread* cur, Exec& cx, u32 curPc) {
 Scope* vifSub(Obj* o, Atom name, SrcLoc loc) { Scope* s = (Scope*)o; Symbol* y = gElab->findIn(s, name); if (!y || !y->scope) { rtFatal("%s: '%s' not found in the interface", locStr(loc).c_str(), name->c_str()); } return y->scope; }
 Frame* CallEx::enter(Frame* f, FuncInfo*& tgt, ClassObj* obj) {
   tgt = fn; Value sv; ClassObj* so = obj;
-  if (self && !obj) { const Value* p = self->evp(f, sv); if (p->k != VK::Obj || !p->o) nullDeref(loc); if (p != &sv) sv = *p; if (vifName) { Scope* s = (Scope*)sv.o; Symbol* y = gElab->findIn(s, vifName); if (!y || y->k != Symbol::Func) rtFatal("%s: method '%s' not found in the interface", locStr(loc).c_str(), vifName->c_str()); tgt = y->fn; } else { so = (ClassObj*)sv.o; if (virt && fn->vidx >= 0) tgt = so->cls->vt[fn->cls->decl->isInterface ? so->cls->vidx.at(fn->name) : fn->vidx]; } }
+  if (self && !obj) { const Value* p = self->evp(f, sv); if (p->k != VK::Obj || (!p->o && (virt || vifName))) nullDeref(loc); if (p != &sv) sv = *p; if (vifName) { Scope* s = (Scope*)sv.o; Symbol* y = gElab->findIn(s, vifName); if (!y || y->k != Symbol::Func) rtFatal("%s: method '%s' not found in the interface", locStr(loc).c_str(), vifName->c_str()); tgt = y->fn; } else { so = (ClassObj*)sv.o; if (virt && fn->vidx >= 0) tgt = so->cls->vt[fn->cls->decl->isInterface ? so->cls->vidx.at(fn->name) : fn->vidx]; } }
   if (!tgt->compiled && !tgt->compiling) { gElab->compileFn(tgt); if (diag.errors) rtFatal("compilation of '%s' failed", tgt->name->c_str()); }
   if (!tgt->code && !tgt->native) rtFatal("%s: '%s' has no body", locStr(loc).c_str(), tgt->name->c_str());
   Frame* c = newFrame(tgt->fi, nullptr, tgt->isStatic || !tgt->cls ? nullptr : so);

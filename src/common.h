@@ -21,7 +21,7 @@ using std::string; using std::vector;
 using Atom = const string*;
 Atom intern(std::string_view s);
 
-struct SrcLoc { u32 file = 0, line = 0; };
+struct SrcLoc { u32 file = 0, line = 0, seq = 0; };   // seq: 전처리 뒤 토큰의 순번. 선언이 사용보다 먼저인지 비교한다
 const string& fileName(u32 id);
 u32 fileId(const string& name);
 string locStr(SrcLoc l);
@@ -44,6 +44,7 @@ struct Options {
   int gen = 2017;            // 언어 세대 (1995, 2001, 2005, 2009, 2012, 2017, 2023)
   bool preprocOnly = false, parseOnly = false, compileOnly = false;
   bool specify = false;      // specify 블록 지연 사용
+  bool strictNV = true, strictParam = true;   // 선언 전에 쓴 net·변수, parameter를 오류로 볼지
   bool ioRange = true;       // 스칼라 포트에 벡터 선언을 오류로 볼지(-gno-io-range-error면 경고)
   int mtm = 1;               // min:typ:max 선택 (0,1,2)
   bool stats = false;

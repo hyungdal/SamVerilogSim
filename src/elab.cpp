@@ -22,7 +22,7 @@ Symbol* Elab::declare(Scope* s, Symbol::K k, Atom name, SrcLoc l) {
   auto it = s->syms.find(name);
   if (it != s->syms.end()) {
     Symbol* o = it->second;
-    if (o->k == Symbol::FwdType || (o->implicitNet && k != Symbol::Net)) { o->k = k; o->loc = l; return o; }
+    if (o->k == Symbol::FwdType || (o->implicitNet && k != Symbol::Net)) { u32 q = o->loc.seq; bool fwd = o->k == Symbol::FwdType; o->k = k; o->loc = l; if (fwd) o->loc.seq = q; return o; }
     if (k == Symbol::FwdType) return o;
     err(l, "'%s' is already declared in this scope (%s)", name->c_str(), locStr(o->loc).c_str()); Symbol* d = new Symbol; d->k = k; d->name = name; d->loc = l; d->sc = s; return d; }
   Symbol* y = new Symbol; y->k = k; y->name = name; y->loc = l; y->sc = s; s->syms[name] = y; s->order.push_back(y); return y;
@@ -80,10 +80,10 @@ void Elab::declareItem(Scope* s, Item* it) {
     case IK::DisableIff: s->defDisable = it->cond; break;
     case IK::Import: {
       Scope* p = package(it->pkg, it->loc); if (!p) { err(it->loc, "package '%s' not found", it->pkg->c_str()); break; }
-      if (it->name) s->imported.insert({p, it->name}); if (!it->name) { bool dup = false; for (auto& x : s->stars) if (x.pkg == p) dup = true; if (!dup) s->stars.push_back({p}); break; }
+      if (it->name) s->imported.insert({p, it->name}); if (!it->name) { bool dup = false; for (auto& x : s->stars) if (x.pkg == p) dup = true; if (!dup) s->stars.push_back({p, it->loc}); break; }
       Symbol* y = findIn(p, it->name); if (!y) { auto x = p->exported.find(it->name); if (x != p->exported.end()) y = x->second; }
       if (!y) { err(it->loc, "'%s' not found in package '%s'", it->name->c_str(), it->pkg->c_str()); break; }
-      auto f = s->syms.find(it->name); if (f != s->syms.end() && f->second != y) err(it->loc, "import of '%s' conflicts with an existing declaration", it->name->c_str()); s->syms[it->name] = y;
+      auto f = s->syms.find(it->name); if (f != s->syms.end() && f->second != y) err(it->loc, "import of '%s' conflicts with an existing declaration", it->name->c_str()); if (!s->syms.count(it->name)) s->impSeq[it->name] = it->loc.seq; s->syms[it->name] = y;
       if (y->k == Symbol::TypeS && y->ts && y->ts->k == TypeSpec::Enum && false) {} break; }
     case IK::Export: {
       if (!it->pkg) { for (auto& i : s->stars) for (auto* m : {&i.pkg->syms, &i.pkg->exported}) for (auto& kv : *m) if (s->mod->refs.count(kv.first) && !s->syms.count(kv.first)) s->exported.insert(kv); for (auto& kv : s->syms) s->exported.insert(kv); break; }
@@ -182,8 +182,8 @@ Expr* Elab::actualFor(Scope* s, size_t i, bool& given) {   // 포트 i에 연결
   given = false; if (!s->inst) return nullptr; const auto& cs = s->inst->conns; PortInfo& p = s->ports[i];
   if (cs.empty()) return nullptr;
   if (!cs[0].name && !cs[0].star) { if (i < cs.size()) { given = cs[i].e != nullptr; return cs[i].e; } return nullptr; }
-  for (auto& c : cs) if (c.name && c.name == p.name) { given = true; if (c.implicit && !find(s->connScope, c.name, true)) err(c.loc, "implicit connection .%s: no such name in the instantiating scope", c.name->c_str()); return c.e; }
-  for (auto& c : cs) if (c.star && p.name) { if (find(s->connScope, p.name)) { given = true; return mkIdent(p.name, c.loc); } if (!p.vd || !p.vd->init) err(c.loc, "port '%s' of '%s' has no matching name for .*", p.name->c_str(), s->mod->name->c_str()); }
+  for (auto& c : cs) if (c.name && c.name == p.name) { given = true; if (c.implicit && !find(s->connScope, c.name, true, c.loc)) err(c.loc, "implicit connection .%s: no such name in the instantiating scope", c.name->c_str()); return c.e; }
+  for (auto& c : cs) if (c.star && p.name) { if (quietFind(s->connScope, p.name, c.loc)) { given = true; return mkIdent(p.name, c.loc); } if (!p.vd || !p.vd->init) err(c.loc, "port '%s' of '%s' has no matching name for .*", p.name->c_str(), s->mod->name->c_str()); }
   return nullptr;
 }
 void Elab::ifacePort(Scope* s, PortInfo& p, VarDecl* d, size_t idx) {   // 인터페이스 포트를 실제 인스턴스에 연결
@@ -363,7 +363,7 @@ void Elab::resolveAll(Scope* s) {
 }
 void Elab::implicitNets(Expr* e, Scope* s) {   // 위쪽 인스턴스의 이름은 보지 않는다 (6.10)
   if (!e) return;
-  if (e->k == EK::Ident && !e->params) { if (find(s, e->name, false)) return; ModuleDecl* m = s->mod; if (!m || m->noDefaultNet) return; Symbol* y = declare(s, Symbol::Net, e->name, e->loc); y->implicitNet = true; y->state = 0; VarDecl* v = new VarDecl; v->name = e->name; v->loc = e->loc; v->type = new TypeSpec; v->type->loc = e->loc; v->net = m->defaultNet; y->vd = v; resolve(y); return; }
+  if (e->k == EK::Ident && !e->params) { if (find(s, e->name, false, e->loc)) return; ModuleDecl* m = s->mod; if (!m || m->noDefaultNet) return; Symbol* y = declare(s, Symbol::Net, e->name, e->loc); y->implicitNet = true; y->state = 0; VarDecl* v = new VarDecl; v->name = e->name; v->loc = e->loc; v->type = new TypeSpec; v->type->loc = e->loc; v->net = m->defaultNet; y->vd = v; resolve(y); return; }
   if (e->k == EK::Call || e->k == EK::Member || e->k == EK::Scope || e->k == EK::Cast) { if (e->k == EK::Call) for (size_t i = 1; i < e->a.size(); i++) implicitNets(e->a[i], s); return; }
   if (e->k == EK::Pattern || e->k == EK::Number || e->k == EK::String) return;
   for (Expr* x : e->a) if (x) implicitNets(x, s);

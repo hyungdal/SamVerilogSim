@@ -120,4 +120,4 @@ def main():
         bad = {x: r.count(x) for x in sorted(set(r)) if x != "pass"}
         print(f"ivtest/{ln}: {r.count('pass')}/{len(r)}  {bad}")
     print(f"ivtest 합계: {list(res.values()).count('pass')}/{len(res)}")
-main()
+if __name__ == "__main__": main()

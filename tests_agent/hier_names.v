@@ -14,8 +14,8 @@ module top;
   sub s0(r, y0); sub s1(r, y1);
   defparam s1.blk.Q = 7, s1.tk.K = 40;
   for (g = 0; g < 2; g = g + 1) begin : lp leaf q(r, o); defparam lp[g].q.P = g + 20; end
-  function [w0-1:0] cp; input [w0-1:0] w0; cp = w0; endfunction
   localparam w0 = 8;
+  function [w0-1:0] cp; input [w0-1:0] w0; cp = w0; endfunction
   wire p, n; reg en; assign p = en ? 1'b1 : 1'bz; id link(p, n);
   wire [3:0] bus; pullup (bus[0], bus[3]); pulldown (bus[1], bus[2]);
   integer fo, nd, c0, c1, cx;

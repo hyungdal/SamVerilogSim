@@ -27,10 +27,11 @@ ClassType* Elab::specialize(Symbol* y, const vector<ParamArg>* args, Scope* from
     string nm; for (Symbol* q : ps) { if (!q->hasOvr && !q->vd->init && !q->vd->typeInit) { err(l, "parameter '%s' of class '%s' has no value", q->name->c_str(), y->name->c_str()); throw CompileError{}; }
       resolve(q); key += q->vd->isTypeParam ? "T" + tyKey(q->ty) : "V" + tyKey(q->ty) + valKey(q->val); key += "|"; nm += (nm.empty() ? "" : ",") + (q->vd->isTypeParam ? tyName(q->ty) : q->val.k == VK::Int ? wv::dec(q->val.words(), q->val.w, q->ty->sg) : q->val.k == VK::Str ? "\"" + q->val.str() + "\"" : fmtP(q->val, q->ty)); }
     c->specName += "#(" + nm + ")"; auto f = y->specs->find(key); if (f != y->specs->end()) { delete c->ty; delete c; return f->second; } }
+  for (Scope* q = from; q; q = q->lex) if (q->k == Scope::Class) { c->depth = q->cls->depth + (q->cls->sym == y); break; } if (c->depth > 100) { err(l, "specialization of class '%s' does not end", y->name->c_str()); diag.maxErrors = 1; throw CompileError{}; }
   static int ids = 0; c->id = ++ids; (*y->specs)[key] = c; classes.push_back(c);
   for (Item* it : d->items) {
     if (it->k == IK::Var && !it->var->isParam) { VarDecl* v = it->var; enumsIn(s, v->type); Symbol* p = declare(s, Symbol::Prop, v->name, v->loc); p->vd = v; p->cls = c; p->isStatic = v->isStatic; p->isConst = v->isConst; p->isLocalAcc = v->isLocal; p->isProt = v->isProt; continue; }
-    declareItem(s, it); if (it->k == IK::Func) { Symbol* f = s->syms[it->fn->name]; if (f->k == Symbol::Func && f->fn->decl == it->fn) { f->fn->cls = c; f->cls = c; if (f->name == aNew) f->fn->isCtor = true; } }
+    declareItem(s, it); if (it->k == IK::Func) { Symbol* f = s->syms[it->fn->name]; if (f->k == Symbol::Func && f->fn->decl == it->fn) { f->fn->cls = c; f->cls = c; if (it->fn->life == 1) err(it->loc, "method '%s' of a class cannot have static lifetime", f->name->c_str()); if (f->name == aNew) f->fn->isCtor = true; } }
     if (it->k == IK::Class && s->syms.count(it->name)) s->syms[it->name]->cls = c; }
   c->layout = 0; return c;
 }

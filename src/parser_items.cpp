@@ -130,13 +130,13 @@ void Parser::ansiPorts(ModuleDecl* m) {
     VarDecl* v = new VarDecl; v->loc = loc(); v->ansiPort = true; bool dg = false, kg = false;
     Port port;
     if (is(T::Dot)) {   // .name(expr)
-      p++; v->name = ident(); need(T::LParen); if (!is(T::RParen)) v->portExpr = expr(); need(T::RParen); v->dir = dir; port.name = v->name; port.loc = v->loc; port.e = v->portExpr; port.explicitName = true; m->ports.push_back(port);
+      p++; v->name = ident(); anyOrder(skipBal(p)); need(T::LParen); if (!is(T::RParen)) v->portExpr = expr(); need(T::RParen); v->dir = dir; port.name = v->name; port.loc = v->loc; port.e = v->portExpr; port.explicitName = true; m->ports.push_back(port);
       if (accept(T::Comma)) continue;
       need(T::RParen); return; }
     if (accept(T::kw_const)) { need(T::kw_ref); dir = Dir::ConstRef; dg = true; }
     else if (accept(T::kw_input)) { dir = Dir::In; dg = true; } else if (accept(T::kw_output)) { dir = Dir::Out; dg = true; } else if (accept(T::kw_inout)) { dir = Dir::InOut; dg = true; } else if (accept(T::kw_ref)) { dir = Dir::Ref; dg = true; }
     if (is(T::Dot) && dg) {
-      p++; v->name = ident(); need(T::LParen); if (!is(T::RParen)) v->portExpr = expr(); need(T::RParen); v->dir = dir; port.name = v->name; port.loc = v->loc; port.e = v->portExpr; port.explicitName = true; m->ports.push_back(port);
+      p++; v->name = ident(); anyOrder(skipBal(p)); need(T::LParen); if (!is(T::RParen)) v->portExpr = expr(); need(T::RParen); v->dir = dir; port.name = v->name; port.loc = v->loc; port.e = v->portExpr; port.explicitName = true; m->ports.push_back(port);
       if (accept(T::Comma)) continue;
       need(T::RParen); return; }
     T nk = T::Eof; bool var = false;
@@ -163,7 +163,8 @@ void Parser::ansiPorts(ModuleDecl* m) {
     need(T::RParen); return;
   }
 }
-void Parser::nonAnsiPorts(ModuleDecl* m) {
+void Parser::anyOrder(size_t to) { for (size_t i = p; i < to && i < toks.size(); i++) toks[i].loc.seq = 0; }   // 포트 식과 specify 블록의 이름은 뒤에서 선언해도 된다
+void Parser::nonAnsiPorts(ModuleDecl* m) { { size_t q = p, d = 1; while (toks[q].k != T::Eof && d) { if (toks[q].k == T::LParen) d++; else if (toks[q].k == T::RParen) d--; q++; } anyOrder(q); }
   for (;;) {
     Port pt; pt.loc = loc();
     if (is(T::Comma) || is(T::RParen)) { m->ports.push_back(pt); }
@@ -386,7 +387,7 @@ void Parser::moduleItem(vector<Item*>& items, bool gen) {
       if (at(1).k == T::kw_property || at(1).k == T::kw_sequence) { items.push_back(concurrentAssert()); return; }
       Item* it = mkI(IK::Always, l); it->kw = T::kw_always_comb; it->body = stmt(); it->body->deferred = true; items.push_back(it); return;   // 모듈 수준 immediate assertion
     }
-    case T::kw_specify: if (genDepth) errorAt(l, "a specify block is not allowed in a generate block"); items.push_back(specify()); return;
+    case T::kw_specify: if (genDepth) errorAt(l, "a specify block is not allowed in a generate block"); { size_t q = p; while (toks[q].k != T::Eof && toks[q].k != T::kw_endspecify) q++; anyOrder(q); } items.push_back(specify()); return;
     case T::kw_specparam: {
       if (genDepth) errorAt(l, "a specparam declaration is not allowed in a generate block");
       p++; TypeSpec* ty = nullptr; if (is(T::LBrack)) ty = dataType(true);
@@ -494,7 +495,7 @@ FuncDecl* Parser::function(bool proto, bool inClass) {
     Expr* e = mk(EK::Ident, loc()); e->name = ident("function name");
     if (is(T::Hash)) e->params = new vector<ParamArg>(paramArgs());
     while (is(T::ColonColon) || is(T::Dot)) { p++; Expr* s = mk(EK::Scope, loc()); s->a = {e}; if (accept(T::kw_new)) s->name = intern("new"); else s->name = ident(); e = s; }
-    f->name = e->name; f->loc = e->loc; if (e->k == EK::Scope) f->scope = e->a[0];
+    f->name = e->name; f->loc = e->loc; if (e->k == EK::Scope) { f->scope = e->a[0]; if (inClass) errorAt(f->loc, "a method declared inside a class cannot have a scope prefix"); }
   };
   if (!f->isTask) {
     if (is(T::kw_new)) {}
