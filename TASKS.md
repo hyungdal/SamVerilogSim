@@ -60,17 +60,17 @@ system task
 
 - [x] 고친 기능마다 tests_agent/에 작은 테스트 추가(거부 검사는 tests_agent/reject/), `./verify.sh`로 채점
 
-## M3 SV 설계 기능 (ivtest sv 897/918, vvp 1283/1565)
+## M3 SV 설계 기능 (ivtest sv 897/918, vvp 1295/1565)
 - [x] 큐 상한과 색인 검사, 중첩 모듈·프로그램, package export, 문자열의 0 문자, 레이블 어서션, 이름 있는 반복문
 - [x] 이름은 선언된 뒤에만 보이게(6.21), 컴파일 단위(`-u`), 복합 대입 첨자 한 번 계산, 2-state 대상의 x/z 제거
 - [x] 변수의 혼합 구동 검사(6.5), modport·const·ref 검사, 이어 붙인 포트의 방향별 연결
 - [ ] vvp에 남은 작은 것: HANDOFF의 차이가 아닌 것은 vlog95_*, sv_type_identifier_dim_unpacked_fail, always4A
 
-## M4 SV 검증 기능 (sv-tests 860/1028)
+## M4 SV 검증 기능 (sv-tests 866/1028)
 - [x] class: 특수화, 상속, 가상·pure·interface class, static, 얕은 복사, 범위 밖 정의
 - [x] virtual interface
-- [ ] mailbox, semaphore, process (내장 `package std`)
-- [ ] tagged union과 `matches`, 형 비교(6.23), unpacked union, randsequence, `$coverage_control`, sequence event
+- [x] mailbox, semaphore, process (내장 `package std`, src/std.cpp), local·protected 생성자 검사
+- [ ] tagged union과 `matches`, 형 비교(6.23), unpacked union, randsequence, `$coverage_control`, `$ungetc` 반환값, 배열 slice, sequence event
 
 ## 이후 단계
 - [ ] M5 randomize/constraint, covergroup, clocking, SVA (sv-tests 14, 16, 18, 19장)

@@ -3,7 +3,7 @@
 코드만 봐서는 알기 어려운 약속과 Icarus에서 실측한 동작을 적는다.
 
 ## 흐름과 파일
-전처리·lexer(`preproc` `lexer`) → parser(`parser` `parser_items`, AST는 `ast.h`) → elaboration(`elab` `types`) → 바인딩(`bind_expr` `bind_sys` `bind_stmt`, 결과는 `BX`) → 실행 노드(`lower`, `nodes.h`의 `Ex`/`Lx`)와 명령 목록 `Instr` → 이벤트 커널(`sched` `net` `sim`). 출력·파일·난수는 `sys` `format`, 배열·문자열 메서드는 `methods`, 파형은 `vcd`, 모듈 경로 지연과 SDF는 `specify`, 클래스는 `class`, 미구현 기능은 `stubs`.
+전처리·lexer(`preproc` `lexer`) → parser(`parser` `parser_items`, AST는 `ast.h`) → elaboration(`elab` `types`) → 바인딩(`bind_expr` `bind_sys` `bind_stmt`, 결과는 `BX`) → 실행 노드(`lower`, `nodes.h`의 `Ex`/`Lx`)와 명령 목록 `Instr` → 이벤트 커널(`sched` `net` `sim`). 출력·파일·난수는 `sys` `format`, 배열·문자열 메서드는 `methods`, 파형은 `vcd`, 모듈 경로 지연과 SDF는 `specify`, 클래스는 `class`, 내장 package std는 `std`, 미구현 기능은 `stubs`.
 
 ## 값과 식
 - 4-state 부호화 (a,b): 0=(0,0), 1=(1,0), z=(0,1), x=(1,1). 64비트 이하는 `ev()`, 넓은 값은 `evw`, 실수는 `evr`, 일반 값은 `evv`/`evp`.
@@ -17,6 +17,7 @@
 - 변수의 구동 검사(6.5)는 바인딩 때 `noteW`가 (신호, 비트 범위, 종류)를 모으고, connect 뒤에 `checkMixed`가 겹침을 찾는다.
 - 복합 대입(`a[f()] += 1`)은 `freezeIdx`가 부작용이 있는 첨자를 임시 변수에 담아 한 번만 계산한다.
 - class 특수화는 (클래스, 인자 값) 열쇠로 한 번만 만들고, 몸체는 나중에 바인딩한다. 메서드 호출은 가상이면 객체의 vtable, 아니면 바로 부른다.
+- `package std`는 std.cpp 안의 SV 소스를 사용자 코드보다 먼저 읽어 만든다(소스에 그 이름들이 나올 때만). 동작은 `$_mbox_*`, `$_sem_*`, `$_proc_*` 내부 task이고 상태는 `ClassObj::native`에 있다. 형 없는 mailbox에는 `BoxEx`가 값과 타입을 함께 넣는다. 스스로를 `kill()`하면 `killSelf()`가 표시만 하고, 호출에서 빠져나온 뒤 끝낸다.
 - `.p({a,b})` 꼴의 포트는 `connectConcat`이 구성원의 방향에 맞게 조각마다 연결한다.
 
 ## 실행

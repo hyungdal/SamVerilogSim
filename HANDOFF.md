@@ -11,24 +11,26 @@
 src/는 줄이 매우 길다. 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다. 세션을 마칠 때는 `/ship`.
 
 ## 현재 상태
-M0~M2 완료(타이밍 체크 제외). M3(SV 설계 기능) 거의 끝. M4는 class와 virtual interface까지 끝.
+M0~M2 완료(타이밍 체크 제외). M3(SV 설계 기능) 거의 끝. M4는 class, virtual interface, mailbox·semaphore·process까지 끝. 작업 트리에 하다 만 코드는 없다.
 
 | 채점 | 세션 3 | 지금 | Icarus 12 |
 |---|---|---|---|
 | ivtest vlg / sv | 1758/1776, 723/918 | **1756/1776, 897/918** | 1731/1775, 808/918 |
 | ivtest vvp | 안 돌림 | **1295/1565** | 491/1565 |
-| sv-tests | 안 돌림 | **860/1028** | 609/1028 |
-| verify.sh | 43/43 | **79/79** | |
+| sv-tests | 안 돌림 | **866/1028** | 609/1028 |
+| verify.sh | 43/43 | **85/85** | |
 
 vlg가 2개 준 것은 br_gh1497a/b(`-g2005`의 `input reg`)를 표준대로 거부해서다. Icarus 12도 거부한다. vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다.
 
 ## 다음 할 일
-1. sv-tests의 M4 기능: `mailbox`, `semaphore`, `process`(SV 소스 prelude `package std` + 내부 system task), tagged union과 `matches`, 형 비교(6.23), randsequence.
+1. tagged union과 `matches`(sv-tests 11.9, 12.6, 7 unions/tagged). parser는 끝났다: `Parser::pattern()`이 `.*`는 EK::Star, `.v`는 이름 있는 EK::Empty, `tagged X p`는 EK::Tagged, `'{…}`는 `post`가 켜진 EK::Pattern(키, 패턴 쌍)으로 만든다.
+   할 일: lower.cpp에 BO::TaggedE가 없다. bind_expr.cpp의 EK::Matches와 bind_stmt.cpp `caseStmt`의 matches는 오류만 낸다. 패턴 변수의 범위도 만들어야 한다. packed는 멤버 최대 폭 위에 태그 비트가 있고(types.cpp, `Type::l`이 태그의 시작), unpacked는 멤버별 칸만 있고 태그를 둘 곳이 없다.
+   작은 것: `$ungetc`는 성공하면 0이어야 하는데 글자를 돌려준다(sys.cpp, 21.3.4.1). `$coverage_control` 묶음, 6.23 형 비교, unpacked 배열 slice, unpacked union, 8.25.1, 8.26.6.2/3, typedef_test_28은 원인 미확인.
 2. 타이밍 체크와 notifier, 지연 신호, SDF TIMINGCHECK·INTERCONNECT·COND 메시지 (vvp 실패의 약 130개).
-3. M5: randomize/constraint, covergroup, clocking, SVA. M6 UVM(sv-tests의 약 100개가 UVM을 쓴다).
+3. randsequence(12개), M5: randomize/constraint, covergroup, clocking, SVA. M6 UVM(sv-tests의 약 100개가 UVM을 쓴다).
 
 ## 아직 stub인 기능 (src/stubs.cpp, 쓰면 컴파일 오류를 낸다)
-mailbox·semaphore·process, randomize, covergroup, clocking, concurrent assertion, randsequence, `case matches`, DPI, wait_order, `##` 지연, sampled value 함수.
+randomize(std::randomize 포함), covergroup, clocking, concurrent assertion, randsequence, `case matches`, DPI, wait_order, `##` 지연, sampled value 함수.
 경고만 내는 것: 타이밍 체크, PATHPULSE$, pulsestyle/showcancelled, SDF의 INTERCONNECT 등, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다).
 
 ## 실패한 접근과 이유
@@ -43,6 +45,7 @@ Verilog
 - 범위를 벗어난 넓은 인덱스는 x를 읽는다(signed_a). rnmos 등은 강도를 줄인다(28.13).
 - 경로 지연: 조건이 x면 참(30.4.4.1), 짧은 펄스는 없앤다(30.7), 병렬 경로는 비트마다 따로 계산한다(delayed_sfunc).
 - 같은 이벤트를 기다리는 스레드는 기다린 순서대로 깨운다(pic). pr1403406b, resetall의 gold는 iverilog 명령행 경고를 포함한다.
+- `%u`는 문자열 상수도 32비트 단위로 쓴다(string_const_vec_val). 같은 변수에 이은 두 포트는 서로 다른 net이라 하나를 force해도 다른 쪽은 그대로다(vlog95_port_alias_instance_nested).
 - 비트 선택의 procedural assign은 Icarus처럼 받고 경고한다(10.6.1). 위쪽 인스턴스의 parameter로 만든 상수식과 `!&a`는 받는다. `~ |a`류와 이항 `~&`(-gicarus-misc)는 거부한다.
 - `%p`, `%l`은 `-g2005`에서도 지원한다. br916*, pr1830834의 식 인자 제한은 따라 하지 않는다. 시각 0의 상수 입력 순서는 다를 수 있다.
 SystemVerilog
