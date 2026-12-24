@@ -93,7 +93,7 @@ struct Elab {
   void resolve(Symbol* s); Type* type(ast::TypeSpec* t, Scope* s, bool allowVoid = false); Type* typeDims(Type* t, const vector<ast::Dim>& d, Scope* s, bool packed); Type* applyDim(Type* t, const ast::Dim& d, Scope* s, bool packed);
   Type* typeOfExprName(ast::Expr* e, Scope* s, bool quiet); Type* structType(ast::TypeSpec* t, Scope* s); Type* enumType(ast::TypeSpec* t, Scope* s); std::map<std::pair<ast::TypeSpec*, Scope*>, Type*> typeCache;
   Symbol* typeSymbol(ast::Expr* e, Scope* s, bool quiet); Symbol* scopedLookup(ast::Expr* e, Scope* s, bool quiet, Scope** outScope = nullptr);
-  ClassType* specialize(Symbol* s, const vector<ast::ParamArg>* args, Scope* argScope, SrcLoc l); void layout(ClassType* c); void queueBodies(ClassType* c); ClassType* builtinClass(const char* n);
+  ClassType* specialize(Symbol* s, const vector<ast::ParamArg>* args, Scope* argScope, SrcLoc l); void layout(ClassType* c); void queueBodies(ClassType* c); void checkOverride(FuncInfo* f, FuncInfo* b); ClassType* builtinClass(const char* n);
   Type* symType(Symbol* s, SrcLoc l); FuncInfo* sig(FuncInfo* f); void compileFn(FuncInfo* f); void need(FuncInfo* f); FuncInfo* findFunc(ClassType* c, Atom n);
   bool isSub(const ClassType* a, const ClassType* b);
 

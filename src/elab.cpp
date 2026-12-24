@@ -508,7 +508,7 @@ void Elab::run() {
   for (auto& c : pendCA) { contAssign(c.s, c.l, c.r, nullptr, T::Eof, T::Eof, c.loc); if (c.mp) cas.back()->mp = c.mp; }
   for (auto& c : pendTran) tran(c.s, c.l, c.r, nullptr, T::kw_tran, c.loc, true);
   for (Scope* s : pkgOrder) bindBodies(s); bindBodies(unit); for (Scope* s : tops) bindBodies(s);
-  while (!fnQueue.empty()) { FuncInfo* f = fnQueue.back(); fnQueue.pop_back(); try { compileFn(f); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
+  size_t ci = 0; while (ci < classes.size() || !fnQueue.empty()) { if (ci < classes.size()) { queueBodies(classes[ci++]); continue; } FuncInfo* f = fnQueue.back(); fnQueue.pop_back(); try { compileFn(f); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
   if (diag.errors) return;
   finishNets();
 }

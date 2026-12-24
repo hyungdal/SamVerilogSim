@@ -207,7 +207,7 @@ static void doDisable(DisableTgt* d, Thread* cur, Exec& cx, u32 curPc) {
 Scope* vifSub(Obj* o, Atom name, SrcLoc loc) { Scope* s = (Scope*)o; Symbol* y = gElab->findIn(s, name); if (!y || !y->scope) { rtFatal("%s: '%s' not found in the interface", locStr(loc).c_str(), name->c_str()); } return y->scope; }
 Frame* CallEx::enter(Frame* f, FuncInfo*& tgt, ClassObj* obj) {
   tgt = fn; Value sv; ClassObj* so = obj;
-  if (self && !obj) { const Value* p = self->evp(f, sv); if (p->k != VK::Obj || !p->o) nullDeref(loc); if (p != &sv) sv = *p; if (vifName) { Scope* s = (Scope*)sv.o; Symbol* y = gElab->findIn(s, vifName); if (!y || y->k != Symbol::Func) rtFatal("%s: method '%s' not found in the interface", locStr(loc).c_str(), vifName->c_str()); tgt = y->fn; } else { so = (ClassObj*)sv.o; if (virt && fn->vidx >= 0) tgt = so->cls->vt[fn->vidx]; } }
+  if (self && !obj) { const Value* p = self->evp(f, sv); if (p->k != VK::Obj || !p->o) nullDeref(loc); if (p != &sv) sv = *p; if (vifName) { Scope* s = (Scope*)sv.o; Symbol* y = gElab->findIn(s, vifName); if (!y || y->k != Symbol::Func) rtFatal("%s: method '%s' not found in the interface", locStr(loc).c_str(), vifName->c_str()); tgt = y->fn; } else { so = (ClassObj*)sv.o; if (virt && fn->vidx >= 0) tgt = so->cls->vt[fn->cls->decl->isInterface ? so->cls->vidx.at(fn->name) : fn->vidx]; } }
   if (!tgt->compiled && !tgt->compiling) { gElab->compileFn(tgt); if (diag.errors) rtFatal("compilation of '%s' failed", tgt->name->c_str()); }
   if (!tgt->code && !tgt->native) rtFatal("%s: '%s' has no body", locStr(loc).c_str(), tgt->name->c_str());
   Frame* c = newFrame(tgt->fi, nullptr, tgt->isStatic || !tgt->cls ? nullptr : so);

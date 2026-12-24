@@ -43,7 +43,7 @@ string tyName(const Type* t) {
   }
   (void)rng; return "?";
 }
-static string tyKey(const Type* t) {   // 특수화 구분용 유일 문자열
+string tyKey(const Type* t) {   // 특수화 구분용 유일 문자열
   if (t->k == Type::Enum || t->k == Type::Struct || t->k == Type::PStruct || t->k == Type::CoverG) return strf("%p", (void*)t);
   if (t->k == Type::Class) return strf("C%d", t->cls->id); if (t->k == Type::VIf) return strf("V%p%p", (void*)t->ifc, (void*)t->modport);
   if (t->array()) return tyKey(t->el) + strf("[%d,%ld,%ld", t->k, (long)t->l, (long)t->r) + (t->key ? tyKey(t->key) : "") + "]";
@@ -314,7 +314,7 @@ void Elab::resolve(Symbol* y) {
       if (net) { g->flags |= SF_NET; g->netKind = v ? (y->vd2 && y->vd2->net != T::Eof ? y->vd2->net : v->net) : T::kw_wire; if (g->netKind == T::Eof) g->netKind = T::kw_wire; g->v = defValZ(t); netSigs.push_back(g); } else g->v = defVal(t);
       break; }
     case Symbol::Local: y->ty = typeDims(type(y->vd->type, y->sc), y->vd->dims, y->sc, false); break;
-    case Symbol::Prop: y->ty = typeDims(type(y->vd->type, y->sc), y->vd->dims, y->sc, false); break;
+    case Symbol::Prop: y->ty = typeDims(type(y->vd->type, y->sc), y->vd->dims, y->sc, false); if (y->isStatic && !y->sig) { Signal* g = new Signal; g->ty = y->ty; g->sym = y; g->v = defVal(y->ty); y->sig = g; if (y->vd->init) { if (running) { Value v; y->state = 2; lower(assignConv(bind(y->vd->init, y->sc, y->ty), y->ty, y->loc))->evv(nullptr, v); g->v = v; } else inits.push_back({y, y->sc}); } } break;
     case Symbol::TypeS: y->ty = type(y->ts, y->sc); if (y->dims && !y->dims->empty()) y->ty = typeDims(y->ty, *y->dims, y->sc, false);
       if (!y->ty->name && (y->ty->k == Type::Enum || y->ty->k == Type::Struct || y->ty->k == Type::PStruct) && (!y->dims || y->dims->empty())) y->ty->name = y->name; break;
     case Symbol::NetType: y->ty = type(y->ts, y->sc); break;

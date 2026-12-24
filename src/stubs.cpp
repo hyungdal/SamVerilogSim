@@ -29,15 +29,4 @@ void Elab::assertStmt(CodeGen& g, Stmt* st) {   // 즉시 어서션
   SrcLoc l = st->loc; BX* c = toBool(bind(st->e, g.sc)); Ex* e = rdBool(g, c); emit(g, Op::JF, l).e = e; int f = here(g) - 1; if (st->s1 && st->k != SK::Cover) stmt(g, st->s1); else if (st->s1) stmt(g, st->s1); emit(g, Op::Jmp, l); int j = here(g) - 1; g.c->i[f].t = here(g);
   if (st->s2) stmt(g, st->s2); else if (st->k != SK::Cover) { auto* t = new FnTask; Scope* s = g.sc; t->fn = [=](Frame*, Thread*) { outStr(1, "ERROR: " + locStr(l) + ": \n" + strf("       Time: %llu  Scope: ", (unsigned long long)sim.now) + hierName(s) + "\n"); sim.errors++; return 0; }; emit(g, Op::Sys, l).p = t; } g.c->i[j].t = here(g);
 }
-// 클래스
-ClassType* Elab::specialize(Symbol* s, const vector<ParamArg>*, Scope*, SrcLoc) { NYI(s->loc, "class"); }
-void Elab::layout(ClassType*) {}
-void Elab::queueBodies(ClassType*) {}
-ClassType* Elab::builtinClass(const char*) { return nullptr; }
-FuncInfo* Elab::findFunc(ClassType*, Atom) { return nullptr; }
-bool Elab::isSub(const ClassType* a, const ClassType* b) { for (; a; a = a->base) if (a == b) return true; return false; }
-void Elab::ctorPrologue(CodeGen&, FuncInfo*) {}
-bool Elab::isSuperNew(Stmt*) { return false; }
-ClassObj::~ClassObj() {}
-void NewEx::evv(Frame*, Value& o) { o = Value::mkObj(nullptr); }
-void NewCopyEx::evv(Frame*, Value& o) { o = Value::mkObj(nullptr); }
+

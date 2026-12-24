@@ -34,7 +34,7 @@ Type* tyBits(u32 w, bool sg, bool four);     // logic [w-1:0] 계열(캐시됨)
 extern Type *tyInt, *tyInteger, *tyReal, *tyShortReal, *tyString, *tyVoid, *tyEvent, *tyChandle, *tyNull, *tyBit, *tyLogic, *tyTime, *tyByte, *tyUntyped, *tyLongint, *tyShortint;
 Type* tyArr(Type::K k, Type* el, i64 l = 0, i64 r = 0, Type* key = nullptr, i64 maxSize = -1);
 bool tyEquiv(const Type* a, const Type* b);  // 구조가 같은지
-string tyName(const Type* t);
+string tyName(const Type* t); string tyKey(const Type* t);
 Value defVal(const Type* t);                 // 변수의 기본 초기값
 Value defValZ(const Type* t);                // net의 기본값(z)
 

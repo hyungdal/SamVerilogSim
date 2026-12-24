@@ -325,7 +325,7 @@ void Elab::compileFn(FuncInfo* f) {
   if (f->retSym && f->automatic_) { Instr& i = emit(g, Op::InitSlot, d->loc); i.t = (i32)f->retSym->slot; i.p = new Value(defVal(f->ret)); i.fl = f->ret->aggr() || f->ret->k == Type::Event; i.e2 = (Ex*)f->ret; }
   for (auto& a : f->args) if (f->automatic_ && a.dir == Dir::Out) { Instr& i = emit(g, Op::InitSlot, d->loc); i.t = (i32)a.sym->slot; i.p = new Value(defVal(a.ty)); i.fl = a.ty->aggr() || a.ty->k == Type::Event; i.e2 = (Ex*)a.ty; }
   if (f->isCtor && f->cls) ctorPrologue(g, f); blockDecls(g, s);
-  { size_t from = 0; const vector<Stmt*>& b = d->body; if (f->isCtor && f->cls && !b.empty() && isSuperNew(b[0])) from = 1; for (size_t i = from; i < b.size(); i++) stmt(g, b[i]); }
+  { size_t from = 0; const vector<Stmt*>& b = d->body; if (f->isCtor && f->cls && !b.empty() && isSuperNew(b[0])) from = 1; for (size_t i = from; i < b.size(); i++) { if (isSuperNew(b[i])) err(b[i]->loc, "super.new() must be the first statement of the constructor"); stmt(g, b[i]); } }
   for (int r : g.rets) c->i[r].t = here(g); emit(g, Op::Ret, d->loc); c->blocks.push_back({s, 0, (u32)here(g) - 1, f->fi}); blockCode[s] = c;
   std::function<void(Scope*)> stat = [&](Scope* q) { for (size_t i = 0; i < q->order.size(); i++) { Symbol* y = q->order[i]; if (y->k == Symbol::Var || y->k == Symbol::Net) { resolve(y); if (y->vd && y->vd->init) { if (running) { Value v; lower(assignConv(bind(y->vd->init, q, y->ty), y->ty, y->loc))->evv(nullptr, v); y->sig->v = v; } else inits.push_back({y, q}); } } } for (Scope* k : q->kids) if (k->k != Scope::Class) stat(k); }; stat(s);
   curFi = sf; constOnly = sc; sd.swap(dollar); running = sr; f->compiling = false; f->compiled = true;
