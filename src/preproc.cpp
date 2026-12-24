@@ -277,7 +277,7 @@ struct Preproc {
     else {
       const string& cur = fileName(l.file); size_t sl = cur.rfind('/');
       vector<string> dirs = opt.incdirs; dirs.insert(dirs.begin(), sl == string::npos ? "." : cur.substr(0, sl)); dirs.push_back(".");
-      for (auto& d : dirs) { path = d == "." ? fn : d + "/" + fn; if ((ok = readFile(path, s))) break; }
+      for (auto& d : dirs) { path = d + "/" + fn; if ((ok = readFile(path, s))) break; }
     }
     if (!ok) { errorAt(l, "cannot open include file \"%s\"", fn.c_str()); return; }
     if (st.size() > 200) fatalAt(l, "`include nesting too deep");

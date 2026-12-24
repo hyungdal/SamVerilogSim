@@ -98,7 +98,7 @@ void Elab::assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc) {
 void Elab::assign(CodeGen& g, Expr* le, Expr* re, T op, SrcLoc loc) {
   BX* l = le->k == EK::Pattern ? nullptr : bind(le, g.sc);
   if (!l) { BX* r0 = re->k == EK::Pattern ? nullptr : bind(re, g.sc); if (!r0 && !le->ty) { err(loc, "the type of the assignment pattern is not known"); throw CompileError{}; } l = bindLvPattern(le, g.sc, r0 ? r0->ty : type(le->ty, g.sc)); }
-  checkLhs(l, false, g, loc); BX* r = bind(re, g.sc, l->ty);
+  checkLhs(l, false, g, loc); asgName = l->sym ? l->sym->name : nullptr; BX* r = bind(re, g.sc, l->ty);
   if (op != T::Assign) { r = asgOp(l, op, r, loc); assignBX(g, l, r, loc); return; }
   if (l->op == BO::Stream) { if (!(r->ty->bits() || r->ty->aggr() || r->ty->k == Type::Str)) { err(loc, "invalid source for a stream assignment"); throw CompileError{}; } assignBX(g, l, r, loc); return; }
   assignBX(g, l, assignConv(r, l->ty, loc), loc);
@@ -164,7 +164,7 @@ void Elab::body(CodeGen& g, Stmt* st) {
     case SK::Break: case SK::Continue: { if (g.loops.empty() || g.loops.back().fork != g.forkDepth) { err(l, "'%s' outside a loop", st->k == SK::Break ? "break" : "continue"); throw CompileError{}; } popTo(g, g.loops.back().depth); jmp(0); (st->k == SK::Break ? g.loops.back().brk : g.loops.back().cont).push_back(here(g) - 1); return; }
     case SK::Return: {
       if (!g.fn) { err(l, "'return' outside a function or task"); throw CompileError{}; } if (g.forkDepth) { err(l, "'return' is not allowed inside a fork"); throw CompileError{}; }
-      if (st->e) { if (g.fn->isTask || g.fn->ret->k == Type::Void || g.fn->isCtor) { err(l, "'%s' does not return a value", g.fn->name->c_str()); throw CompileError{}; } BX* r = assignConv(bind(st->e, g.sc, g.fn->ret), g.fn->ret, l, "return value"); assignBX(g, symRef(g.fn->retSym, l, g.sc), r, l); }
+      if (st->e) { if (g.fn->isTask || g.fn->ret->k == Type::Void || g.fn->isCtor) { err(l, "'%s' does not return a value", g.fn->name->c_str()); throw CompileError{}; } asgName = g.fn->name; BX* r = assignConv(bind(st->e, g.sc, g.fn->ret), g.fn->ret, l, "return value"); assignBX(g, symRef(g.fn->retSym, l, g.sc), r, l); }
       else if (!g.fn->isTask && !g.fn->isCtor && g.fn->ret->k != Type::Void) { err(l, "'return' needs a value"); throw CompileError{}; }
       popTo(g, 0); jmp(0); g.rets.push_back(here(g) - 1); return; }
     case SK::Assign: {

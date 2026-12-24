@@ -78,8 +78,9 @@ static void commit(const Loc& l, Value* v, V2 o, V2 n) {
   u64 ch = (o.a ^ n.a) | (o.b ^ n.b); if (l.sig && (l.sig->flags & SF_FORCE) && !l.dyn) { slowSet(l.sig, l.leaf, v, Value::mkInt(v->w, n.a, n.b)); return; } if (!ch) return;
   if (l.sig && (l.sig->flags & (SF_SAMPLE | SF_VCD))) sigPre(l.sig); v->a = n.a; v->b = n.b; if (l.dyn) touch(l); else if (l.sig) notify(l.sig, l.leaf, ch, o, n); else changed(l);
 }
+void missWarn(const Loc& l, const Value* v);
 void storeV2(const Loc& l, V2 x, u32 w) {
-  Value* v = l.v; if (!v) return;
+  Value* v = l.v; if (!v) { if (l.miss) { Value q = Value::mkInt(w, x.a, x.b); missWarn(l, &q); } return; }
   if (v->k != VK::Int || v->w > 64) { u64 t[2] = {x.a, x.b}; storeInt(l, t, w); return; }
   V2 o{v->a, v->b}; if (!l.part) { commit(l, v, o, x); return; }
   u64 m = maskW(w); i64 s = l.lsb; if (s >= 64 || s <= -64) return; if (s >= 0) { m <<= s; x.a <<= s; x.b <<= s; } else { m >>= -s; x.a >>= -s; x.b >>= -s; } m &= maskW(v->w);
@@ -87,7 +88,7 @@ void storeV2(const Loc& l, V2 x, u32 w) {
   commit(l, v, o, {(o.a & ~m) | (x.a & m), (o.b & ~m) | (x.b & m)});
 }
 void storeInt(const Loc& l, const u64* s, u32 w) {
-  Value* v = l.v; if (!v) return;
+  Value* v = l.v; if (!v) { if (l.miss) { Value q = Value::mkWide(w, s); missWarn(l, &q); } return; }
   if (v->k != VK::Int) { *v = Value::mkWide(w, s); touch(l); return; }
   if (v->w <= 64 && w <= 64) { storeV2(l, {s[0], s[1]}, w); return; }
   Value nv; if (!l.part) nv = Value::mkWide(w, s); else { nv = *v; if (l.cw) { u32 cw = (u32)l.cw; Value c = *v; wv::insert(c.words(), c.w, s, w, l.lsb); u64* t = WTMP(cw); wv::extract(t, cw, c.words(), c.w, l.clo); wv::insert(nv.words(), nv.w, t, cw, l.clo); } else wv::insert(nv.words(), nv.w, s, w, l.lsb); }
@@ -100,14 +101,20 @@ static u32 storeTree(const Loc& l, Value& d, Value& s, u32 leaf) {   // 고정 �
   if (d.k == s.k && ((d.k == VK::Real && !memcmp(&d.r, &s.r, 8)) || (d.k == VK::Obj && d.o == s.o) || (d.k == VK::Str && d.str() == s.str()))) return 1;
   if (l.sig && !l.dyn) slowSet(l.sig, leaf, &d, std::move(s)); else { d = std::move(s); touch(q); } return 1;
 }
-void storeVal(const Loc& l, Value&& v) { if (!l.v) return; if (v.k == VK::Int && l.v->k == VK::Int) { storeInt(l, v.words(), v.w); return; } if (l.v->k == VK::None) { *l.v = std::move(v); return; } storeTree(l, *l.v, v, l.leaf); }
+struct QMiss { SrcLoc loc; const Type* at; bool ok; i64 k; size_t size; } gMiss;
+void missWarn(const Loc& l, const Value* v) {
+  const QMiss& m = *l.miss; if (gSoft) return; string x = v ? qVal(*v) + " was not added." : "the operation was skipped.", w = qType(m.at->el, true), n = qType(m.at->el, false);
+  if (!m.ok) qWarn(m.loc, "cannot assign to an undefined queue<" + w + "> index. " + x); else if (m.k < 0) qWarn(m.loc, strf("cannot assign to a negative queue<%s> index (%lld). ", w.c_str(), (long long)m.k) + x);
+  else if (m.at->maxSize >= 0 && m.k >= m.at->maxSize) qWarn(m.loc, strf("assigning to queue<%s>[%lld] is outside bound (%lld). ", n.c_str(), (long long)m.k, (long long)m.at->maxSize) + x); else qWarn(m.loc, strf("assigning to queue<%s>[%lld] is outside of size (%zu). ", n.c_str(), (long long)m.k, m.size) + x);
+}
+void storeVal(const Loc& l, Value&& v) { if (!l.v) { if (l.miss) missWarn(l, &v); return; } if (v.k == VK::Int && l.v->k == VK::Int) { storeInt(l, v.words(), v.w); return; } if (l.v->k == VK::None) { *l.v = std::move(v); return; } storeTree(l, *l.v, v, l.leaf); }
 void loadVal(const Loc& l, Value& o) {
   if (!l.v) { o = Value::mkX(l.w ? l.w : 1); return; } if (!l.part) { o = *l.v; return; }
   u64* t = WTMP(l.w); wv::extract(t, l.w, l.v->words(), l.v->w, l.lsb); if (l.cw) for (u32 i = 0; i < l.w; i++) if (l.lsb + i < l.clo || l.lsb + i >= l.clo + l.cw) wv::setBit(t, l.w, i, 1, 1); o = Value::mkWide(l.w, t);
 }
 void ElemLx::loc(Frame* f, Loc& o) {
   i64 k; bool ok = i.get(f, k); b->loc(f, o); if (!o.v) return; Agg* g = o.v->g; o.w = w; if (at->k == Type::Fixed) { if (ok) k = at->pos(k); if (!ok || k < 0 || k >= (i64)g->v.size()) { o.v = nullptr; return; } o.leaf += (u32)k * at->el->leaves; o.v = &g->v[k]; return; }
-  o.dyn = true; if (!ok || k < 0 || (u64)k > g->size() || ((u64)k == g->size() && (at->k != Type::Queue || (at->maxSize >= 0 && k >= at->maxSize)))) { if (!gSoft) rtWarn(loc_, "index %s is out of range of the %s (size %zu)", ok ? std::to_string(k).c_str() : "x", at->k == Type::Queue ? "queue" : "dynamic array", g->size()); o.v = nullptr; return; }
+  o.dyn = true; if (!ok || k < 0 || (u64)k > g->size() || ((u64)k == g->size() && (at->k != Type::Queue || (at->maxSize >= 0 && k >= at->maxSize)))) { if (at->k == Type::Queue) { gMiss = {loc_, at, ok, k, g->size()}; o.miss = &gMiss; } else if (!gSoft) rtWarn(loc_, "index %s is out of range of the %s (size %zu)", ok ? std::to_string(k).c_str() : "x", at->k == Type::Queue ? "queue" : "dynamic array", g->size()); o.v = nullptr; return; }
   if ((u64)k == g->size()) g->v.push_back(defVal(at->el)); o.v = &g->v[g->head + k];
 }
 void AssocLx::loc(Frame* f, Loc& o) {

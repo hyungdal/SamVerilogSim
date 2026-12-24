@@ -64,7 +64,7 @@ def one(name, t, a):
         co = t["type"] in ("CO", "CN", "CE")
         if a.icarus:
             rc, out, err = run(["iverilog", "-o", "work/a.out"] + args + [t["src"]], wd, 60)
-            if rc == 0 and not co: rc, out, err = run(["vvp", "work/a.out"] + t["rargs"], wd, a.timeout)
+            if rc == 0 and not co: cmsg = err; rc, out, err = run(["vvp", "work/a.out"] + t["rargs"], wd, a.timeout); err = cmsg
         else:
             rc, out, err = run([a.sim] + (["--compile-only"] if co else []) + args + [t["src"]] + t["rargs"], wd, a.timeout)
         if rc == 124: return name, "TIMEOUT"
@@ -81,6 +81,8 @@ def one(name, t, a):
             if t["gkind"] == "old":   # 옛 목록의 gold는 컴파일 메시지가 섞여 있어 그 줄은 빼고 비교
                 f = lambda L: [l for l in L if not re.match(r"^(\./)?ivltests/.*(warning|error|sorry|:\s+:)|^(ERROR|WARNING|SORRY): |^\s+:|^Elaboration|^\d+ error", l)]
                 exp, got = f(exp), f(got)
+                full = f(norm(err + out))   # gold에는 컴파일 때의 Warning도 들어 있다
+                if exp == full: got = full
             if t.get("unordered"): exp, got = sorted(exp), sorted(got)
             return name, "pass" if exp == got else "GOLD"
         if t["diff"]:

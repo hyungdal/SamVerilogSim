@@ -27,7 +27,7 @@ void Elab::bindDpi(FuncInfo* f) { NYI(f->decl->loc, "DPI import"); }
 void Elab::waitOrder(CodeGen&, Stmt* s) { NYI(s->loc, "wait_order"); }
 void Elab::assertStmt(CodeGen& g, Stmt* st) {   // 즉시 어서션
   SrcLoc l = st->loc; BX* c = toBool(bind(st->e, g.sc)); Ex* e = rdBool(g, c); emit(g, Op::JF, l).e = e; int f = here(g) - 1; if (st->s1 && st->k != SK::Cover) stmt(g, st->s1); else if (st->s1) stmt(g, st->s1); emit(g, Op::Jmp, l); int j = here(g) - 1; g.c->i[f].t = here(g);
-  if (st->s2) stmt(g, st->s2); else if (st->k != SK::Cover) { auto* t = new FnTask; Scope* s = g.sc; Atom lb = st->label; t->fn = [=](Frame*, Thread*) { outStr(1, "ERROR: " + locStr(l) + ": \n" + strf("       Time: %llu  Scope: ", (unsigned long long)sim.now) + hierName(s) + (lb ? "." + *lb : "") + "\n"); sim.errors++; return 0; }; emit(g, Op::Sys, l).p = t; } g.c->i[j].t = here(g);
+  if (st->s2) stmt(g, st->s2); else if (st->k != SK::Cover) { auto* t = new FnTask; Scope* s = g.sc; t->fn = [=](Frame*, Thread*) { outStr(1, "ERROR: " + locStr(l) + ": \n" + strf("       Time: %llu  Scope: ", (unsigned long long)sim.now) + hierName(s) + "\n"); sim.errors++; return 0; }; emit(g, Op::Sys, l).p = t; } g.c->i[j].t = here(g);
 }
 // 클래스
 ClassType* Elab::specialize(Symbol* s, const vector<ParamArg>*, Scope*, SrcLoc) { NYI(s->loc, "class"); }

@@ -88,6 +88,7 @@ struct Loc {   // cw != 0이면 [clo +: cw] 밖의 비트는 버린다
   Value* v = nullptr; i64 lsb = 0; u32 w = 0; bool part = false;   // v가 null이면 쓰기는 버려진다
   Signal* sig = nullptr; u32 leaf = 0; WaitList** wl = nullptr; Obj* hold = nullptr;
   bool dyn = false;   // 동적 배열/큐/연관 배열의 원소: 부분 감도를 따질 수 없다
+  const struct QMiss* miss = nullptr;   // 큐의 범위 밖 색인: 쓰는 쪽이 버린 값을 담아 경고한다
 };
 void storeInt(const Loc& l, const u64* words, u32 w);       // Int 값(워드 배열)
 void storeV2(const Loc& l, V2 v, u32 w);
@@ -207,6 +208,7 @@ void addSens(Signal* s, const Sens& e); void addDep(const Dep& d, Waiter* w, u8 
 struct NullSoft {}; extern bool gSoft;   // gSoft: null 접근을 예외로 알린다
 [[noreturn]] void rtFatal(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void rtError(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+void qWarn(SrcLoc l, const string& s); string qType(const Type* t, bool wide); string qVal(const Value& v); void missWarn(const Loc& l, const Value* v);
 void rtWarn(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 u64 scaleDelay(const Value& v, bool sg, Scope* sc);   // 스코프 시간 단위 -> 전역 tick
 string hierName(const Scope* s);

@@ -177,7 +177,7 @@ void Elab::sysTask(CodeGen& g, Expr* e) {
   if (n == "$printtimescale") {
     need(0, 1); Scope* q = s->modScope(); string nm = hierName(q);
     if (na) {
-      Expr* x = av[0]; vector<Expr*> ix; while (x->k == EK::Index && x->a.size() == 2) { ix.insert(ix.begin(), x->a[1]); x = x->a[0]; } BX* b = nameRef(x, s); Symbol* y = b->sym; if (b->op == BO::Func && b->fn && b->fn->scope) { q = b->fn->scope; nm = hierName(q) + "." + *b->fn->name; } else if (b->op == BO::ScopeR && b->sc) { q = b->sc; nm = hierName(q); } else if (y && y->sc) { q = y->sc; nm = hierName(q) + "." + *y->name; } else { err(l, "$printtimescale: a hierarchical name is expected"); throw CompileError{}; }
+      Expr* x = av[0]; vector<Expr*> ix; while (x->k == EK::Index && x->a.size() == 2) { ix.insert(ix.begin(), x->a[1]); x = x->a[0]; } BX* b = nameRef(x, s); Symbol* y = b->sym; if (b->op == BO::Func && b->fn && b->fn->scope) { q = b->fn->scope; nm = hierName(q) + "." + *b->fn->name; } else if (b->op == BO::ScopeR && b->sc) { q = b->sc; nm = hierName(q) + (q->k == Scope::Package ? "::" : ""); } else if (y && y->sc) { q = y->sc; nm = hierName(q) + "." + *y->name; } else { err(l, "$printtimescale: a hierarchical name is expected"); throw CompileError{}; }
       const Type* t = b->ty; for (Expr* i : ix) { i64 v = constInt(i, s); nm += t && t->bits() ? strf("[%lld:%lld]", (long long)v, (long long)v) : strf("[%lld]", (long long)v); if (t) t = t->el; } q = q->modScope(); }
     put([=](Frame*, Thread*) { outStr(1, "Time scale of (" + nm + ") is " + precStr(q->unitExp) + " / " + precStr(q->precExp) + "\n"); return 0; }); return; }
   if (n == "$sformat" || (n.rfind("$swrite", 0) == 0 && (c = baseOf(n, "$swrite")))) {
@@ -197,6 +197,7 @@ void Elab::sysTask(CodeGen& g, Expr* e) {
   if (n == "$sdf_annotate") { sdfAnnotate(g, e); return; }
   if (ignored.count(n)) { if (n[1] != 'a') warnAt(l, "%s is ignored", n.c_str()); return; }
   BX* b = bindSys(e, s); if (g.log) g.log->push_back(b); emit(g, Op::Eval, l).e = lower(b);
+  if (!diag.noWarn && b->ty->k != Type::Void) fprintf(stderr, "%s: Warning: Calling system function %s() as a task.\n%s:          The functions return value will be ignored.\n", locStr(l).c_str(), n.c_str(), locStr(l).c_str());
 }
 string precStr(int e) { static const char* U[] = {"s", "ms", "us", "ns", "ps", "fs"}; if (e > 0) return string(e == 1 ? "10" : "100") + "s"; int k = (-e + 2) / 3; int m = k * 3 + e; return string(m == 0 ? "1" : m == 1 ? "10" : "100") + U[k > 5 ? 5 : k]; }
 

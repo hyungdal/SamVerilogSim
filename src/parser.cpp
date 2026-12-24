@@ -587,7 +587,8 @@ Stmt* Parser::stmt() {
     bool fk = is(T::kw_fork); p++; Stmt* b = mkS(fk ? SK::Fork : SK::Block, l); b->label = label; return block(fk ? T::kw_join : T::kw_end, b); }
   Stmt* s = stmt1();
   if (label) {
-    if (s->k == SK::Assert || s->k == SK::Assume || s->k == SK::Cover || s->k == SK::ConcurrentAssert) { s->label = label; if (s->item) s->item->name = label; }
+    if (s->k == SK::Assert || s->k == SK::Assume || s->k == SK::Cover) { Stmt* b = mkS(SK::Block, l); b->label = label; b->body = {s}; return b; }   // 레이블은 이름 있는 블록을 만든다 (16.3)
+    if (s->k == SK::ConcurrentAssert) { s->label = label; if (s->item) s->item->name = label; }
     else if (s->k == SK::For || s->k == SK::Foreach || s->k == SK::While || s->k == SK::Repeat || s->k == SK::Forever || s->k == SK::DoWhile || s->k == SK::If || s->k == SK::Case) { Stmt* b = mkS(SK::Block, l); b->label = label; b->body = {s}; b->op = T::kw_end; s = b; }
     else s->label = label;
   }

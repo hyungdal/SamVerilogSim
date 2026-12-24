@@ -90,7 +90,7 @@ WithInfo* Elab::bindWith(Expr* call, Type* el, Type* idxTy, Scope* s) {
 BX* Elab::bindArrMethod(BX* o, const string& n, Expr* call, Scope* s) {
   Type* t = o->ty; SrcLoc l = call ? call->loc : o->loc; size_t na = call ? call->a.size() - 1 : 0; if (na == 1 && !call->a[1]) na = 0;
   auto need = [&](size_t lo, size_t hi) { if (na < lo || na > hi) { err(l, "%s(): wrong number of arguments", n.c_str()); throw CompileError{}; } };
-  auto m = [&](Type* rt, vector<BX*> k) { k.insert(k.begin(), o); BX* b = mk(BO::Method, rt, l, k); b->name = intern(n); b->sc = s; return b; }; auto idx = [&](size_t i) { BX* b = bind(call->a[i], s); return assignConv(b, tyInt, l, "index"); }; auto el = [&](size_t i) { return assignConv(bind(call->a[i], s, t->el), t->el, l, "element"); };
+  auto m = [&](Type* rt, vector<BX*> k) { k.insert(k.begin(), o); BX* b = mk(BO::Method, rt, l, k); b->name = intern(n); b->sc = s; return b; }; auto idx = [&](size_t i) { BX* b = bind(call->a[i], s); return assignConv(b, tyInteger, l, "index"); }; auto el = [&](size_t i) { return assignConv(bind(call->a[i], s, t->el), t->el, l, "element"); };
   bool q = t->k == Type::Queue, dyn = t->k == Type::Dyn, as = t->k == Type::Assoc; Type* ixT = as ? (t->key ? t->key : tyInt) : tyInt;
   if (n == "size" || (n == "num" && as)) { need(0, 0); if (t->k == Type::Fixed) return mkConst(Value::mkInt(32, t->count()), tyInt, l); return m(tyInt, {}); }
   if (n == "delete" && (q || dyn || as)) { need(0, dyn ? 0 : 1); if (!na) return m(tyVoid, {}); return m(tyVoid, {as ? (t->key ? assignConv(bind(call->a[1], s), t->key, l) : bind(call->a[1], s)) : idx(1)}); }
