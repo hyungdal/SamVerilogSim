@@ -8,7 +8,7 @@
 - [x] M2 elaboration, 식·문장 코드 생성, 스케줄러, net·gate·UDP, system task, VCD, 첫 채점 1550/1776
 - [x] M2 거부 검사, 식 계산, 이름과 선언, 시각 0 순서: 1680/1776
 
-## M2 Verilog-2005 (진행 중)
+## M2 Verilog-2005 (끝: 1758/1776, 타이밍 체크만 남음)
 실행 순서
 - [x] 시각 0 순서를 docs/DESIGN.md 규칙대로 (pr1956211 br_ml20190806a pr243 pr590 pr596 pr693 pr812 pr985 pr1002a pr2043585 pic)
 - [x] `@*`에서 begin-end 블록이나 for 문이 스스로 쓰는 변수는 감시 목록에서 빼기 (br1000)
@@ -40,28 +40,25 @@
 - [x] 문자열 parameter를 `$display(p)`에서 문자열로 (param_string)
 - [x] `parseBased`: `_`와 x/z가 섞인 수 (readmemb1~3 pr704 scanf4 pr2202706c)
 
-NBA, 지연, 강도 (다음 차례)
-- [ ] `<= @(event)`의 대상이 연결식이거나 이벤트가 여럿일 때 (nb_ec_concat nb_ec_multi_ev pv_wr_vec4_nb_ec pv_wr_vec4a_nb_ec)
-- [ ] 변수 지연 `wire #(p/3)` (delay5 delay_var real_delay), 게이트의 시각 0 지연 (br960a~d)
-- [ ] specify 경로 지연, `$sdf_annotate`, 타이밍 체크 무시 (sdf1~8 sdf_del_* sdf_esc_id sdf_timescale specify2~5 specify_01 br1006 br_gh315 br_gh316a~c br_gh356a/b pr1877743 pr2829776b pr3499807 pr1587669 pr2972866)
-- [ ] specify 검사: `=>`의 폭 불일치 (par_mismatch), 타이밍 체크의 지연 신호 인자 (pr1520314)
-- [ ] x 제어일 때 스위치 강도 표시 StL/StX (cmos switch_primitives pr1787394a pr1787394b), tran에 force (pr2937417b/c), tranif 지연 (pr2941939)
+NBA, 지연, 강도
+- [x] `<= @(event)`가 실행되는 자리에서 바로 기다리기 (nb_ec_*와 pv_wr_vec4_nb_ec는 HANDOFF의 차이 참고)
+- [x] net 선언 대입의 지연과 변수 지연 (delay5 delay_var real_delay)
+- [x] specify 경로 지연, `$sdf_annotate`, `=>` 폭 검사
+- [x] x 제어 스위치의 강도 (cmos switch_primitives pr1787394a/b), 강도만 바뀔 때 다시 계산 (resolv1), tran에 force (pr2937417b/c), tranif 지연 (pr2941939 pr3499807)
+- [x] 폭이 다른 포트 연결과 방향 강제 (pr1752353 pr2121536 br_gh127c/d/f pr3194155)
 
 system task
-- [ ] `$itor`·실수 지연 반올림 (itor_rtoi br1029a br1029b), `%G` `%E` 대문자 (pr1699519), `$ferror`의 닫힌 fd (pr2800985a)
-- [ ] `$fread` `$readmem` `$writemem` 인자 오류 경고 문구 (fread readmem-error writemem-error)
-- [ ] `$fscanf %u %z` (fscanf_u fscanf_z), `$q_*` 통계의 x 값 (queue_stat), `%s` 폭 (string13 string14)
-- [ ] `$printtimescale`에 net·변수·배열 원소 인자 (pr1701855b)
-- [ ] `-g2005`에서도 `logic`과 `bool`을 키워드로 (Icarus의 icarus-misc 기본값, br_gh1178b br_gh1178c)
+- [x] `$itor`·실수 출력 반올림, `%G` `%E`, `$ferror`, `$fread` `$readmem` `$writemem` 인자 검사, `$fscanf %u %z`, `$q_exam`의 x 값, `%s`의 0 문자, `$printtimescale`, `$urandom`
+- [x] `-g2005`에서도 `logic` 키워드 (br_gh1178b/c), 부호 없는 문맥의 상수식 (pr1823732), x가 든 부분 선택 (undef_lval_select*), VCD에 parameter
+
+타이밍 체크 (vlg는 pr1520314 하나, vvp 목록은 `-gspecify`를 쓰는 450개 중 331개)
+- [ ] `$setup $hold $setuphold $recovery $removal $recrem $skew $width $period $nochange`와 notifier, 지연 신호, SDF 갱신, INTERCONNECT, PATHPULSE$
 
 거부해야 할 코드
-- [x] vlg의 NOERR 63개 중 60개. 남은 것은 event_array(HANDOFF의 차이 참고)와 specify 검사 두 개
-- [ ] sv 목록의 NOERR 35개 (분류 전)
+- [x] vlg의 NOERR. 남은 것은 event_array(HANDOFF의 차이 참고)와 pr1520314
+- [ ] sv 목록의 NOERR 35개
 
-원인 미확인
-- [ ] pic br_gh156 pr1752353 pr2121536 pr2121536b pr2815398a pr2815398a_std resolv1 signed_a br_gh127c/d/f br_gh1497a/b br_gh889 br_ml20190814 pr1823732 pr3194155 pr1403406b resetall urand_r urand_r2 urand_r3
-
-- [ ] 고친 기능마다 tests_agent/에 작은 테스트 추가(거부 검사는 tests_agent/reject/), `./verify.sh`로 채점
+- [x] 고친 기능마다 tests_agent/에 작은 테스트 추가(거부 검사는 tests_agent/reject/), `./verify.sh`로 채점
 
 ## 이후 단계
 - [ ] M3 SV 설계 기능: struct, enum, package, interface, 배열 (ivtest sv 목록)

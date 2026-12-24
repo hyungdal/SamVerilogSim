@@ -31,7 +31,7 @@ def load(lists):
             else:
                 if len(t) < 3: continue
                 ty = t[1].split(",")
-                d = dict(list=ln, type=ty[0], src=f"{t[2]}/{t[0]}.v", args=ty[1:], gold=None, gkind="old",
+                d = dict(list=ln, type=ty[0], src=f"./{t[2]}/{t[0]}.v", args=ty[1:], gold=None, gkind="old",
                          vpi=False, rargs=[], top=None, diff=None, unordered=False)
                 for x in t[3:]:
                     if x.startswith("gold="): d["gold"] = x[5:]
