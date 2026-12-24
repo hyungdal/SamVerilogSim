@@ -40,7 +40,7 @@ python3 .claude/skills/ship/scripts/context_usage.py
 
 - `git status`로 넣을 파일을 확인한다. 빌드 결과, 외부 소스, 비밀 값은 넣지 않는다.
 - 현재 작업 브랜치에 커밋하고 `git push -u origin <브랜치>`로 올린다.
-- `git fetch` 뒤 `git rev-parse HEAD`와 `git rev-parse origin/<브랜치>`가 같은지 확인한다. 다르면 5단계로 가지 않는다.
+- `git rev-parse HEAD`와 `git ls-remote origin refs/heads/<브랜치>`의 커밋이 같은지 확인한다. 다르면 5단계로 가지 않는다.
 - 기본 브랜치로 합치거나 PR을 만드는 일은 이 스킬에 들어 있지 않다. 필요해 보이면 사용자에게 묻는다.
 
 ## 5. 오래된 브랜치 삭제

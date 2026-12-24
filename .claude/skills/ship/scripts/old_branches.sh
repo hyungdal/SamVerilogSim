@@ -2,7 +2,8 @@
 # 기본 브랜치와 현재 브랜치를 뺀 브랜치를 "삭제 가능"과 "확인 필요"로 나눠 보여 준다. 지우지는 않는다.
 # 비교 대상은 원격에 올라간 기본 브랜치와 현재 브랜치다. 로컬에만 있는 커밋은 안전하다고 보지 않는다.
 set -euo pipefail
-git fetch -q --prune origin
+# 클라우드 세션의 클론은 기본 브랜치만 추적하기도 해서 모든 브랜치를 명시해 받는다
+git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*'
 def=$(git symbolic-ref -q --short refs/remotes/origin/HEAD || true); def=${def#origin/}
 if [[ -z $def ]]; then def=$(git ls-remote --symref origin HEAD | sed -n 's|^ref: refs/heads/\([^[:space:]]*\).*|\1|p'); fi
 [[ -n $def ]] || { echo "기본 브랜치를 알 수 없습니다"; exit 1; }
