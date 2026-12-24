@@ -17,6 +17,14 @@ Type* tyBits(u32 w, bool sg, bool four) {
 Type* tyArr(Type::K k, Type* el, i64 l, i64 r, Type* key, i64 mx) {
   Type* t = new Type; t->k = k; t->el = el; t->l = l; t->r = r; t->key = key; t->maxSize = mx; t->w = 0; t->four = el->four; if (k == Type::Fixed) t->leaves = el->leaves * t->count(); return t;
 }
+bool tyMatch(const Type* a, const Type* b) {   // 일치하는 타입 (6.22.1). 동등보다 좁다: 범위까지 같아야 하고, enum과 struct는 같은 선언이어야 한다
+  if (a == b) return true; if (!a || !b) return false; if (a->k == Type::Enum || b->k == Type::Enum || a->k == Type::PStruct || b->k == Type::PStruct || a->k == Type::Struct || b->k == Type::Struct) return false;
+  auto range = [](const Type* t, i64& l, i64& r) { if (t->k == Type::Int && t->l == t->r) { l = (i64)t->w - 1; r = 0; } else { l = t->l; r = t->r; } };
+  if (a->bits() && b->bits()) { i64 al, ar, bl, br; range(a, al, ar); range(b, bl, br); return a->w == b->w && a->sg == b->sg && a->four == b->four && al == bl && ar == br && (a->k != Type::PArray || b->k != Type::PArray || tyMatch(a->el, b->el)); }
+  if (a->k != b->k) return false; if (a->k == Type::Fixed) return a->l == b->l && a->r == b->r && tyMatch(a->el, b->el);
+  if (a->k == Type::Dyn) return tyMatch(a->el, b->el); if (a->k == Type::Queue) return a->maxSize == b->maxSize && tyMatch(a->el, b->el); if (a->k == Type::Assoc) return (!a->key) == (!b->key) && (!a->key || tyMatch(a->key, b->key)) && tyMatch(a->el, b->el);
+  return tyEquiv(a, b);
+}
 bool tyEquiv(const Type* a, const Type* b) {
   if (a == b) return true; if (!a || !b) return false;
   if (a->bits() && b->bits()) { if (a->k == Type::Enum || b->k == Type::Enum) return false; return a->w == b->w && a->sg == b->sg && a->four == b->four; }
@@ -200,6 +208,9 @@ Symbol* Elab::scopedLookup(Expr* e, Scope* s, bool quiet, Scope** outScope) {
     if (*l->name == "$unit") { Scope* cu = unitOf(s); Symbol* y = findIn(cu, e->name); if (y && ordered(y) && y->sc == cu && y->loc.seq > e->loc.seq) { if (!quiet) err(e->loc, "'%s' is used before its declaration (%s)", e->name->c_str(), locStr(y->loc).c_str()); return nullptr; } if (!y && !quiet) err(e->loc, "'%s' not found in $unit", e->name->c_str()); return y; }
     if (*l->name == "local") return find(s, e->name);
     Symbol* c = find(s, l->name, false, l->loc, true);
+    if (c && c->k == Symbol::ClassS && !quiet) {   // 8.25.1: 매개변수가 있는 클래스를 이름만으로 쓰는 것은 그 클래스 안에서만 된다
+      bool has = false, in = false; for (VarDecl* p : c->cdecl->params) has |= !p->isLocalParam; for (Scope* q = s; q; q = q->lex) in |= q->k == Scope::Class && q->cls->sym == c;
+      if (has && !in) err(l->loc, "'%s' is a parameterized class and needs a specialization before '::' (write '%s#()' for the default one)", l->name->c_str(), l->name->c_str()); }
     if (!c || (c->k != Symbol::ClassS && c->k != Symbol::TypeS && c->k != Symbol::CoverG) || (c->k == Symbol::TypeS && pkgDecls.count(l->name) && (resolve(c), c->ty && c->ty->k != Type::Class))) {
       if (Scope* p = package(l->name, l->loc)) { Symbol* y = findIn(p, e->name); if (!y) { for (auto& st : p->stars) { (void)st; } auto x = p->exported.find(e->name); if (x != p->exported.end()) y = x->second; } if (!y && !quiet) err(e->loc, "'%s' not found in package '%s'", e->name->c_str(), l->name->c_str()); if (outScope) *outScope = p; return y; }
       if (!quiet) err(l->loc, "unknown package or class '%s'", l->name->c_str()); return nullptr; }

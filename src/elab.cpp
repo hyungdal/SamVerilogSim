@@ -64,10 +64,10 @@ void Elab::declareItem(Scope* s, Item* it) {
   switch (it->k) {
     case IK::Var: declareVar(s, it->var, it); break;
     case IK::Typedef: { enumsIn(s, it->type); Symbol* y = declare(s, Symbol::TypeS, it->name, it->loc); y->ts = it->type; y->dims = &it->dims; y->state = 0; break; }
-    case IK::FwdTypedef: if (!s->syms.count(it->name)) declare(s, Symbol::FwdType, it->name, it->loc); break;
+    case IK::FwdTypedef: if (!s->syms.count(it->name)) fwdTypes.push_back(declare(s, Symbol::FwdType, it->name, it->loc)); break;
     case IK::NetType: { Symbol* y = declare(s, Symbol::NetType, it->name, it->loc); y->ts = it->type; y->item = it; break; }
     case IK::Func: declareFunc(s, it); break;
-    case IK::Class: { Symbol* y = declare(s, Symbol::ClassS, it->name, it->loc); y->cdecl = it->cls; y->item = it; y->specs = new std::unordered_map<string, ClassType*>; break; }
+    case IK::Class: { Symbol* y = declare(s, Symbol::ClassS, it->name, it->loc); y->cdecl = it->cls; y->item = it; y->specs = new std::unordered_map<string, ClassType*>; if (it->cls->isInterface && it->cls->params.size() && it->cls->implements.size() + (it->cls->base != nullptr) > 1) ifaceGen.push_back(y); break; }
     case IK::Covergroup: { Symbol* y = declare(s, Symbol::CoverG, it->name, it->loc); y->item = it; break; }
     case IK::Property: case IK::Sequence: { Symbol* y = declare(s, it->k == IK::Property ? Symbol::Property : Symbol::Sequence, it->name, it->loc); y->item = it; break; }
     case IK::Let: { Symbol* y = declare(s, Symbol::Let, it->name, it->loc); y->item = it; break; }
@@ -540,6 +540,9 @@ void Elab::run() {
   for (auto& c : pendTran) tran(c.s, c.l, c.r, nullptr, T::kw_tran, c.loc, true);
   for (Scope* s : pkgOrder) bindBodies(s); for (Scope* u : unitList) bindBodies(u); for (Scope* s : tops) bindBodies(s);
   size_t ci = 0; while (ci < classes.size() || !fnQueue.empty()) { if (ci < classes.size()) { queueBodies(classes[ci++]); continue; } FuncInfo* f = fnQueue.back(); fnQueue.pop_back(); try { compileFn(f); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
+  for (Symbol* y : ifaceGen) if (y->specs->empty()) {   // 쓰이지 않은 interface class도 이름 충돌은 기본값으로 검사한다
+    bool all = true; for (VarDecl* p : y->cdecl->params) all &= p->isLocalParam || p->init || p->typeInit; if (!all) continue; if (ClassType* c = specialize(y, nullptr, y->sc, y->loc)) { layout(c); ifaceConflicts(c); } }
+  for (Symbol* y : fwdTypes) if (y->k == Symbol::FwdType) err(y->loc, "type '%s' is declared forward but never defined", y->name->c_str());   // 6.18
   checkMixed(); if (diag.errors) return;
   finishNets();
 }

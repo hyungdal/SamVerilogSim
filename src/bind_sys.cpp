@@ -70,7 +70,11 @@ BX* Elab::bindSys(Expr* e, Scope* s) {
   if (n == "$sampled") { need(1, 1); BX* b = arg(0); return sys(b->ty, {b}); }
   if (n == "$past" || n == "$rose" || n == "$fell" || n == "$stable" || n == "$changed" || n == "$past_gclk" || n == "$rose_gclk" || n == "$fell_gclk" || n == "$stable_gclk" || n == "$changed_gclk" || n == "$future_gclk" || n == "$rising_gclk" || n == "$falling_gclk" || n == "$steady_gclk" || n == "$changing_gclk") {
     if (na < 1) need(1, 4); BX* b = arg(0); vector<BX*> k{b}; return sampledFn(e, s, b); }
-  if (n == "$get_coverage" || n == "$coverage_get" || n == "$coverage_get_max" || n == "$coverage_control" || n == "$coverage_merge" || n == "$coverage_save") { vector<BX*> k; return sys(n == "$get_coverage" ? tyReal : tyInt, k); }
+  if (n == "$get_coverage") { need(0, 0); return mkConst(Value::mkReal(0), tyReal, l); }   // covergroup이 아직 없다
+  if (n == "$coverage_get" || n == "$coverage_get_max" || n == "$coverage_control" || n == "$coverage_merge" || n == "$coverage_save") {   // 40.3.2: 코드 커버리지가 없으므로 SV_COV_NOCOV(0)
+    size_t c = n == "$coverage_control" ? 4 : n == "$coverage_get" || n == "$coverage_get_max" ? 3 : 2; need(c, c); for (size_t i = 0; i + (c == 2 ? 1 : 2) < c; i++) bitsArg(i); if (c > 2) bitsArg(c - 2);
+    BX* t = e->a[c - 1] ? nameRef(e->a[c - 1], s) : nullptr; if (!t || !(t->op == BO::ScopeR || t->ty->k == Type::Str || t->ty->bits())) { err(l, "%s: the last argument must be %s", n.c_str(), c == 2 ? "a name" : "a module name or an instance"); throw CompileError{}; }
+    warnAt(l, "%s: code coverage is not supported, returning SV_COV_NOCOV", n.c_str()); return mkConst(Value::mkInt(32, 0), tyInt, l); }
   if (n == "$assertcontrol") { return sys(tyInt, {}); }
   if (n == "$get_initial_random_seed") return sys(tyInt, {});
   if (n == "$inferred_disable") { return s->defDisable ? bind(s->defDisable, s) : mkConst(Value::mkInt(1, 0), tyBit, l); }

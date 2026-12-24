@@ -95,7 +95,7 @@ struct Elab {
   void resolve(Symbol* s); Type* type(ast::TypeSpec* t, Scope* s, bool allowVoid = false); Type* typeDims(Type* t, const vector<ast::Dim>& d, Scope* s, bool packed); Type* applyDim(Type* t, const ast::Dim& d, Scope* s, bool packed);
   Type* typeOfExprName(ast::Expr* e, Scope* s, bool quiet); Type* structType(ast::TypeSpec* t, Scope* s); Type* enumType(ast::TypeSpec* t, Scope* s); std::map<std::pair<ast::TypeSpec*, Scope*>, Type*> typeCache;
   Symbol* typeSymbol(ast::Expr* e, Scope* s, bool quiet); Symbol* scopedLookup(ast::Expr* e, Scope* s, bool quiet, Scope** outScope = nullptr);
-  ClassType* specialize(Symbol* s, const vector<ast::ParamArg>* args, Scope* argScope, SrcLoc l); void layout(ClassType* c); void queueBodies(ClassType* c); void checkOverride(FuncInfo* f, FuncInfo* b);
+  ClassType* specialize(Symbol* s, const vector<ast::ParamArg>* args, Scope* argScope, SrcLoc l); void layout(ClassType* c); void queueBodies(ClassType* c); void checkOverride(FuncInfo* f, FuncInfo* b); void ifaceConflicts(ClassType* c); vector<Symbol*> fwdTypes, ifaceGen;
   Type* symType(Symbol* s, SrcLoc l); FuncInfo* sig(FuncInfo* f); void compileFn(FuncInfo* f); void need(FuncInfo* f); FuncInfo* findFunc(ClassType* c, Atom n);
   bool isSub(const ClassType* a, const ClassType* b);
 
@@ -139,6 +139,7 @@ struct Elab {
   void err(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 };
 void rsCodes(const ast::Stmt* st, const std::function<void(ast::Stmt*)>& f); u32 rsOp(const Instr& i, Frame*& f, u32 pc);   // randseq.cpp
+bool tyMatch(const Type* a, const Type* b);
 extern Elab* gElab; bool hasMatch(const ast::Expr* e); void unionRead(const Agg* g, u32 n, Value& o); Value unionVal(const Type* t, u32 n, Value&& v);
 Type* tyPA(Type* el, i64 l, i64 r, bool sg);
 Value* leafValue(Signal* s, u32 leaf);

@@ -65,6 +65,9 @@ void Elab::checkLhs(BX* l, bool nb, CodeGen& g, SrcLoc loc) {
   if (nb && dyn && r->op != BO::Prop) err(loc, "element of a dynamic array cannot be assigned with a nonblocking assignment");
 }
 BX* Elab::holdVal(CodeGen& g, BX* r, SrcLoc l) { auto* h = new HoldEx; h->w = r->ty->w; Ex* e = rd(g, r); Instr& i = emit(g, Op::Hold, l); i.e = e; i.p = &h->v; BX* b = mk(BO::LhsVal, r->ty, l); b->aux = h; return b; }
+static BX* nthElem(Elab* E, BX* h, i64 i, SrcLoc l) {   // 배열 값의 왼쪽부터 i번째 원소. 색인은 값 자신의 범위를 따른다
+  const Type* t = h->ty; i64 ix = t->k != Type::Fixed ? i : t->l <= t->r ? t->l + i : t->l - i; return E->sel(h, E->mkConst(Value::mkInt(32, (u64)ix), tyInt, l), l);
+}
 static BX* sliceElem(Elab* E, BX* s, u32 i, SrcLoc l) {   // Slice의 i번째 원소
   BX* a = s->k[0]; Type* t = a->ty; if (s->k.size() == 1) { i64 p = s->n + i; i64 ix = t->k == Type::Fixed ? (t->l <= t->r ? t->l + p : t->l - p) : p; return E->sel(a, E->mkConst(Value::mkInt(32, (u64)ix), tyInt, l), l); }
   i64 L = t->k == Type::Fixed ? t->l : 0; bool asc = t->k != Type::Fixed || t->l <= t->r;   // pos = idx*n2+n+i
@@ -80,8 +83,8 @@ void Elab::assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc) {
     bool simple = true; vector<BX*> t; std::function<void(BX*)> fl = [&](BX* x) { if (x->op == BO::Concat) for (BX* k : x->k) fl(k); else { t.push_back(x); if (x->op == BO::StrIdx || x->op == BO::Clk || x->op == BO::Stream || x->op == BO::Slice) simple = false; } }; fl(l);
     if (simple) { auto* m = new MultiAsg; u32 off = l->ty->w; for (BX* x : t) { off -= x->ty->w; m->p.push_back({lowerL(x), off, x->ty->w, l->ty->four && !x->ty->four}); } Ex* e = lower(r); Instr& i = emit(g, Op::AsgMulti, loc); i.e = e; i.w = l->ty->w; i.p = m; return; }
     BX* h = holdVal(g, r, loc); u32 off = l->ty->w; for (BX* x : t) { off -= x->ty->w; assignBX(g, x, conv(partSel(h, off, x->ty->w, loc), x->ty, loc, true), loc); } return; }
-  if (l->op == BO::Agg) { BX* h = holdVal(g, r, loc); for (size_t i = 0; i < l->k.size(); i++) { BX* v; if (l->ty->k == Type::Struct) { v = mk(BO::Field, l->ty->f[i].ty, loc, {h}); v->n = (i64)i; } else v = sel(h, mkConst(Value::mkInt(32, (u64)(l->ty->k == Type::Fixed ? (l->ty->l <= l->ty->r ? l->ty->l + (i64)i : l->ty->l - (i64)i) : (i64)i)), tyInt, loc), loc); assignBX(g, l->k[i], assignConv(v, l->k[i]->ty, loc), loc); } return; }
-  if (l->op == BO::Slice) { if (l->k.size() == 3) { err(loc, "assignment to a queue slice is not supported"); throw CompileError{}; } BX* h = holdVal(g, r, loc); for (u32 i = 0; i < l->sw; i++) { BX* v = sel(h, mkConst(Value::mkInt(32, (u64)(l->ty->l <= l->ty->r ? l->ty->l + i : l->ty->l - (i64)i)), tyInt, loc), loc); assignBX(g, sliceElem(this, l, i, loc), v, loc); } return; }
+  if (l->op == BO::Agg) { BX* h = holdVal(g, r, loc); for (size_t i = 0; i < l->k.size(); i++) { BX* v; if (l->ty->k == Type::Struct) { v = mk(BO::Field, l->ty->f[i].ty, loc, {h}); v->n = (i64)i; } else v = nthElem(this, h, (i64)i, loc); assignBX(g, l->k[i], assignConv(v, l->k[i]->ty, loc), loc); } return; }
+  if (l->op == BO::Slice) { if (l->k.size() == 3) { err(loc, "assignment to a queue slice is not supported"); throw CompileError{}; } BX* h = holdVal(g, r, loc); for (u32 i = 0; i < l->sw; i++) { BX* v = nthElem(this, h, i, loc); assignBX(g, sliceElem(this, l, i, loc), v, loc); } return; }
   if (l->op == BO::Stream) {
     if (l->flag) { Ex* e = lower(r); auto* m = new MultiAsg; for (BX* k : l->k) m->p.push_back({lowerL(k), 0, 0}); auto* tys = new vector<Type*>; for (BX* k : l->k) tys->push_back(k->ty); streamUnpack(g, e, r->ty, m, tys, l->t == T::Shl ? (u32)l->n : 0, loc); return; }
     BX* v = r; if (!v->ty->bits()) { v = conv(v, tyBits(l->ty->w, false, true), loc, true); } else if (v->ty->w < l->ty->w) { err(loc, "source has fewer bits (%u) than the stream (%u)", v->ty->w, l->ty->w); throw CompileError{}; } else if (v->ty->w > l->ty->w) v = partSel(v, v->ty->w - l->ty->w, l->ty->w, loc);
@@ -114,7 +117,7 @@ void Elab::nba(CodeGen& g, BX* l, BX* r, SrcLoc loc, Expr* delay) {
   if (l->op == BO::Clk) { clkDrive(g, l, r, loc); return; }
   if (l->op == BO::Agg || l->op == BO::Slice || (l->op == BO::Stream && !l->flag)) {   // 원소별로 나눈다
     if (l->op == BO::Stream) { BX* v = r; if (v->ty->bits() && v->ty->w > l->ty->w) v = partSel(v, v->ty->w - l->ty->w, l->ty->w, loc); BX* s = mk(BO::Stream, l->ty, loc, {v}); s->t = l->t; s->n = l->n; BX* c = mk(BO::Concat, l->ty, loc, l->k); nba(g, c, s, loc, delay); return; }
-    BX* h = holdVal(g, r, loc); u32 n = l->op == BO::Slice ? l->sw : (u32)l->k.size(); for (u32 i = 0; i < n; i++) { BX* t = l->op == BO::Slice ? sliceElem(this, l, i, loc) : l->k[i]; BX* v; if (l->ty->k == Type::Struct) { v = mk(BO::Field, l->ty->f[i].ty, loc, {h}); v->n = i; } else v = sel(h, mkConst(Value::mkInt(32, (u64)(l->ty->l <= l->ty->r ? l->ty->l + i : l->ty->l - (i64)i)), tyInt, loc), loc); nba(g, t, assignConv(v, t->ty, loc), loc, delay); } return; }
+    BX* h = holdVal(g, r, loc); u32 n = l->op == BO::Slice ? l->sw : (u32)l->k.size(); for (u32 i = 0; i < n; i++) { BX* t = l->op == BO::Slice ? sliceElem(this, l, i, loc) : l->k[i]; BX* v; if (l->ty->k == Type::Struct) { v = mk(BO::Field, l->ty->f[i].ty, loc, {h}); v->n = i; } else v = nthElem(this, h, i, loc); nba(g, t, assignConv(v, t->ty, loc), loc, delay); } return; }
   Ex* e = rd(g, r); Ex* d = nullptr; if (delay) d = lower(assignConv(bind(delay, g.sc), tyReal, loc));
   if (g.log) { deps_log(g, l); if (g.isComb) logWrite(g, l); }   // @*는 nonblocking 대입의 대상을 감시 목록에 남긴다
   if (l->op == BO::Concat) { auto* m = new MultiAsg; u32 off = l->ty->w; std::function<void(BX*)> fl = [&](BX* x) { if (x->op == BO::Concat) { for (BX* k : x->k) fl(k); return; } off -= x->ty->w; m->p.push_back({lowerL(x), off, x->ty->w, l->ty->four && !x->ty->four}); }; fl(l); Instr& i = emit(g, Op::NbaMulti, loc); i.e = e; i.e2 = d; i.p = m; i.w = l->ty->w; return; }
@@ -230,6 +233,8 @@ void Elab::caseStmt(CodeGen& g, Stmt* st) {
   SrcLoc l = st->loc; if (st->matches) { caseMatches(g, st); return; } BX* c = bind(st->e, g.sc); vector<int> ends; bool uq = st->qual == T::kw_unique || st->qual == T::kw_priority; bool bits = c->ty->bits() && !st->inside; vector<vector<BX*>> labs(st->cases.size()); u32 w = c->ty->bits() ? c->ty->w : 0; bool sg = c->ty->sg; Stmt* def = nullptr; size_t defI = 0;
   if (!c->ty->bits() && (c->ty->aggr() || c->op == BO::TypeR || c->ty->k == Type::Void)) { if (c->op != BO::TypeR) { err(l, "invalid case expression"); throw CompileError{}; } }
   for (size_t i = 0; i < st->cases.size(); i++) { auto& ci = st->cases[i]; if (ci.isDefault) { def = ci.body; defI = i; } if (!st->inside) for (Expr* x : ci.labels) { BX* b = bind(x, g.sc, c->ty); labs[i].push_back(b); if (!b->ty->bits()) bits = false; else { w = std::max(w, b->ty->w); sg = sg && b->ty->sg; } } }
+  if (c->op == BO::TypeR) { for (auto& v : labs) for (BX* b : v) if (b->op != BO::TypeR || st->inside) { err(l, "a type can only be compared with another type"); throw CompileError{}; } bits = false; }   // 6.23: 골라진 항목만 남긴다
+  if (c->op == BO::TypeR) { for (size_t i = 0; i < labs.size(); i++) for (BX* b : labs[i]) if (tyMatch(c->ty, b->ty)) { stmt(g, st->cases[i].body); return; } if (def) stmt(g, def); else if (uq) emit(g, Op::UniqueFail, l).p = g.sc; return; }
   bool real = c->ty->isReal(), num = !st->inside && (real || c->ty->bits()); for (auto& v : labs) for (BX* b : v) { real |= b->ty->isReal(); num &= b->ty->isReal() || b->ty->bits(); }
   if (real && num) { c = conv(c, tyReal, l); for (auto& v : labs) for (BX*& b : v) b = conv(b, tyReal, l); }   // 하나라도 실수면 모두 실수로 비교한다 (12.5)
   auto jmp = [&] { emit(g, Op::Jmp, l); ends.push_back(here(g) - 1); };

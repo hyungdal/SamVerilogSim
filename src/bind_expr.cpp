@@ -318,7 +318,7 @@ BX* Elab::binop(T op, BX* l, BX* r, SrcLoc loc) {
   auto bad = [&]() -> BX* { err(loc, "operator '%s' cannot be applied to %s and %s", tokName(op), tyName(l->ty).c_str(), tyName(r->ty).c_str()); throw CompileError{}; };
   auto mkb = [&](Type* t) { BX* b = mk(BO::Bin, t, loc, {l, r}); b->t = op; return fold(b); };
   for (BX* x : {l, r}) if (x->op == BO::ModR || (x->op == BO::ScopeR && !isCmp(op)) || (x->ty->k == Type::Void && x->op != BO::ScopeR) ) { err(x->loc, "operand of '%s' has no value", tokName(op)); throw CompileError{}; }
-  if (l->op == BO::TypeR && r->op == BO::TypeR && isCmp(op)) { bool eq = tyEquiv(l->ty, r->ty) || tyName(l->ty) == tyName(r->ty); return mkConst(Value::mkInt(1, (op == T::EqEq || op == T::CaseEq) ? eq : !eq), tyBit, loc); }
+  if (l->op == BO::TypeR && r->op == BO::TypeR && isCmp(op)) { bool eq = tyMatch(l->ty, r->ty); return mkConst(Value::mkInt(1, (op == T::EqEq || op == T::CaseEq) ? eq : !eq), tyBit, loc); }
   if (l->op == BO::TypeR || r->op == BO::TypeR) { err(loc, "operand of '%s' is a type", tokName(op)); throw CompileError{}; }
   if (isLog(op)) { toBool(l); toBool(r); bool four = (l->ty->four && l->ty->bits()) || (r->ty->four && r->ty->bits()); return mkb(four ? tyLogic : tyBit); }
   Type *a = l->ty, *b = r->ty;

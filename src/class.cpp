@@ -62,7 +62,21 @@ void Elab::queueBodies(ClassType* c) {
   } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
   if (!c->isVirtual) for (FuncInfo* f : c->vt) if (f->decl->isPure && f->cls != c) err(c->decl->loc, "class '%s' must implement pure virtual method '%s'", c->name->c_str(), f->name->c_str());
   std::function<void(ClassType*)> req = [&](ClassType* i) { if (i->layout == 0) layout(i); for (ClassType* b : i->ifaces) req(b); for (FuncInfo* f : i->vt) { auto v = c->vidx.find(f->name); if (v == c->vidx.end()) err(c->decl->loc, "class '%s' must implement method '%s' of interface class '%s'", c->name->c_str(), f->name->c_str(), i->name->c_str()); else checkOverride(c->vt[v->second], f); } };
-  if (!c->decl->isInterface) for (ClassType* i : c->ifaces) req(i);
+  if (!c->decl->isInterface) for (ClassType* i : c->ifaces) req(i); else ifaceConflicts(c);
+}
+void Elab::ifaceConflicts(ClassType* c) {   // 여러 interface class에서 물려받은 이름이 부딪치면 여기서 다시 선언해야 한다 (8.26.6)
+  std::map<Atom, std::pair<Symbol*, ClassType*>> seen;
+  std::function<void(ClassType*, ClassType*)> go = [&](ClassType* i, ClassType* top) {
+    if (i->layout == 0) layout(i);
+    for (Symbol* y : i->scope->order) {
+      if (y->k != Symbol::Func && y->k != Symbol::TypeS && y->k != Symbol::Param) continue; auto own = c->scope->syms.find(y->name); bool mine = own != c->scope->syms.end();
+      if (y->k == Symbol::Func) { if (mine && own->second->k == Symbol::Func) { checkOverride(own->second->fn, y->fn); continue; } }
+      if (mine) continue; auto [it, fresh] = seen.try_emplace(y->name, y, top); Symbol* o = it->second.first; if (fresh || o == y || it->second.second == top) continue;
+      if (y->k == Symbol::Func && o->k == Symbol::Func) { FuncInfo *f = sig(o->fn), *g = sig(y->fn); bool same = f->isTask == g->isTask && f->args.size() == g->args.size() && (f->isTask || tyEquiv(f->ret, g->ret)); for (size_t k = 0; same && k < f->args.size(); k++) same = f->args[k].dir == g->args[k].dir && tyEquiv(f->args[k].ty, g->args[k].ty);
+        if (!same) err(c->decl->loc, "interface class '%s' inherits different versions of method '%s' from '%s' and '%s'", c->name->c_str(), y->name->c_str(), it->second.second->specName.c_str(), top->specName.c_str()); continue; }
+      err(c->decl->loc, "interface class '%s' inherits '%s' from both '%s' and '%s' and must declare it again", c->name->c_str(), y->name->c_str(), it->second.second->specName.c_str(), top->specName.c_str()); }
+    for (ClassType* b : i->ifaces) go(b, top); };
+  for (ClassType* i : c->ifaces) go(i, i);
 }
 FuncInfo* Elab::findFunc(ClassType* c, Atom n) { Symbol* y = findMember(c, n); return y && y->k == Symbol::Func ? y->fn : nullptr; }
 bool Elab::isSub(const ClassType* a, const ClassType* b) {
