@@ -70,7 +70,7 @@ struct CodeGen {   // 코드 하나를 만드는 동안의 상태
 struct WithInfo { Signal* it = nullptr; Signal* ix = nullptr; BX* e = nullptr; };   // 배열 메서드의 with 절
 struct Elab {
   ParseResult& pr; std::unordered_map<Atom, ast::ModuleDecl*> mods; std::unordered_map<Atom, Scope*> pkgs; std::unordered_map<Atom, ast::ModuleDecl*> pkgDecls;
-  Scope* unit = nullptr; Scope* root = nullptr; vector<Scope*> tops; vector<Scope*> insts; int minPrec = 100; bool hasForce = false;
+  std::unordered_map<ast::ModuleDecl*, Scope*> units; vector<Scope*> unitList; Scope* unitOf(const Scope* s) { for (; s; s = s->lex) if (s->k == Scope::Unit) return const_cast<Scope*>(s); return unit; } Scope* unit = nullptr; Scope* root = nullptr; vector<Scope*> tops; vector<Scope*> insts; int minPrec = 100; bool hasForce = false;
   vector<FuncInfo*> fnQueue; vector<ClassType*> classes; struct Init { Symbol* s; Scope* sc; }; vector<Init> inits; bool running = false; std::map<Atom, vector<ast::Item*>> binds; vector<std::pair<Scope*, ast::Item*>> bindInst;
   std::unordered_set<ast::ModuleDecl*> instantiated;
   std::unordered_map<ast::ModuleDecl*, Scope*> nested; vector<std::pair<Scope*, ast::Item*>> elabTasks; vector<Scope*> pkgOrder; std::unordered_set<string> libSeen; int defUnit = 0, defPrec = 0; std::map<std::pair<Scope*, Atom>, string> ovrTop;

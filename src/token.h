@@ -78,6 +78,6 @@ struct Seg { size_t pos; u32 file, line; bool fixed; };
 struct PreOut { string text; vector<Seg> segs; };
 
 // 여러 파일을 하나의 컴파일 단위로 전처리한다.
-PreOut preprocess(const vector<string>& files);
+PreOut preprocess(const vector<string>& files, bool fresh = false);
 // 라이브러리 파일을 나중에 추가로 전처리할 때 매크로 상태를 이어서 쓴다.
 vector<Token> lex(const PreOut& in);

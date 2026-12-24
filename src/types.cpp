@@ -149,7 +149,7 @@ Type* Elab::structType(TypeSpec* t, Scope* s) {
     e->f.push_back(f);
   }
   if (t->isPacked) {
-    u32 w = 0; if (t->isUnion) { for (auto& f : e->f) { u32 fw = f.ty->k == Type::Void ? 0 : f.ty->w; if (w && fw != w && !t->tagged) err(f.loc, "packed union members must have the same width"); w = std::max(w, fw); } if (t->tagged) { u32 tb = 0; while ((1u << tb) < e->f.size()) tb++; e->l = w; w += tb; } }
+    u32 w = 0; if (t->isUnion) { for (auto& f : e->f) { u32 fw = f.ty->k == Type::Void ? 0 : f.ty->w; if (w && fw != w && !t->tagged && !t->soft) err(f.loc, "packed union members must have the same width"); w = std::max(w, fw); } if (t->tagged) { u32 tb = 0; while ((1u << tb) < e->f.size()) tb++; e->l = w; w += tb; } }
     else { u64 tw = 0; for (auto& f : e->f) tw += f.ty->w; checkWidth(this, tw, t->loc); w = (u32)tw; u32 off = w; for (auto& f : e->f) { off -= f.ty->w; f.off = off; } }
     e->w = w ? w : 1; if (!t->tagged) { e->l = e->w - 1; e->r = 0; }
   } else { u32 off = 0; for (auto& f : e->f) { f.off = off; off += f.ty->leaves; } e->leaves = std::max(1u, off); }
@@ -197,10 +197,10 @@ Symbol* Elab::typeSymbol(Expr* e, Scope* s, bool quiet) {
 Symbol* Elab::scopedLookup(Expr* e, Scope* s, bool quiet, Scope** outScope) {
   Expr* l = e->a[0];
   if (l->k == EK::Ident && !l->params) {
-    if (*l->name == "$unit") { Symbol* y = findIn(unit, e->name); if (y && ordered(y) && y->sc == unit && y->loc.seq > e->loc.seq) { if (!quiet) err(e->loc, "'%s' is used before its declaration (%s)", e->name->c_str(), locStr(y->loc).c_str()); return nullptr; } if (!y && !quiet) err(e->loc, "'%s' not found in $unit", e->name->c_str()); return y; }
+    if (*l->name == "$unit") { Scope* cu = unitOf(s); Symbol* y = findIn(cu, e->name); if (y && ordered(y) && y->sc == cu && y->loc.seq > e->loc.seq) { if (!quiet) err(e->loc, "'%s' is used before its declaration (%s)", e->name->c_str(), locStr(y->loc).c_str()); return nullptr; } if (!y && !quiet) err(e->loc, "'%s' not found in $unit", e->name->c_str()); return y; }
     if (*l->name == "local") return find(s, e->name);
     Symbol* c = find(s, l->name, false, l->loc, true);
-    if (!c || (c->k != Symbol::ClassS && c->k != Symbol::TypeS && c->k != Symbol::CoverG)) {
+    if (!c || (c->k != Symbol::ClassS && c->k != Symbol::TypeS && c->k != Symbol::CoverG) || (c->k == Symbol::TypeS && pkgDecls.count(l->name) && (resolve(c), c->ty && c->ty->k != Type::Class))) {
       if (Scope* p = package(l->name, l->loc)) { Symbol* y = findIn(p, e->name); if (!y) { for (auto& st : p->stars) { (void)st; } auto x = p->exported.find(e->name); if (x != p->exported.end()) y = x->second; } if (!y && !quiet) err(e->loc, "'%s' not found in package '%s'", e->name->c_str(), l->name->c_str()); if (outScope) *outScope = p; return y; }
       if (!quiet) err(l->loc, "unknown package or class '%s'", l->name->c_str()); return nullptr; }
   }
@@ -265,6 +265,7 @@ Symbol* Elab::find(Scope* s, Atom n, bool hier, SrcLoc at, bool wantType) {   //
     if (hit && own && !quietBind) err(own->loc, "'%s' is declared after it was used as an import from package '%s' (%s)", n->c_str(), hit->sc->name->c_str(), locStr(at).c_str());   // 26.3
     if (hit) return hit;
   }
+  if (late && hier) if (Symbol* u = findUp(s, n)) if (u->k == Symbol::ScopeS || u->k == Symbol::ScopeArr) return u;
   if (late) { if (!quietBind) err(at, "'%s' is used before its declaration (%s)", n->c_str(), locStr(late->loc).c_str()); return late; }
   return hier ? findUp(s, n) : nullptr;
 }

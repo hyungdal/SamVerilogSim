@@ -124,7 +124,7 @@ TypeSpec* Parser::dataType(bool implicitOk) {
     }
     case T::kw_struct: case T::kw_union: {
       t->k = TypeSpec::Struct; t->isUnion = is(T::kw_union); p++;
-      if (accept(T::kw_tagged)) t->tagged = true; else if (accept(T::kw_soft)) {}
+      if (accept(T::kw_tagged)) t->tagged = true; else if (is(T::kw_soft)) { if (opt.gen < 2023) errorAt(loc(), "a soft union needs IEEE 1800-2023"); if (!t->isUnion) errorAt(loc(), "only a union can be soft"); p++; t->soft = t->isPacked = true; }
       if (accept(T::kw_packed)) { t->isPacked = true; sign(); }
       if (accept(T::kw_tagged)) t->tagged = true;
       need(T::LBrace);
@@ -588,7 +588,7 @@ Stmt* Parser::stmt() {
   if (label) {
     if (s->k == SK::Assert || s->k == SK::Assume || s->k == SK::Cover) { Stmt* b = mkS(SK::Block, l); b->label = label; b->body = {s}; return b; }   // 레이블은 이름 있는 블록을 만든다 (16.3)
     if (s->k == SK::ConcurrentAssert) { s->label = label; if (s->item) s->item->name = label; }
-    else if (s->k == SK::For || s->k == SK::Foreach || s->k == SK::While || s->k == SK::Repeat || s->k == SK::Forever || s->k == SK::DoWhile || s->k == SK::If || s->k == SK::Case) { Stmt* b = mkS(SK::Block, l); b->label = label; b->body = {s}; b->op = T::kw_end; s = b; }
+    else if (s->k == SK::For || s->k == SK::Foreach || s->k == SK::While || s->k == SK::Repeat || s->k == SK::Forever || s->k == SK::DoWhile || s->k == SK::If || s->k == SK::Case) { Stmt* b = mkS(SK::Block, l); b->label = label; b->body = {s}; b->op = T::kw_end; s->inLabel = true; s = b; }
     else s->label = label;
   }
   return s;

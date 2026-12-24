@@ -96,7 +96,7 @@ BX* Elab::nameRef(Expr* e, Scope* s) {   // 이름, 멤버, 스코프 참조. �
   switch (e->k) {
     case EK::Ident: {
       const string& n = *e->name;
-      if (n == "$unit") { BX* b = mk(BO::ScopeR, tyVoid, e->loc); b->sc = unit; return b; }
+      if (n == "$unit") { BX* b = mk(BO::ScopeR, tyVoid, e->loc); b->sc = unitOf(s); return b; }
       if (n == "$root") { BX* b = mk(BO::ScopeR, tyVoid, e->loc); b->flag = true; return b; }
       Symbol* y = find(s, e->name, true, e->loc);
       if (!y) { err(e->loc, "'%s' is not declared", n.c_str()); throw CompileError{}; }
@@ -195,6 +195,7 @@ BX* Elab::sel(BX* b, BX* idx, SrcLoc l) {
     BX* r = mk(BO::Elem, t->el, l, {b, idx}); r->flag2 = b->flag2; return fold(r); }
   if (!t->bits()) { err(l, "cannot index a value of type %s", tyName(t).c_str()); throw CompileError{}; }
   if (!vecLike(t)) { err(l, "cannot select a bit of a scalar"); throw CompileError{}; }
+  if (t->k == Type::Enum && t->el && t->el->k == Type::PArray) t = t->el;   // enum은 바탕 타입의 범위를 따른다
   u32 ew = t->k == Type::PArray ? t->el->w : 1; Type* et = t->k == Type::PArray ? t->el : t->four ? tyLogic : tyBit; i64 lo = t->k == Type::PArray ? t->r : 0; bool desc = t->k != Type::PArray || t->l >= t->r;
   if (idx->isConst) {
     if (idx->cv.hasX()) { BX* r = mk(BO::Sel, et, l, {b}); r->n = -(i64)ew; r->sw = ew; return fold(r); }
@@ -225,6 +226,7 @@ BX* Elab::bindIndex(Expr* e, Scope* s) {
     i64 a = x->cv.toI64(x->ty->sg), c = y->cv.toI64(y->ty->sg);
     if (t->k == Type::Fixed) { i64 p = t->pos(a), q = t->pos(c); if (p > q) { err(l, "array slice direction does not match the declaration"); throw CompileError{}; } BX* r = mk(BO::Slice, tyArr(Type::Fixed, t->el, a, c), l, {b}); r->n = p; r->n2 = 0; r->sw = (u32)(q - p + 1); if (p < 0 || q >= (i64)t->count()) err(l, "array slice is out of range"); return fold(r); }
     if (!t->bits() || !vecLike(t)) { err(l, "cannot take a part select of %s", t->bits() ? "a scalar" : tyName(t).c_str()); throw CompileError{}; }
+    if (t->k == Type::Enum && t->el && t->el->k == Type::PArray) t = t->el;
     bool pa = t->k == Type::PArray; i64 L = pa ? t->l : (i64)t->w - 1, R = pa ? t->r : 0; u32 ew = pa ? t->el->w : 1; bool desc = L >= R;
     if (desc ? a < c : a > c) { err(l, "part select [%ld:%ld] is reversed", (long)a, (long)c); throw CompileError{}; }
     u64 n = (a > c ? a - c : c - a) + 1; i64 o = (desc ? c - R : R - c) * ew; if (n * ew > (1u << 24)) { err(l, "part select is too wide"); throw CompileError{}; }
@@ -238,6 +240,7 @@ BX* Elab::bindIndex(Expr* e, Scope* s) {
     bool asc = t->k != Type::Fixed || t->l <= t->r; i64 L = t->k == Type::Fixed ? t->l : 0; BX* r = mk(BO::Slice, tyArr(Type::Fixed, t->el, 0, w - 1), l, {b, i});
     if (asc) { r->n = -L - (plus ? 0 : w - 1); r->n2 = 1; } else { r->n = L - (plus ? w - 1 : 0); r->n2 = -1; } r->sw = (u32)w; if (t->k == Type::Fixed && w > (i64)t->count()) err(l, "array slice is larger than the array"); return fold(r); }
   if (!t->bits() || !vecLike(t)) { err(l, "cannot take a part select of %s", t->bits() ? "a scalar" : tyName(t).c_str()); throw CompileError{}; }
+  if (t->k == Type::Enum && t->el && t->el->k == Type::PArray) t = t->el;
   bool pa = t->k == Type::PArray; i64 R = pa ? t->r : 0; u32 ew = pa ? t->el->w : 1; bool desc = !pa || t->l >= t->r; Type* rt = ew > 1 ? tyPA(t->el, w - 1, 0, false) : nullptr;
   i64 add = desc ? (plus ? -R : -R - w + 1) * ew : (plus ? R - w + 1 : R) * ew, mul = desc ? ew : -(i64)ew;
   if (i->isConst) { if (i->cv.hasX()) return partSel(b, -(w * ew), (u32)w * ew, l, rt); return partSel(b, i->cv.toI64(i->ty->sg) * mul + add, (u32)w * ew, l, rt); }
@@ -260,7 +263,7 @@ BX* Elab::assignConv(BX* b, Type* t, SrcLoc l, const char* what) {
   if (t->k == Type::Untyped) return b; if (b->op == BO::Stream && !b->flag && t->bits() && b->ty->w > t->w) { err(l, "%s: the stream has %u bits but the target has only %u", what, b->ty->w, t->w); throw CompileError{}; }
   if (f == t && b->op != BO::Unbased) return b;
   if (b->op == BO::Null) { if (!t->handle()) return bad(); return conv(b, t, l); }
-  if (f->k == Type::Void) return bad(" (void value)");
+  if (f->k == Type::Void && b->op != BO::ScopeR) return bad(" (void value)");
   if (t->bits()) {
     if (f->isReal()) return t->k == Type::Enum ? bad(" without a cast") : conv(b, t, l);
     if (f->k == Type::Str) { if (b->op == BO::Const && b->name) return conv(strConst(this, *b->name, l), t, l); return bad(); }
@@ -275,6 +278,8 @@ BX* Elab::assignConv(BX* b, Type* t, SrcLoc l, const char* what) {
     case Type::Event: case Type::Chandle: if (b->op == BO::Clk) return b; if (f->k == t->k) return b; return bad();
     case Type::Fixed: case Type::Dyn: case Type::Queue:
       if (b->op == BO::Stream) return conv(b, t, l);
+      if (t->k == Type::Fixed && t->el->bits() && t->el->w == 8 && b->isConst && f->bits() && isStrLit(b)) {   // 5.9: 문자열을 byte 배열에 왼쪽부터 채운다
+        BX* a = mk(BO::Agg, t, l); u32 n = f->w / 8, m = t->count(); for (u32 i = 0; i < m; i++) { Value v = Value::mkInt(8, 0); if (i < n) wv::extract(v.words(), 8, b->cv.words(), f->w, (n - 1 - i) * 8); a->k.push_back(mkConst(v, t->el, l)); } return fold(a); }
       if (f->k != Type::Fixed && f->k != Type::Dyn && f->k != Type::Queue) return bad();
       if (t->k == Type::Fixed && f->k == Type::Fixed && t->count() != f->count()) return bad(" (array sizes differ)");
       if (!tyEquiv(t->el, f->el)) { { if (!(t->el->k == Type::Class && f->el->k == Type::Class && isSub(f->el->cls, t->el->cls))) return bad(); } }

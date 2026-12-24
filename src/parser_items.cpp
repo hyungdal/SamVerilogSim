@@ -38,7 +38,7 @@ void Parser::compilationUnit() {
       case T::Directive: directive(); break;
       case T::kw_module: case T::kw_macromodule: case T::kw_interface: case T::kw_program: case T::kw_package: case T::kw_checker:
         if (is(T::kw_interface) && at(1).k == T::kw_class) { moduleItem(res.unit->items, false); break; }
-        { ModuleDecl* m = module(false); if (m) res.modules.push_back(m); } break;
+        { ModuleDecl* m = module(false); if (m) { m->cu = res.unit; res.modules.push_back(m); } } break;
       case T::kw_extern:
         if (at(1).k == T::kw_module || at(1).k == T::kw_macromodule || at(1).k == T::kw_interface || at(1).k == T::kw_program || at(1).k == T::kw_primitive) { p++; if (is(T::kw_primitive)) { skipTo(T::Semi); break; } module(true); break; }
         moduleItem(res.unit->items, false); break;
@@ -959,6 +959,6 @@ ModuleDecl* Parser::primitiveDecl() {
 }
 
 void parseTokens(vector<Token> toks, ParseResult& res, bool fromLib) {
-  if (!res.unit) { res.unit = new ModuleDecl; res.unit->kind = ModuleDecl::CompUnit; res.unit->name = intern("$unit"); }
+  if (!res.unit) { res.unit = new ModuleDecl; res.unit->kind = ModuleDecl::CompUnit; res.unit->name = intern("$unit"); res.units.push_back(res.unit); }
   Parser ps(std::move(toks), res); ps.fromLib = fromLib; ps.compilationUnit();
 }

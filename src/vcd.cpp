@@ -4,7 +4,7 @@
 
 struct VcdVar { string id; Value* v; const Type* t; bool isReal; string last; };
 struct VcdSig { vector<VcdVar*> vars; bool dirty = false; };
-static FILE* vf = nullptr; static string vname = "dump.vcd"; static bool on = true, header = false, hook = false; static vector<Signal*> dirtySigs; static std::unordered_map<Signal*, VcdSig> sigs; static vector<VcdVar*> allVars; static std::map<Value*, string> ids; static u64 lastTime = ~0ull;
+static FILE* vf = nullptr; static string vname; static bool on = true, header = false, hook = false; static vector<Signal*> dirtySigs; static std::unordered_map<Signal*, VcdSig> sigs; static vector<VcdVar*> allVars; static std::map<Value*, string> ids; static u64 lastTime = ~0ull;
 struct VcdReq { vector<VcdItem> a; int lev; }; static vector<VcdReq> reqs; static std::unordered_set<const void*> seenItem;
 void vcdMark(Signal* s) { auto& q = sigs[s]; if (!q.dirty) { q.dirty = true; dirtySigs.push_back(s); } }
 void vcdFile(const string& n) { if (header) { rtWarn({}, "$dumpfile called after dumping started"); return; } vname = n; }
@@ -30,7 +30,7 @@ static void dumpScope(Scope* s, int lev) {
 }
 static void step() {
   if (reqs.size() && !header) {
-    header = true; vf = fopen(vname.c_str(), "w"); if (!vf) { outStr(1, "ERROR: cannot open VCD file " + vname + "\n"); reqs.clear(); return; } outStr(1, "VCD info: dumpfile " + vname + " opened for output.\n"); time_t t = time(nullptr); string d = ctime(&t); d.pop_back(); fprintf(vf, "$date\n\t%s\n$end\n$version\n\tSamVerilogSim\n$end\n$timescale\n\t%s\n$end\n", d.c_str(), precStr(sim.prec).c_str());
+    header = true; if (vname.empty()) vname = opt.dumpfile; vf = fopen(vname.c_str(), "w"); if (!vf) { outStr(1, "ERROR: cannot open VCD file " + vname + "\n"); reqs.clear(); return; } outStr(1, "VCD info: dumpfile " + vname + " opened for output.\n"); time_t t = time(nullptr); string d = ctime(&t); d.pop_back(); fprintf(vf, "$date\n\t%s\n$end\n$version\n\tSamVerilogSim\n$end\n$timescale\n\t%s\n$end\n", d.c_str(), precStr(sim.prec).c_str());
     for (auto& r : reqs) { auto wrap = [&](Scope* s, const std::function<void()>& f) { vector<Scope*> up; for (Scope* q = s; q; q = q->parent) if (q->name && q->k != Scope::Unit) up.push_back(q); for (size_t i = up.size(); i-- > 0;) fprintf(vf, "$scope module %s $end\n", up[i]->name->c_str()); f(); for (size_t i = 0; i < up.size(); i++) fprintf(vf, "$upscope $end\n"); }; if (r.a.empty()) { for (Scope* s : gElab->tops) dumpScope(s, r.lev); } for (VcdItem& b : r.a) { if (b.sc) { wrap(b.sc->parent, [&] { dumpScope(b.sc, r.lev); }); continue; }
       string fn = hierName(b.sym->sc) + "." + (b.v ? b.name : *b.sym->name); if (!seenItem.insert(b.v ? (const void*)b.v : b.sym).second) { outStr(1, "VCD warning: skipping signal " + fn + ", it was previously included.\n"); continue; }
       if (b.v && b.sym->sc->syms.count(intern(b.name))) outStr(1, "VCD warning: array word " + fn + " will conflict with an escaped identifier.\n");

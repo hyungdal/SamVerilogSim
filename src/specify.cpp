@@ -95,7 +95,8 @@ struct Sdf {
   string txt, file; size_t i = 0; int line = 1; Scope* top; int mtm; char div = '.'; double unit = 1e-9; string cellType; vector<Scope*> cells; bool wild = false, incr = false; std::unordered_set<string> told;
   struct Port { string name; bool sel = false; i64 idx = 0; u8 edge = 0; bool odd = false; }; struct Val { bool ok = false; double v = 0; };
   void say(int l, const char* kind, const string& m) { outStr(1, string("SDF ") + kind + ": " + file + ":" + std::to_string(l) + ": " + m + "\n"); }
-  void once(int l, const string& m) { if (told.insert(m).second && !diag.noWarn) fprintf(stderr, "SDF WARNING: %s:%d: %s\n", file.c_str(), l, m.c_str()); }   // 지원하지 않는 항목은 컴파일 경고처럼 stderr에 낸다
+  void info(int l, const string& m) { if (opt.sdfInfo) say(l, "INFO", m); }
+  void once(int l, const string& m) { if (opt.sdfWarn) say(l, "WARNING", m); else if (told.insert(m).second && !diag.noWarn) fprintf(stderr, "SDF WARNING: %s:%d: %s\n", file.c_str(), l, m.c_str()); }   // 지원하지 않는 항목은 컴파일 경고처럼 stderr에 낸다
   void ws() {
     for (; i < txt.size(); i++) { char c = txt[i]; if (c == '\n') line++; else if (c == '/' && i + 1 < txt.size() && txt[i + 1] == '/') { while (i < txt.size() && txt[i] != '\n') i++; i--; } else if (c == '/' && i + 1 < txt.size() && txt[i + 1] == '*') { i += 2; while (i + 1 < txt.size() && !(txt[i] == '*' && txt[i + 1] == '/')) { if (txt[i] == '\n') line++; i++; } i++; } else if (!isspace((u8)c)) break; } }
   char peek() { ws(); return i < txt.size() ? txt[i] : 0; } bool is(char c) { if (peek() != c) return false; i++; return true; } void need(char c) { if (!is(c)) throw SdfErr{}; }
@@ -153,7 +154,10 @@ struct Sdf {
     try { need('('); if (kw() != "DELAYFILE") throw SdfErr{};
       while (!is(')')) { int l = line; need('('); string k = kw();
         if (k == "CELL") { cell(); continue; }
-        if (k == "DIVIDER") { char c = peek(); if (c == '.' || c == '/') div = c; else say(l, "ERROR", "Invalid DIVIDER"); } else if (k == "TIMESCALE") { double v = 1; num(v); string u = word(); static const std::map<string, double> U = {{"s", 1}, {"ms", 1e-3}, {"us", 1e-6}, {"ns", 1e-9}, {"ps", 1e-12}, {"fs", 1e-15}}; auto f = U.find(u); if (f == U.end()) say(l, "ERROR", "Unknown TIMESCALE unit \"" + u + "\"; using 1ns."); else unit = v * f->second; }
+        if (k == "DIVIDER") { char c = peek(); if (c == '.' || c == '/') { div = c; info(l, string("Divider: \"") + c + "\""); } else say(l, "ERROR", "Invalid DIVIDER"); }
+        else if (k == "SDFVERSION" || k == "DESIGN" || k == "DATE" || k == "VENDOR" || k == "PROGRAM" || k == "VERSION" || k == "PROCESS") { if (peek() == '"') { string v = str(); info(l, string(k == "SDFVERSION" ? "Version" : k == "DESIGN" ? "Design" : k == "DATE" ? "Date" : k == "VENDOR" ? "Vendor" : k == "PROGRAM" ? "Program" : k == "VERSION" ? "Program Version" : "Process") + ": " + v); } }
+        else if (k == "VOLTAGE" || k == "TEMPERATURE") { if (peek() != ')') { Val v = triple(); if (!v.ok) say(l, "ERROR", "Chosen value not defined."); else info(l, strf("%s: %f", k == "VOLTAGE" ? "Voltage" : "Temperature", v.v)); } }
+        else if (k == "TIMESCALE") { double v = 1; ws(); size_t a = i; num(v); bool re = txt.substr(a, i - a).find('.') != string::npos; string u = word(); info(l, re ? strf("Timescale: %f%s", v, u.c_str()) : strf("Timescale: %lu%s", (unsigned long)v, u.c_str())); static const std::map<string, double> U = {{"s", 1}, {"ms", 1e-3}, {"us", 1e-6}, {"ns", 1e-9}, {"ps", 1e-12}, {"fs", 1e-15}}; auto f = U.find(u); if (f == U.end()) say(l, "ERROR", "Unknown TIMESCALE unit \"" + u + "\"; using 1ns."); else unit = v * f->second; }
         rest(); }
     } catch (SdfErr&) { say(line, "ERROR", "syntax error"); } }
 };
@@ -164,6 +168,6 @@ void Elab::sdfAnnotate(CodeGen& g, Expr* e) {
   BX* f = bind(a[0], g.sc); if (!f->ty->bits() && f->ty->k != Type::Str) { err(l, "$sdf_annotate: the file name must be a string"); throw CompileError{}; } Ex* fn = lower(conv(f, tyString, l)); if (a.size() > 1 && a[1]) { BX* b = nameRef(a[1], g.sc); if (b->op != BO::ScopeR || !b->sc) { err(l, "$sdf_annotate: the second argument must be a module instance"); throw CompileError{}; } s = b->sc; }
   Ex* m = a.size() > 4 && a[4] ? lower(conv(bind(a[4], g.sc), tyString, l)) : nullptr; for (size_t i : {2, 3, 5, 6}) if (a.size() > i && a[i]) { warnAt(l, "$sdf_annotate: only the file, instance and mtm_spec arguments are used"); break; }
   auto* t = new FnTask; t->loc = l; t->sc = g.sc; t->fn = [=](Frame* fr, Thread*) {
-    Value v; Sdf d; d.file = fn->evp(fr, v)->str(); std::ifstream in(d.file); if (!in) { rtWarn(l, "Unable to open SDF file \"%s\". Skipping this annotation.", d.file.c_str()); return 0; } std::stringstream ss; ss << in.rdbuf(); d.txt = ss.str(); d.top = s; d.mtm = opt.mtm;
+    Value v; Sdf d; d.file = fn->evp(fr, v)->str(); std::ifstream in(d.file); if (!in) { rtWarn(l, "Unable to open SDF file \"%s\". Skipping this annotation.", d.file.c_str()); return 0; } std::stringstream ss; ss << in.rdbuf(); d.txt = ss.str(); d.top = s; d.mtm = opt.mtm; if (opt.sdfInfo) outStr(1, "SDF INFO: Loading " + d.file + " from " + locStr(l) + "\n");
     if (m) { Value w; string q = m->evp(fr, w)->str(); if (q == "MINIMUM") d.mtm = 0; else if (q == "TYPICAL") d.mtm = 1; else if (q == "MAXIMUM") d.mtm = 2; else if (!q.empty() && q != "TOOL_CONTROL") rtWarn(l, "$sdf_annotate: unknown mtm_spec \"%s\"", q.c_str()); } d.parse(); return 0; }; emit(g, Op::Sys, l).p = t;
 }

@@ -425,7 +425,8 @@ struct Preproc {
 Preproc* gPre;
 }  // namespace
 
-PreOut preprocess(const vector<string>& files) {
+PreOut preprocess(const vector<string>& files, bool fresh) {
+  if (fresh) { delete gPre; gPre = nullptr; }
   if (!gPre) {
     gPre = new Preproc;
     gPre->defineSimple("SAMVERILOGSIM", "1");

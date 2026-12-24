@@ -116,7 +116,7 @@ void Elab::declareItems(Scope* s, const vector<Item*>& items) { for (Item* it : 
 Scope* Elab::package(Atom n, SrcLoc l) {
   auto it = pkgs.find(n); if (it != pkgs.end()) return it->second;
   auto d = pkgDecls.find(n); if (d == pkgDecls.end()) return nullptr;
-  ModuleDecl* m = d->second; Scope* s = mkScope(Scope::Package, n, nullptr, unit, m->loc); s->mod = m; s->unitExp = m->unitExp; s->precExp = m->precExp; s->automatic_ = m->life == 2; pkgs[n] = s; pkgOrder.push_back(s);
+  ModuleDecl* m = d->second; auto cu = units.find(m->cu); Scope* s = mkScope(Scope::Package, n, nullptr, cu == units.end() ? unit : cu->second, m->loc); s->mod = m; s->unitExp = m->unitExp; s->precExp = m->precExp; s->automatic_ = m->life == 2; pkgs[n] = s; pkgOrder.push_back(s);
   declareItems(s, m->items); outOfBody(s, m->items); (void)l; return s;
 }
 void Elab::outOfBody(Scope* s, const vector<Item*>& items) {   // function C::f ... , constraint C::c
@@ -161,8 +161,8 @@ void Elab::blockScopes(Scope* s, Stmt* st, bool aut, FrameInfo* fi) {
         for (Item* it : st->items) { if (it->k == IK::Var && !it->var->isParam) declLocal(in, it->var, aut, fi); else if (it->k != IK::Import) declareItem(in, it); } }
       if (st->k == SK::Fork) { for (Stmt* b : st->body) { FrameInfo* nf = new FrameInfo; nf->up = fi; in->fis[b] = nf; blockScopes(in, b, aut, nf); } return; }
       for (Stmt* b : st->body) blockScopes(in, b, aut, fi); return; }
-    case SK::For: if (!st->decls.empty()) { mk(nullptr); if (hasFork(st)) { FrameInfo* nf = new FrameInfo; nf->up = fi; fi = nf; in->fi = nf; s->fis[st] = nf; } for (VarDecl* v : st->decls) declLocal(in, v, true, fi); } blockScopes(in, st->s1, aut, fi); return;
-    case SK::Foreach: { mk(nullptr); if (hasFork(st)) { FrameInfo* nf = new FrameInfo; nf->up = fi; fi = nf; in->fi = nf; s->fis[st] = nf; } for (Expr* e : st->list) if (e) { Symbol* y = declare(in, Symbol::Local, e->name, e->loc); y->fi = fi; y->slot = fi->n++; y->isConst = false; } blockScopes(in, st->s1, aut, fi); return; }
+    case SK::For: if (!st->decls.empty()) { if (st->inLabel && !hasFork(st)) { in = s; s->blocks[st] = s; } else mk(nullptr); if (hasFork(st)) { FrameInfo* nf = new FrameInfo; nf->up = fi; fi = nf; in->fi = nf; s->fis[st] = nf; } for (VarDecl* v : st->decls) declLocal(in, v, true, fi); } blockScopes(in, st->s1, aut, fi); return;
+    case SK::Foreach: { if (st->inLabel && !hasFork(st)) { in = s; s->blocks[st] = s; } else mk(nullptr); if (hasFork(st)) { FrameInfo* nf = new FrameInfo; nf->up = fi; fi = nf; in->fi = nf; s->fis[st] = nf; } for (Expr* e : st->list) if (e) { Symbol* y = declare(in, Symbol::Local, e->name, e->loc); y->fi = fi; y->slot = fi->n++; y->isConst = false; } blockScopes(in, st->s1, aut, fi); return; }
     case SK::RandSequence: return;
     case SK::ConcurrentAssert: case SK::Expect: if (st->item) { blockScopes(s, st->item->pass, aut, fi); blockScopes(s, st->item->fail, aut, fi); } return;
     default: blockScopes(s, st->s1, aut, fi); blockScopes(s, st->s2, aut, fi); for (Stmt* b : st->body) blockScopes(s, b, aut, fi); for (auto& c : st->cases) blockScopes(s, c.body, aut, fi);
@@ -237,7 +237,7 @@ static string noDefault(ModuleDecl* m) { for (VarDecl* v : m->params) if (!v->is
 Scope* Elab::makeInst(ModuleDecl* m, Atom name, Scope* parent, const vector<ParamArg>* params, SrcLoc l, bool top) {
   int depth = 0; for (Scope* p = parent; p; p = p->parent) if (p->mod == m && p->k != Scope::GenBlk) depth++;
   if (depth > 200) { err(l, "instantiation of '%s' is recursive without end", m->name->c_str()); throw CompileError{}; }
-  Scope* lex = unit; auto ns = nested.find(m); if (ns != nested.end()) { lex = ns->second; for (Scope* p = parent; p; p = p->lex) if (p->mod == m->outer && p->k != Scope::GenBlk) { lex = p; break; } }
+  auto cu = units.find(m->cu); Scope* lex = cu == units.end() ? unit : cu->second; auto ns = nested.find(m); if (ns != nested.end()) { lex = ns->second; for (Scope* p = parent; p; p = p->lex) if (p->mod == m->outer && p->k != Scope::GenBlk) { lex = p; break; } }
   Scope* s = mkScope(m->kind == ModuleDecl::Interface ? Scope::Interface : m->kind == ModuleDecl::Program ? Scope::Program : Scope::Module, name, parent, lex, l);
   s->mod = m; s->unitExp = m->unitExp; s->precExp = m->precExp; s->automatic_ = m->life == 2; s->isProgram = m->kind == ModuleDecl::Program; insts.push_back(s); instantiated.insert(m);
   if (!m->hasTimescale && !opt.timescale.empty()) { s->unitExp = defUnit; s->precExp = defPrec; }
@@ -484,15 +484,15 @@ void Elab::runBinds() {
     if (t->k == EK::Ident && mods.count(t->name)) { for (Scope* i : vector<Scope*>(insts)) if (i->mod->name == t->name) { if (!it->list.empty()) { bool ok = false; for (Expr* e : it->list) { string h = hierName(i); const Atom n = e->name; if (h == *n || (h.size() > n->size() && h.compare(h.size() - n->size() - 1, string::npos, "." + *n) == 0)) ok = true; } if (!ok) continue; } targets.push_back(i); } }
     else { BX* b = bind(t, s ? s : tops.empty() ? unit : tops[0]); if (b->op == BO::ScopeR) targets.push_back(b->sc); else err(it->loc, "bind target not found"); }
     for (Scope* x : targets) { size_t k0 = x->kids.size(); instantiate(x, it->then_); (void)k0; } } };
-  go(pr.unit->items, nullptr); for (Scope* i : vector<Scope*>(insts)) go(i->mod->items, i);
+  for (Scope* u : unitList) go(u->mod->items, nullptr); for (Scope* i : vector<Scope*>(insts)) go(i->mod->items, i);
 }
 void Elab::run() {
-  gElab = this; unit = mkScope(Scope::Unit, intern("$unit"), nullptr, nullptr, {}); unit->mod = pr.unit; unit->unitExp = pr.unit->unitExp; unit->precExp = pr.unit->precExp;
-  if (!opt.timescale.empty()) { size_t p = opt.timescale.find('/'); ParseResult r{}; Parser ps({Token{}, Token{}}, r); defUnit = ps.timeLit({}, opt.timescale.substr(0, p)); defPrec = p == string::npos ? defUnit : ps.timeLit({}, opt.timescale.substr(p + 1)); if (!pr.unit->hasTimescale) { unit->unitExp = defUnit; unit->precExp = defPrec; } }
+  gElab = this; for (ModuleDecl* u : pr.units) { Scope* q = mkScope(Scope::Unit, intern("$unit"), nullptr, nullptr, {}); q->mod = u; q->unitExp = u->unitExp; q->precExp = u->precExp; units[u] = q; unitList.push_back(q); } unit = unitList[0];
+  if (!opt.timescale.empty()) { size_t p = opt.timescale.find('/'); ParseResult r{}; Parser ps({Token{}, Token{}}, r); defUnit = ps.timeLit({}, opt.timescale.substr(0, p)); defPrec = p == string::npos ? defUnit : ps.timeLit({}, opt.timescale.substr(p + 1)); for (Scope* u : unitList) if (!u->mod->hasTimescale) { u->unitExp = defUnit; u->precExp = defPrec; } }
   for (ModuleDecl* m : pr.modules) { auto& tab = m->kind == ModuleDecl::Package ? pkgDecls : mods; if (tab.count(m->name)) { if (!m->fromLib) err(m->loc, "'%s' is already defined (%s)", m->name->c_str(), locStr(tab[m->name]->loc).c_str()); continue; } tab[m->name] = m; }
-  std::unordered_set<Atom> used; for (ModuleDecl* m : pr.modules) scanItems(m->items, used, hasForce); scanItems(pr.unit->items, used, hasForce);
-  if (Scope* sp = package(intern("std"), {})) unit->stars.push_back({sp});
-  declareItems(unit, pr.unit->items); outOfBody(unit, pr.unit->items);
+  std::unordered_set<Atom> used; for (ModuleDecl* m : pr.modules) scanItems(m->items, used, hasForce); for (Scope* u : unitList) scanItems(u->mod->items, used, hasForce);
+  if (Scope* sp = package(intern("std"), {})) for (Scope* u : unitList) u->stars.push_back({sp});
+  for (Scope* u : unitList) { declareItems(u, u->mod->items); outOfBody(u, u->mod->items); }
   vector<ModuleDecl*> tp; if (!opt.tops.empty()) for (auto& n : opt.tops) { ModuleDecl* m = findModule(intern(n), {}); if (!m) { err({}, "top module '%s' not found", n.c_str()); return; } tp.push_back(m); }
   else for (ModuleDecl* m : pr.modules) if ((m->kind == ModuleDecl::Module || m->kind == ModuleDecl::Program) && !used.count(m->name) && !m->fromLib) { string np = noDefault(m); for (auto& [k, v] : opt.params) if (k == np || k == *m->name + "." + np) np.clear(); if (np.empty()) tp.push_back(m); else warnAt(m->loc, "'%s' is not a top level module: parameter '%s' has no default value", m->name->c_str(), np.c_str()); }
   bool anyMod = false; for (ModuleDecl* m : pr.modules) if (m->kind == ModuleDecl::Module || m->kind == ModuleDecl::Program) anyMod = true;
@@ -504,15 +504,15 @@ void Elab::run() {
   { std::function<void(Scope*)> dp = [&](Scope* s) { for (auto& d : s->defparams) { if (!*d.used) lateDefparam(d); if (!*d.used) { if (d.path.size() == 1 || *d.found) err(d.loc, "defparam: parameter '%s' not found", d.path.back().first->c_str()); else warnAt(d.loc, "defparam target not found"); } } for (size_t i = 0; i < s->kids.size(); i++) if (s->kids[i]->k != Scope::Class) dp(s->kids[i]); }; for (Scope* s : tops) dp(s); }
   for (auto& [s, it] : elabTasks) elabTask(s, it);
   if (diag.errors) return;
-  for (auto& s : pkgOrder) resolveAll(s); resolveAll(unit); for (Scope* s : tops) resolveAll(s);
+  for (auto& s : pkgOrder) resolveAll(s); for (Scope* u : unitList) resolveAll(u); for (Scope* s : tops) resolveAll(s);
   if (diag.errors) return;
   for (Scope* s : tops) scanDrives(s);
   for (Scope* s : tops) connect(s);
   if (diag.errors) return;
-  minPrec = unit->mod->hasTimescale ? unit->precExp : 100; for (Scope* s : insts) minPrec = std::min(minPrec, s->precExp); for (Scope* s : pkgOrder) if (s->mod->hasTimescale) minPrec = std::min(minPrec, s->precExp); if (minPrec == 100) minPrec = 0; sim.prec = minPrec;
+  minPrec = 100; for (Scope* u : unitList) if (u->mod->hasTimescale) minPrec = std::min(minPrec, u->precExp); for (Scope* s : insts) minPrec = std::min(minPrec, s->precExp); for (Scope* s : pkgOrder) if (s->mod->hasTimescale) minPrec = std::min(minPrec, s->precExp); if (minPrec == 100) minPrec = 0; sim.prec = minPrec;
   for (auto& c : pendCA) { contAssign(c.s, c.l, c.r, nullptr, T::Eof, T::Eof, c.loc); if (c.mp) cas.back()->mp = c.mp; }
   for (auto& c : pendTran) tran(c.s, c.l, c.r, nullptr, T::kw_tran, c.loc, true);
-  for (Scope* s : pkgOrder) bindBodies(s); bindBodies(unit); for (Scope* s : tops) bindBodies(s);
+  for (Scope* s : pkgOrder) bindBodies(s); for (Scope* u : unitList) bindBodies(u); for (Scope* s : tops) bindBodies(s);
   size_t ci = 0; while (ci < classes.size() || !fnQueue.empty()) { if (ci < classes.size()) { queueBodies(classes[ci++]); continue; } FuncInfo* f = fnQueue.back(); fnQueue.pop_back(); try { compileFn(f); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
   checkMixed(); if (diag.errors) return;
   finishNets();

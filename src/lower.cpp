@@ -158,7 +158,8 @@ Ex* Elab::lowerCall(BX* b) {
 // 출력 인자: 형식 타입의 값을 실제 인자로 옮기는 대입
 vector<OutT>* Elab::outTargets(BX* v, Type* formal, Ex*& cv) {
   auto* o = new vector<OutT>; auto* h = new HoldEx; h->w = formal->w; BX* d = mk(BO::LhsVal, formal, v->loc); d->aux = h; BX* c = formal == v->ty ? d : (v->ty->k == Type::Enum && formal->bits()) ? conv(d, v->ty, v->loc, true) : assignConv(d, v->ty, v->loc); cv = lower(c); o->push_back({nullptr, 0, 0, h});
-  std::function<void(BX*, u32)> go = [&](BX* x, u32 off) { if (x->op == BO::Concat) { u32 p = off + x->ty->w; for (BX* k : x->k) { p -= k->ty->w; go(k, p); } return; } if (x->op == BO::Slice || x->op == BO::Agg || x->op == BO::Stream || x->op == BO::StrIdx || x->op == BO::Clk) { err(x->loc, "unsupported output argument"); throw CompileError{}; } o->push_back({lowerL(x), off, x->ty->w, nullptr}); };
+  std::function<void(BX*, u32)> go = [&](BX* x, u32 off) { if (x->op == BO::StrIdx) { auto* q = new HoldEx; q->w = 8; q->v = Value::mkInt(8, 0); BX* s = mk(BO::LhsVal, tyByte, x->loc); s->aux = q; BX* m = mk(BO::Method, tyVoid, x->loc, {x->k[0], conv(x->k[1], tyInt, x->loc), s}); m->name = intern("putc"); o->push_back({nullptr, off, 8, q, lower(m)}); return; }
+    if (x->op == BO::Concat) { u32 p = off + x->ty->w; for (BX* k : x->k) { p -= k->ty->w; go(k, p); } return; } if (x->op == BO::Slice || x->op == BO::Agg || x->op == BO::Stream || x->op == BO::StrIdx || x->op == BO::Clk) { err(x->loc, "unsupported output argument"); throw CompileError{}; } o->push_back({lowerL(x), off, x->ty->w, nullptr}); };
   go(v, 0); return o;
 }
 Ex* Elab::lowerV(BX* b) {   // 정수 외의 종류, 또는 공통 접근 노드

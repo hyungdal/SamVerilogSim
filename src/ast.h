@@ -39,7 +39,7 @@ struct TypeSpec {
   SrcLoc loc; T kw = T::Eof;                 // Builtin
   int sign = 0;                              // 0 미지정, 1 signed, 2 unsigned
   vector<Dim> packed;
-  bool isPacked = false, isUnion = false, tagged = false;
+  bool isPacked = false, isUnion = false, tagged = false, soft = false;
   vector<VarDecl*> members;                  // Struct
   TypeSpec* base = nullptr; vector<EnumItem> items;   // Enum
   Expr* name = nullptr;                      // Named: Ident/Scope 경로, TypeOf: 식, VIntf: 인터페이스 이름
@@ -68,7 +68,7 @@ enum class SK : u8 {
 };
 struct CaseItem { vector<Expr*> labels; Stmt* body; bool isDefault = false; };
 struct Stmt {
-  SK k; SrcLoc loc; Atom label = nullptr; T op = T::Eof;    // 대입 연산자, case 종류, join 종류
+  SK k; SrcLoc loc; Atom label = nullptr; bool inLabel = false; T op = T::Eof;    // 대입 연산자, case 종류, join 종류
   Expr *e = nullptr, *e2 = nullptr, *e3 = nullptr;
   Stmt *s1 = nullptr, *s2 = nullptr, *s3 = nullptr;
   vector<Stmt*> body; vector<VarDecl*> decls; vector<Item*> items;   // Block의 선언(typedef, param, import 포함)
@@ -160,7 +160,7 @@ struct Item {
 
 struct ModuleDecl {
   enum K : u8 { Module, Interface, Program, Package, Primitive, Checker, CompUnit, Config } kind = Module;
-  Atom name = nullptr; SrcLoc loc; int life = 0; bool isMacro = false, isExtern = false, cell = false;
+  Atom name = nullptr; SrcLoc loc; int life = 0; bool isMacro = false, isExtern = false, cell = false; ModuleDecl* cu = nullptr;
   vector<VarDecl*> params; bool hasParamPorts = false; vector<Port> ports; bool ansi = false, portStar = false;
   vector<Item*> items; vector<Item*> headerImports;
   int unitExp = 0, precExp = 0; bool hasTimescale = false; T defaultNet = T::kw_wire; bool noDefaultNet = false; T unconnDrive = T::Eof;
@@ -170,5 +170,5 @@ struct ModuleDecl {
 };
 }  // namespace ast
 
-struct ParseResult { ast::ModuleDecl* unit; vector<ast::ModuleDecl*> modules; };   // unit: $unit 범위
+struct ParseResult { ast::ModuleDecl* unit; vector<ast::ModuleDecl*> modules, units; };   // unit: $unit 범위
 void parseTokens(vector<Token> toks, ParseResult& res, bool fromLib);

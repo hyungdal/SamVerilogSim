@@ -15,6 +15,9 @@ static const char* kUsage =
   "  -g1995|2001|2005|2009|2012|2017|2023   언어 세대 (기본 2017)\n"
   "  -gspecify          specify 블록의 경로 지연/타이밍 체크 사용\n"
   "  -Tmin|-Ttyp|-Tmax  min:typ:max 선택\n"
+  "  -u                 파일마다 따로 컴파일 단위($unit)를 둔다\n"
+  "  -dumpfile=<파일>   $dumpfile이 없을 때의 덤프 파일 이름\n"
+  "  -sdf-warn | -sdf-info | -sdf-verbose   $sdf_annotate의 메시지 출력\n"
   "  --timescale <단위/정밀도>  `timescale이 없는 모듈의 기본값\n"
   "  --seed <n>         난수 시드\n"
   "  -E | --parse-only | --compile-only   단계별 중단\n"
@@ -45,6 +48,10 @@ static void parseArgs(const vector<string>& a) {
     else if (s == "--stats") opt.stats = true;
     else if (s == "--seed") { opt.seed = strtoul(val(99).c_str(), nullptr, 0); opt.seedGiven = true; }
     else if (s == "--timescale") opt.timescale = val(99);
+    else if (s == "-u") opt.sepUnits = true;
+    else if (s == "-sdf-warn") opt.sdfWarn = true; else if (s == "-sdf-info") opt.sdfInfo = true; else if (s == "-sdf-verbose") opt.sdfWarn = opt.sdfInfo = true;
+    else if (s == "-vcd") {} else if (s.rfind("-dumpfile=", 0) == 0) opt.dumpfile = s.substr(10);
+    else if (s == "-lxt" || s == "-lxt2" || s == "-fst" || s.rfind("-lxt-", 0) == 0 || s.rfind("-lxt2-", 0) == 0 || s.rfind("-fst-", 0) == 0) fprintf(stderr, "warning: %s: only VCD dump files are supported\n", s.c_str());
     else if (s == "-s" || s == "--top") opt.tops.push_back(val(99));
     else if (s == "-o" || s == "-t" || s == "-l" || s == "-L" || s == "-m") val(99);
     else if (s == "-Tmin") opt.mtm = 0; else if (s == "-Ttyp") opt.mtm = 1; else if (s == "-Tmax") opt.mtm = 2;
@@ -59,6 +66,7 @@ static void parseArgs(const vector<string>& a) {
       string g = s.substr(2);
       if (g == "1995" || g == "1") opt.gen = 1995; else if (g == "2001" || g == "2001-noconfig" || g == "2") opt.gen = 2001; else if (g == "2005") opt.gen = 2005; else if (g == "2005-sv") opt.gen = 2006;
       else if (g == "2009") opt.gen = 2009; else if (g == "2012") opt.gen = 2012; else if (g == "2017" || g == "2x") opt.gen = 2017; else if (g == "2023") opt.gen = 2023;
+      else if (g != "assertions" && g != "supported-assertions" && g != "xtypes" && g != "interconnect" && g != "strict-ca-eval" && g != "strict-expr-width" && g != "shared-loop-index" && g != "no-icarus-misc" && g != "no-verilog-ams") fprintf(stderr, "warning: option %s is not supported and is ignored\n", s.c_str());
     }
     else if (s.rfind("-I", 0) == 0) opt.incdirs.push_back(val(2));
     else if (s.rfind("-D", 0) == 0) addDef(val(2));
@@ -72,7 +80,7 @@ static void parseArgs(const vector<string>& a) {
       vector<string> v; string line; while (std::getline(f, line)) { size_t c = line.find("//"); if (c != string::npos && (c == 0 || isspace((u8)line[c - 1]))) line.resize(c); if (!line.empty() && line[0] == '#') continue; std::stringstream ss(line); string w; while (ss >> w) v.push_back(w); }
       parseArgs(v);
     }
-    else if (s[1] == 'W' || s[1] == 'p' || s[1] == 'B' || s[1] == 'S' || s == "-u" || s == "-n" || s == "-N") {}
+    else if (s[1] == 'W' || s[1] == 'p' || s[1] == 'B' || s[1] == 'S' || s == "-n" || s == "-N") {}
     else { fprintf(stderr, "unknown option %s\n%s", s.c_str(), kUsage); exit(2); }
   }
 }
@@ -81,6 +89,12 @@ int main(int argc, char** argv) {
   parseArgs(vector<string>(argv + 1, argv + argc));
   if (opt.files.empty()) { fputs(kUsage, stderr); return 2; }
   try {
+    if (opt.sepUnits && !opt.preprocOnly) {   // 파일마다 매크로와 $unit을 새로 시작한다
+      ParseResult res{};
+      for (auto& f : opt.files) { PreOut po = preprocess({f}, true); if (diag.errors) return 2; res.unit = nullptr; parseTokens(lex(po), res, false); if (diag.errors) return 2; }
+      if (opt.parseOnly) return 0;
+      return simulate(res);
+    }
     PreOut po = preprocess(opt.files);
     if (opt.preprocOnly) { fwrite(po.text.data(), 1, po.text.size(), stdout); return diag.errors ? 2 : 0; }
     if (diag.errors) return 2;

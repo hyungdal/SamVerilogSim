@@ -49,6 +49,9 @@ struct Options {
   bool ioRange = true;       // 스칼라 포트에 벡터 선언을 오류로 볼지(-gno-io-range-error면 경고)
   int mtm = 1;               // min:typ:max 선택 (0,1,2)
   bool stats = false;
+  bool sepUnits = false;     // -u: 파일마다 따로 $unit을 둔다 (3.12.1)
+  bool sdfWarn = false, sdfInfo = false;
+  string dumpfile = "dump.vcd";
   u32 seed = 0; bool seedGiven = false;
   string timescale;
 };
