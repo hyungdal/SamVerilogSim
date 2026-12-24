@@ -21,7 +21,7 @@ struct Symbol {
 struct Import { Scope* pkg; };
 struct PortInfo { Atom name; Symbol* sym; ast::Expr* e; ast::Dir dir; SrcLoc loc; ast::VarDecl* vd; bool isIf = false; };
 bool sameRange(const Type* a, const Type* b);
-struct PendDefparam { vector<std::pair<Atom, vector<i64>>> path; ast::Expr* val; Scope* sc; SrcLoc loc; bool* used; };
+struct PendDefparam { vector<std::pair<Atom, vector<i64>>> path; ast::Expr* val; Scope* sc; SrcLoc loc; bool *used, *found; };
 struct Scope : Obj {
   enum K : u8 { Root, Unit, Package, Module, Interface, Program, GenBlk, Block, Func, Class, Checker, ClockingB } k = Module;
   Atom name = nullptr; Scope* parent = nullptr; Scope* lex = nullptr; ast::ModuleDecl* mod = nullptr; SrcLoc loc;
@@ -106,7 +106,7 @@ struct Elab {
   BX* bindC(ast::Expr* e, Scope* s, Type* want = nullptr); BX* nameRef(ast::Expr* e, Scope* s); BX* thisRef(Scope* s, SrcLoc l); BX* plain(BX* b, Scope* s, ast::Expr* e); Scope* ifProto(Type* t); BX* expandLet(Symbol* y, ast::Expr* call, Scope* s); BX* binop(T op, BX* l, BX* r, SrcLoc loc); bool isStrLit(BX* b); bool pure(BX* b); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
   BX* sampledFn(ast::Expr* e, Scope* s, BX* b); Type* preludeType(const string& n, vector<BX*>& k, Scope* s); BX* randMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
   BX* bindClkVar(Symbol* y, BX* vif, SrcLoc l); BX* seqMethod(Symbol* y, Atom name, Scope* s, SrcLoc l); BX* aggSlice(BX* b, i64 lo, i64 n, bool dyn, BX* off, SrcLoc l);
-  Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; bool quietBind = false; Type* withTy = nullptr;
+  Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; bool noSpec = false, zeroOk = false; bool quietBind = false; Type* withTy = nullptr;
   Ex* lower(BX* b); Ex* lowerCtx(BX* b, u32 w, bool sg); Ex* lowerBool(BX* b); Ex* lowerTo(BX* b, Type* t); Lx* lowerL(BX* b); Ex* lowerSys(BX* b); Ex* lowerMethod(BX* b); Ex* lowerCall(BX* b); Ex* lowerV(BX* b); Ex* lowerSel(BX* b);
   void deps(BX* b, vector<Dep>& d, bool lhsIdx = false); void depsAst(ast::Stmt* st, Scope* s, vector<Dep>& d);
   int vw(BX* b) { return b->ty->w; }
@@ -124,7 +124,7 @@ struct Elab {
   void checkLhs(BX* l, bool nb, CodeGen& g, SrcLoc loc); vector<Symbol*> combWrites;
   Code* initCode(Scope* only); void qTask(CodeGen& g, ast::Expr* e); Ex* lowerSampled(BX* b); Ex* lowerSys2(BX* b);
   void contAssign(Scope* s, BX* l, BX* r, vector<ast::Expr*>* delay, T s0, T s1, SrcLoc loc); void gate(Scope* s, ast::Item* it); void udpInst(Scope* s, ast::ModuleDecl* u, ast::Item* it, const ast::InstDecl& d); void lvTargets(BX* l, vector<BX*>& out); struct DelaySpec* delaySpec(vector<ast::Expr*>* d, Scope* s);
-  void driveNet(BX* target, struct CaNode* ca, u32 off, T s0, T s1, SrcLoc loc);
+  void driveNet(BX* target, struct CaNode* ca, u32 off, T s0, T s1, SrcLoc loc);  bool regDriven(BX* b, SrcLoc l);
   void bindAssert(Scope* s, ast::Item* it, CodeGen* g = nullptr); void bindClocking(Symbol* y); void bindSpecify(Scope* s, ast::Item* it);
   Type* covergroupType(Symbol* y); BX* coverMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* newCover(Type* t, ast::Expr* e, Scope* s);
   void err(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 3, 4)));

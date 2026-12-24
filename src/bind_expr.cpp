@@ -68,6 +68,7 @@ Scope* Elab::ifProto(Type* t) {
 BX* Elab::symRef(Symbol* y, SrcLoc l, Scope* from) {
   switch (y->k) {
     case Symbol::Param: case Symbol::Specparam: case Symbol::Genvar: case Symbol::EnumC: {
+      if (noSpec && y->vd && y->vd->isSpec) { err(l, "specparam '%s' cannot be used in a parameter or a generate condition", y->name->c_str()); throw CompileError{}; }
       resolve(y); if (y->vd && y->vd->isTypeParam) return mk(BO::TypeR, y->ty, l);
       if (y->k == Symbol::Genvar && !y->hasOvr) { err(l, "genvar '%s' is used outside its loop", y->name->c_str()); throw CompileError{}; }
       if (y->k == Symbol::Specparam && y->item) { BX* b = mk(BO::ModR, tyVoid, l); b->sym = y; return b; }
@@ -136,7 +137,7 @@ BX* Elab::memberOf(BX* b, Atom n, Expr* e, Scope* s) {
       auto mi = b->sc->syms.find(b->name); if (mi != b->sc->syms.end() && mi->second->k == Symbol::Modport) { bool ok = false; for (auto& p : mi->second->item->mports) if (p.name == n) { ok = true; if (p.e) return bind(p.e, b->sc); if (y->k == Symbol::Var || y->k == Symbol::Net) { BX* r = symRef(y, l, b->sc); if (p.dir == Dir::In) r->flag2 = true; return r; } } if (!ok && (y->k == Symbol::Var || y->k == Symbol::Net)) { err(l, "'%s' is not listed in modport '%s'", n->c_str(), b->name->c_str()); } } }
     if (y->k == Symbol::Local) { err(l, "automatic variable '%s' cannot be accessed by a hierarchical name", n->c_str()); throw CompileError{}; }
     if (y->k == Symbol::ScopeArr || y->k == Symbol::ScopeS) return symRef(y, l, b->sc);
-    if (y->k == Symbol::Genvar && y->hasOvr) return symRef(y, l, b->sc);
+    if (constOnly && y->k == Symbol::Param && b->sc->modScope()->k == Scope::Module) { Scope* m = s->modScope(); for (Scope* q = b->sc->modScope(); q && q != m; q = q->parent) if (q->parent && q->parent->modScope() == m && m->k == Scope::Module) { err(l, "parameter '%s' of a lower instance cannot be used in a constant expression", n->c_str()); throw CompileError{}; } }
     return symRef(y, l, b->sc);
   }
   if (b->op == BO::Clk) {
@@ -460,7 +461,7 @@ BX* Elab::bind(Expr* e, Scope* s, Type* want) {
         BX* b = mk(BO::Agg, want, l); b->flag = true; for (Expr* x : e->a) { BX* k; if (x->k == EK::Concat && want->el->bits()) { k = bind(x, s, want->el); } else k = bind(x, s, want->el->aggr() ? nullptr : want->el); if (arrLike(k->ty) && !(tyEquiv(k->ty, want->el)) ) { if (!(tyEquiv(k->ty->el, want->el) || (k->ty->el->bits() && want->el->bits() && k->ty->el->w == want->el->w))) { err(x->loc, "array element types differ in concatenation"); throw CompileError{}; } b->k.push_back(k); } else b->k.push_back(assignConv(k, want->el, x->loc)); }
         if (want->k == Type::Fixed) { u64 n = 0; bool dyn = false; for (BX* k : b->k) { if (k->ty == want->el || !arrLike(k->ty) || tyEquiv(k->ty, want->el)) n++; else if (k->ty->k == Type::Fixed) n += k->ty->count(); else dyn = true; } if (!dyn && n != want->count()) { err(l, "concatenation has %lu elements but the array has %u", (unsigned long)n, want->count()); throw CompileError{}; } }
         return fold(b); }
-      vector<BX*> v; bool str = false; size_t drop = 0; for (Expr* x : e->a) { BX* k = bind(x, s); if (k->op == BO::Concat && k->k.empty() && k->flag) continue; if (k->op == BO::Repl && k->flag && !k->n) { v.push_back(k); drop++; continue; } if (k->ty->k == Type::Str) str = true; v.push_back(k); }
+      vector<BX*> v; bool str = false; size_t drop = 0; for (Expr* x : e->a) { zeroOk = x->k == EK::Repl; BX* k = bind(x, s); zeroOk = false; if (k->op == BO::Concat && k->k.empty() && k->flag) continue; if (k->op == BO::Repl && k->flag && !k->n) { v.push_back(k); drop++; continue; } if (k->ty->k == Type::Str) str = true; v.push_back(k); }
       if (drop && (str || drop == v.size())) { std::erase_if(v, [](BX* k) { return k->op == BO::Repl && k->flag && !k->n; }); drop = 0; }
       if (v.empty()) { if (e->a.empty()) { err(l, want ? "empty concatenation" : "empty concatenation is not allowed here"); } else err(l, "concatenation has zero width"); throw CompileError{}; }
       if (str) { for (BX*& k : v) { if (k->ty->k != Type::Str) { if (!k->ty->bits()) { err(k->loc, "cannot concatenate %s with a string", tyName(k->ty).c_str()); throw CompileError{}; } k = conv(k, tyString, k->loc); } } return fold(mk(BO::StrCat, tyString, l, v)); }
@@ -468,10 +469,11 @@ BX* Elab::bind(Expr* e, Scope* s, Type* want) {
       if (w > 1u << 24) { err(l, "concatenation is too wide"); throw CompileError{}; }
       BX* r = mk(BO::Concat, tyBits((u32)w, false, four), l, v); r->flag2 = drop > 0; return fold(r); }
     case EK::Repl: {
-      Expr* in = new Expr; in->k = EK::Concat; in->loc = l; in->a.assign(e->a.begin() + 1, e->a.end()); BX* c = bindC(e->a[0], s); BX* x = bind(in, s);
+      bool zero = zeroOk || (want && want->k == Type::Str); zeroOk = false; Expr* in = new Expr; in->k = EK::Concat; in->loc = l; in->a.assign(e->a.begin() + 1, e->a.end()); BX* c = bindC(e->a[0], s); BX* x = bind(in, s);
       if (x->ty->k == Type::Str) { if (!c->ty->bits()) { err(l, "replication count must be integral"); throw CompileError{}; } BX* r = mk(BO::Repl, tyString, l, {x, c}); return fold(r); }
       if (!c->isConst) { if (want && want->k == Type::Str) return mk(BO::Repl, tyString, l, {conv(x, tyString, l), c}); err(l, "replication count must be a constant"); throw CompileError{}; }
       if (!c->ty->bits() || c->cv.hasX()) { err(l, "replication count must be a known integer"); throw CompileError{}; } i64 n = c->cv.toI64(c->ty->sg); if (n < 0) { err(l, "replication count must not be negative"); throw CompileError{}; }
+      if (n == 0 && !zero) { err(l, "replication count may be zero only inside a concatenation"); throw CompileError{}; }
       if (n == 0 && !pure(x)) { BX* z = mk(BO::Repl, tyLogic, l, {x}); z->flag = true; z->n = 0; return z; }   // 값은 없지만 함수는 한 번 실행한다 (11.4.12.1)
       if (n == 0) { BX* z = mk(BO::Concat, tyLogic, l); z->flag = true; z->isConst = true; z->cv = Value::mkInt(1, 0); return z; }   // 0번 복제: 바깥 연결에서 사라진다
       if ((u64)n * x->ty->w > 1u << 24) { err(l, "replication is too wide"); throw CompileError{}; }

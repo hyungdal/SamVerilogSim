@@ -84,9 +84,13 @@ vector<Token> lex(const PreOut& in) {
   bool space = true;
   auto push = [&](T k, Atom text, size_t end) { Token t; t.k = k; t.loc = cur; t.text = text; t.spaceBefore = space; out.push_back(t); adv(end); space = false; };
 
+  bool inAttr = false; size_t attrAt = 0; SrcLoc attrLoc; vector<std::pair<size_t, vector<Token>*>> attrs;
   while (i < n) {
     char c = s[i];
     if (isspace((u8)c)) { adv(i + 1); space = true; continue; }
+    if (inAttr && c == '*' && i + 1 < n && s[i + 1] == ')') {   // 속성의 끝: 토큰 열에서 빼내 다음 토큰에 붙인다
+      if (attrs.empty() || attrs.back().first != attrAt) attrs.push_back({attrAt, new vector<Token>}); else { Token m; m.k = T::Comma; m.loc = cur; attrs.back().second->push_back(m); }
+      if (out.size() == attrAt) errorAt(cur, "empty attribute"); auto* v = attrs.back().second; v->insert(v->end(), out.begin() + (long)attrAt, out.end()); out.resize(attrAt); inAttr = false; adv(i + 2); space = true; continue; }
     if (c == '/' && i + 1 < n && s[i + 1] == '/') { size_t j = s.find('\n', i); adv(j == string::npos ? n : j); space = true; continue; }
     if (c == '/' && i + 1 < n && s[i + 1] == '*') { size_t j = s.find("*/", i + 2); adv(j == string::npos ? n : j + 2); space = true; continue; }
     if (isId0(c)) {
@@ -210,14 +214,10 @@ vector<Token> lex(const PreOut& in) {
       if (d == "end_keywords") { if (kwStack.empty()) errorAt(l, "`end_keywords without `begin_keywords"); else kwStack.pop_back(); adv(j); continue; }
       push(T::Directive, intern(d), j); continue;
     }
-    if (c == '(' && i + 1 < n && s[i + 1] == '*') {
+    if (!inAttr && c == '(' && i + 1 < n && s[i + 1] == '*') {
       size_t j = i + 2; while (j < n && isspace((u8)s[j])) j++;
       if (j < n && s[j] == ')') { push(T::ParenStarParen, nullptr, j + 1); continue; }
-      // 속성 (* ... *) 은 건너뛴다
-      size_t k = i + 2; bool str = false; int par = 0;
-      while (k < n && !(!str && s[k] == '*' && k + 1 < n && s[k + 1] == ')' )) { if (s[k] == '"' && s[k - 1] != '\\') str = !str; if (!str && s[k] == '(') par++; k++; }
-      if (k >= n) { errorAt(cur, "unterminated attribute"); adv(n); continue; }
-      adv(k + 2); space = true; continue;
+      inAttr = true; attrAt = out.size(); attrLoc = cur; adv(i + 2); space = true; continue;
     }
     {
       bool hit = false;
@@ -233,6 +233,8 @@ vector<Token> lex(const PreOut& in) {
     }
   next:;
   }
+  if (inAttr) { errorAt(attrLoc, "unterminated attribute"); out.resize(attrAt); }
   Token e; e.loc = cur; out.push_back(e); out.push_back(e); out.push_back(e);
+  for (auto& [k, v] : attrs) out[k].attr = v;
   return out;
 }

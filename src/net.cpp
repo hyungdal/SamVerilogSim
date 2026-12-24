@@ -120,7 +120,11 @@ static void caKind(const BX* b, bool& imm, bool& cst) {   // Icarus의 functor �
 DelaySpec* Elab::delaySpec(vector<Expr*>* d, Scope* s) {
   if (!d || d->empty()) return nullptr; auto* r = new DelaySpec; r->sc = s; for (Expr* e : *d) { BX* b = bind(e, s); if (b->ty->isReal()) b = conv(b, tyReal, e->loc); else if (!b->ty->bits()) { err(e->loc, "delay must be a number"); throw CompileError{}; } if (r->n < 3) { r->sg[r->n] = b->ty->sg; r->d[r->n++] = lower(b); } } return r;
 }
+bool Elab::regDriven(BX* b, SrcLoc l) {   // Verilog-2005까지는 변수를 연속으로 구동할 수 없다
+  vector<BX*> t; lvTargets(b, t); for (BX* q : t) { while (!q->k.empty()) q = q->k[0]; if (q->op == BO::Sig && q->sym && q->sym->k == Symbol::Var) { err(l, "variable '%s' cannot be driven by a gate, a port or a continuous assignment before SystemVerilog", q->sym->name->c_str()); return true; } } return false;
+}
 void Elab::driveNet(BX* b, CaNode* ca, u32 off, T s0, T s1, SrcLoc loc) {
+  if (opt.gen <= 2005 && regDriven(b, loc)) throw CompileError{};
   Signal* s; u32 lf, w; i64 ls; bool p; CaTarget c{}; c.off = off; c.w = b->ty->w; bool ref = sigRef(b, s, lf, ls, w, p);
   if (!ref) { BX* r = b; bool cst = true; while (!r->k.empty() && r->op != BO::Prop && r->op != BO::VifSig) { for (size_t i = 1; i < r->k.size(); i++) if (!r->k[i]->isConst) cst = false; r = r->k[0]; } if (r->op == BO::Sig && !cst) { err(loc, "the target of a continuous assignment must use constant selects"); throw CompileError{}; } if (r->op != BO::Sig) { err(loc, "invalid target of a continuous assignment"); throw CompileError{}; } if (b->op == BO::Elem) { c.l.v = nullptr; ca->t.push_back(c); return; } }
   Lx* lx = lowerL(b); lx->loc(nullptr, c.l); if (!c.l.v) { ca->t.push_back(c); return; } Signal* r = c.l.sig; if (r->flags & SF_CONST) { err(loc, "a constant cannot be driven"); throw CompileError{}; }
@@ -204,6 +208,7 @@ void Elab::udpInst(Scope* s, ModuleDecl* u, Item* it, const InstDecl& d) {
   if (!d.conns.empty() && d.conns[0].name) {   // 이름으로 연결. 빠진 입력은 z
     InstDecl* q = new InstDecl(d); q->conns.assign(ni + 1, {}); for (auto& c : d.conns) { bool ok = false; for (size_t i = 0; i <= ni; i++) if (u->ports[i].name == c.name) { q->conns[i] = c; q->conns[i].name = nullptr; ok = true; } if (!ok) { err(d.loc, "primitive '%s' has no port '%s'", u->name->c_str(), c.name ? c.name->c_str() : "?"); return; } }
     for (size_t i = 1; i <= ni; i++) if (!q->conns[i].e) warnAt(d.loc, "input '%s' of primitive '%s' is not connected", u->ports[i].name->c_str(), u->name->c_str()); udpInst(s, u, it, *q); return; }
+  if (it->params.size() > 2) { err(d.loc, "primitive '%s' takes at most two delay values", u->name->c_str()); return; }
   if (d.conns.size() != ni + 1) { err(d.loc, "primitive '%s' expects %zu terminals but got %zu", u->name->c_str(), ni + 1, d.conns.size()); return; } int n = instCount(this, d, s); vector<BX*> a; for (auto& c : d.conns) { if (!c.e) { a.push_back(nullptr); continue; } implicitNets(c.e, s); a.push_back(bind(c.e, s)); } vector<Expr*> dl; for (auto& p : it->params) if (p.e) dl.push_back(p.e);
   for (int i = 0; i < std::max(1, n); i++) {
     auto* e = new UdpEx; e->w = 1; e->t = t; e->prev = string(ni, 'x'); e->st = u->udpHasInit ? (u->udpInit == 1 ? '1' : u->udpInit == 0 ? '0' : 'x') : 'x'; auto* c = new CaNode; for (size_t q = 1; q <= ni; q++) { BX* b = a[q] ? term(this, a[q], i, n, d.loc) : mkConst(Value::mkZ(1), tyLogic, d.loc); e->in.push_back(lower(b)); deps(b, c->deps); }

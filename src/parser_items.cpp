@@ -15,6 +15,7 @@ int Parser::timeLit(SrcLoc l, const string& s) {   // "100ps" -> -10
 }
 void Parser::directive() {
   const Token& t = toks[p++]; const string& n = *t.text;
+  if (!modStack.empty() && (n == "timescale" || n == "default_nettype" || n == "resetall" || n == "unconnected_drive" || n == "nounconnected_drive")) { errorAt(t.loc, "`%s cannot be used inside a module", n.c_str()); return; }
   if (n == "timescale") {
     const string& a = *t.aux; size_t s = a.find('/');
     if (s == string::npos) { errorAt(t.loc, "malformed `timescale directive"); return; }
@@ -46,13 +47,22 @@ void Parser::compilationUnit() {
       case T::kw_library: skipTo(T::Semi); break;
       case T::kw_timeunit: case T::kw_timeprecision: {
         size_t n0 = res.unit->items.size(); moduleItem(res.unit->items, false); (void)n0; unitExp = res.unit->unitExp; precExp = res.unit->precExp; hasTs = true; break; }
-      default: { bool g = false; if (is(T::kw_initial) || is(T::kw_always) || is(T::kw_assign) || is(T::kw_final) || is(T::kw_generate)) errorAt(loc(), "'%s' is not allowed outside a module", tokName(cur().k)); moduleItem(res.unit->items, g); }
+      default: { bool g = false; if (is(T::kw_initial) || is(T::kw_always) || is(T::kw_assign) || is(T::kw_final) || is(T::kw_generate)) errorAt(loc(), "'%s' is not allowed outside a module", tokName(cur().k)); else if (!is(T::Semi)) reqSV(loc(), "declaration outside a module"); moduleItem(res.unit->items, g); }
     }
   }
 }
 
+void Parser::attributes(size_t from, vector<Item*>& items) {   // 지나온 토큰에 붙은 속성을 읽는다. 값은 상수여야 한다 (5.12)
+  vector<std::pair<vector<Token>*, SrcLoc>> v; for (size_t i = from; i < p; i++) if (toks[i].attr) { v.push_back({toks[i].attr, toks[i].loc}); toks[i].attr = nullptr; }
+  for (auto& [a, l] : v) {
+    Token e; e.loc = l; for (int k = 0; k < 3; k++) a->push_back(e);
+    size_t save = p; toks.swap(*a); p = 0; Item* it = mkI(IK::Attr, l);
+    do { ident("attribute name"); if (accept(T::Assign)) it->list.push_back(expr()); } while (accept(T::Comma));
+    if (!is(T::Eof)) unexpected("',' or '*)'");
+    toks.swap(*a); p = save; if (!it->list.empty()) items.push_back(it); }
+}
 ModuleDecl* Parser::module(bool isExtern) {
-  ModuleDecl* m = new ModuleDecl; T k = cur().k; p++;
+  ModuleDecl* m = new ModuleDecl; T k = cur().k; size_t p0 = p; p++;
   m->kind = k == T::kw_interface ? ModuleDecl::Interface : k == T::kw_program ? ModuleDecl::Program : k == T::kw_package ? ModuleDecl::Package : k == T::kw_checker ? ModuleDecl::Checker : ModuleDecl::Module;
   m->unitExp = unitExp; m->precExp = precExp; m->hasTimescale = hasTs; m->defaultNet = defNet; m->noDefaultNet = noDefNet; m->cell = cell; m->unconnDrive = unconn; m->fromLib = fromLib;
   if (accept(T::kw_automatic)) m->life = 2; else if (accept(T::kw_static)) m->life = 1;
@@ -76,7 +86,7 @@ ModuleDecl* Parser::module(bool isExtern) {
   if (isExtern) { modStack.pop_back(); return nullptr; }
   T close = m->kind == ModuleDecl::Interface ? T::kw_endinterface : m->kind == ModuleDecl::Program ? T::kw_endprogram : m->kind == ModuleDecl::Package ? T::kw_endpackage : m->kind == ModuleDecl::Checker ? T::kw_endchecker : T::kw_endmodule;
   moduleItems(m->items, close);
-  need(close); endLabel(m->name); modStack.pop_back();
+  need(close); endLabel(m->name); modStack.pop_back(); attributes(p0, m->items);
   return m;
 }
 void Parser::moduleItems(vector<Item*>& items, T close) {
@@ -95,7 +105,7 @@ void Parser::paramPorts(vector<VarDecl*>& ps) {   // #( ... )
     VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident("parameter name"); v->isParam = true; v->isLocalParam = local; v->isParamPort = true; v->isTypeParam = isType; v->type = ty;
     v->dims = unpackedDims();
     if (accept(T::Assign)) { if (isType) v->typeInit = dataType(false); else v->init = minTypMax(true); }
-    else if (local) errorAt(v->loc, "localparam '%s' has no value", v->name->c_str());
+    else if (local) errorAt(v->loc, "localparam '%s' has no value", v->name->c_str()); else reqSV(v->loc, "a parameter without a default value");
     ps.push_back(v);
   } while (accept(T::Comma));
   need(T::RParen);
@@ -108,7 +118,7 @@ void Parser::paramDecl(vector<Item*>& items) {
   do {
     VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident("parameter name"); v->isParam = true; v->isLocalParam = local; v->isTypeParam = isType; v->type = ty; v->dims = unpackedDims();
     if (accept(T::Assign)) { if (isType) v->typeInit = dataType(false); else v->init = minTypMax(true); }
-    else if (local || !isType) { if (local || opt.gen < 2009) errorAt(v->loc, "parameter '%s' has no value", v->name->c_str()); }
+    else if (local || !isType) errorAt(v->loc, "parameter '%s' has no value", v->name->c_str());
     Item* it = mkI(IK::Var, l); it->name = v->name; it->var = v; items.push_back(it);
   } while (accept(T::Comma));
   need(T::Semi);
@@ -134,7 +144,7 @@ void Parser::ansiPorts(ModuleDecl* m) {
     TypeSpec* t = nullptr; bool tg = false;
     if (isTypeKw(cur().k) || is(T::kw_signed) || is(T::kw_unsigned) || is(T::LBrack) || is(T::kw_virtual) || is(T::kw_interface) || looksLikeDecl(p)) { t = dataType(true); tg = true; }
     if (first || dg || kg || tg) {
-      bool explicitTy = t && t->k != TypeSpec::Implicit;
+      bool explicitTy = t && t->k != TypeSpec::Implicit; if (explicitTy && dir != Dir::Out) reqSV(v->loc, "a data type on an input or inout port");
       if (!t) { t = new TypeSpec; t->loc = loc(); }
       if (nk != T::Eof) net = nk;
       else if (var || dir == Dir::Ref || dir == Dir::ConstRef) net = T::Eof;
@@ -145,7 +155,7 @@ void Parser::ansiPorts(ModuleDecl* m) {
     }
     v->dirGiven = dg; v->typeGiven = tg; v->explicitVar = var;
     v->name = ident("port name"); v->loc = toks[p - 1].loc; v->type = ty; v->dir = dir; v->net = net; v->dims = unpackedDims();
-    if (accept(T::Assign)) v->init = expr();
+    if (accept(T::Assign)) { if (dir == Dir::InOut) errorAt(v->loc, "inout port '%s' cannot have a default value", v->name->c_str()); else if (dir == Dir::In) reqSV(v->loc, "a default value of an input port"); v->init = expr(); }
     port.name = v->name; port.loc = v->loc; port.d = v; m->ports.push_back(port);
     first = false;
     if (accept(T::Comma)) continue;
@@ -168,6 +178,7 @@ void Parser::portDecl(vector<Item*>& items) {   // 비ANSI 방향 선언
   if (isNetKw(cur().k)) { net = cur().k; p++; } else if (accept(T::kw_var)) var = true;
   TypeSpec* t = nullptr;
   if (isTypeKw(cur().k) || is(T::kw_signed) || is(T::kw_unsigned) || is(T::LBrack) || looksLikeDecl(p)) t = dataType(true); else { t = new TypeSpec; t->loc = loc(); }
+  if (t->k != TypeSpec::Implicit && dir != Dir::Out) reqSV(t->loc, "a data type on an input or inout port");
   do {
     VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident("port name"); v->type = t; v->dir = dir; v->explicitVar = var; v->typeGiven = t->k != TypeSpec::Implicit; v->dims = unpackedDims();
     v->net = net != T::Eof ? net : (var || (v->typeGiven && dir == Dir::Out)) ? T::Eof : defNet; v->dirGiven = true;
@@ -275,13 +286,16 @@ void Parser::gate(vector<Item*>& items) {
   do {
     InstDecl d; d.loc = loc(); if (is(T::Ident)) { d.name = ident(); d.dims = unpackedDims(); }
     d.conns = connections(); it->insts.push_back(d);
-    for (auto& c : d.conns) if (c.name || c.star) errorAt(c.loc, "gate terminals must be connected by position");
+    for (auto& c : d.conns) { if (c.name || c.star) errorAt(c.loc, "gate terminals must be connected by position"); else if (!c.e) errorAt(c.loc, "gate terminals cannot be left empty"); }
   } while (accept(T::Comma));
   need(T::Semi); items.push_back(it);
+  size_t most = 2; switch (it->kw) { case T::kw_bufif0: case T::kw_bufif1: case T::kw_notif0: case T::kw_notif1: case T::kw_nmos: case T::kw_pmos: case T::kw_cmos: case T::kw_rnmos: case T::kw_rpmos: case T::kw_rcmos: most = 3; break; case T::kw_tran: case T::kw_rtran: case T::kw_pullup: case T::kw_pulldown: most = 0; break; default: break; }
+  if (it->delay && it->delay->size() > most) errorAt(it->loc, "%s gates take at most %zu delay values", tokName(it->kw), most);
 }
 
 // ---------------------------------------------------------------- generate
 Item* Parser::genBody() {
+  struct Depth { int& d; Depth(int& x) : d(x) { d++; } ~Depth() { d--; } } depth(genDepth);
   if (is(T::kw_begin) || (is(T::Ident) && at(1).k == T::Colon && at(2).k == T::kw_begin)) {
     Item* b = mkI(IK::GenBlock, loc()); if (is(T::Ident)) { b->name = ident(); p++; b->named = true; } p++;
     if (accept(T::Colon)) { b->name = ident("block name"); b->named = true; }
@@ -326,7 +340,9 @@ void Parser::moduleItem(vector<Item*>& items, bool gen) {
     case T::kw_module: case T::kw_macromodule: case T::kw_program: { Item* it = mkI(IK::Module, l); it->mod = module(false); it->name = it->mod->name; items.push_back(it); return; }
     case T::kw_interface: if (at(1).k == T::kw_class) { p++; items.push_back(classDecl(false)); items.back()->cls->isInterface = true; return; } { Item* it = mkI(IK::Module, l); it->mod = module(false); it->name = it->mod->name; items.push_back(it); return; }
     case T::kw_checker: { Item* it = mkI(IK::Module, l); it->mod = module(false); it->name = it->mod->name; items.push_back(it); return; }
-    case T::kw_parameter: case T::kw_localparam: paramDecl(items); return;
+    case T::kw_parameter: case T::kw_localparam: {
+      if (t == T::kw_parameter && genDepth) reqSV(l, "a parameter declaration in a generate block");
+      size_t n0 = items.size(); paramDecl(items); if (genDepth || (!modStack.empty() && modStack.back()->hasParamPorts)) for (size_t i = n0; i < items.size(); i++) if (items[i]->var) items[i]->var->isLocalParam = true; return; }   // 이런 parameter는 localparam과 같다 (6.20.1, 6.20.4)
     case T::kw_input: case T::kw_output: case T::kw_inout: case T::kw_ref: portDecl(items); return;
     case T::kw_typedef: items.push_back(typedefDecl()); return;
     case T::kw_nettype: { Item* it = mkI(IK::NetType, l); p++; it->type = dataType(false); it->name = ident(); if (accept(T::kw_with)) it->target = namedTypeExpr(); need(T::Semi); items.push_back(it); return; }
@@ -348,7 +364,7 @@ void Parser::moduleItem(vector<Item*>& items, bool gen) {
     case T::kw_defparam: { p++; Item* it = mkI(IK::Defparam, l); do { Expr* lv = postfix(primary()); need(T::Assign); it->assigns.push_back({lv, minTypMax(false)}); } while (accept(T::Comma)); need(T::Semi); items.push_back(it); return; }
     case T::kw_always: case T::kw_always_comb: case T::kw_always_ff: case T::kw_always_latch: case T::kw_initial: case T::kw_final: {
       p++; Item* it = mkI(t == T::kw_initial ? IK::Initial : t == T::kw_final ? IK::Final : IK::Always, l); it->kw = t; it->body = stmt(); items.push_back(it); return; }
-    case T::kw_generate: { p++; while (!accept(T::kw_endgenerate)) { if (is(T::Eof)) unexpected("'endgenerate'"); if (is(T::kw_begin)) items.push_back(genBody()); else moduleItem(items, true); } return; }
+    case T::kw_generate: { if (gen || genDepth) errorAt(l, "generate regions cannot be nested"); p++; while (!accept(T::kw_endgenerate)) { if (is(T::Eof)) unexpected("'endgenerate'"); if (is(T::kw_begin)) items.push_back(genBody()); else moduleItem(items, true); } return; }
     case T::kw_begin: items.push_back(genBody()); if (!gen) errorAt(l, "begin/end block outside a generate construct"); return;
     case T::kw_if: items.push_back(genIf()); return;
     case T::kw_for: items.push_back(genFor()); return;
@@ -369,10 +385,12 @@ void Parser::moduleItem(vector<Item*>& items, bool gen) {
       if (at(1).k == T::kw_property || at(1).k == T::kw_sequence) { items.push_back(concurrentAssert()); return; }
       Item* it = mkI(IK::Always, l); it->kw = T::kw_always_comb; it->body = stmt(); it->body->deferred = true; items.push_back(it); return;   // 모듈 수준 immediate assertion
     }
-    case T::kw_specify: items.push_back(specify()); return;
+    case T::kw_specify: if (genDepth) errorAt(l, "a specify block is not allowed in a generate block"); items.push_back(specify()); return;
     case T::kw_specparam: {
-      p++; if (is(T::LBrack)) packedDims();
-      do { VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident(); v->isParam = v->isLocalParam = true; need(T::Assign); v->init = minTypMax(false); if (accept(T::Comma)) { if (at(1).k == T::Assign && is(T::Ident)) p--; else { minTypMax(false); need(T::RParen); } }
+      if (genDepth) errorAt(l, "a specparam declaration is not allowed in a generate block");
+      p++; TypeSpec* ty = nullptr; if (is(T::LBrack)) ty = dataType(true);
+      do { VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident(); v->type = ty; v->isParam = v->isLocalParam = v->isSpec = true; need(T::Assign);
+        if (v->name->rfind("PATHPULSE$", 0) == 0 && is(T::LParen)) { p++; v->init = minTypMax(false); if (accept(T::Comma)) minTypMax(false); need(T::RParen); } else v->init = minTypMax(false);
         Item* it = mkI(IK::Var, l); it->name = v->name; it->var = v; items.push_back(it); } while (accept(T::Comma));
       need(T::Semi); return; }
     case T::kw_alias: { p++; Item* it = mkI(IK::Alias, l); it->list.push_back(lvalue()); while (accept(T::Assign)) it->list.push_back(lvalue()); need(T::Semi); items.push_back(it); return; }
@@ -455,9 +473,10 @@ vector<VarDecl*> Parser::tfPorts() {
     if (is(T::kw_property) || is(T::kw_sequence)) { p++; t = new TypeSpec; t->k = TypeSpec::Builtin; t->kw = T::kw_untyped; t->loc = loc(); }
     else if (isTypeKw(cur().k) || is(T::kw_signed) || is(T::kw_unsigned) || is(T::LBrack) || is(T::kw_virtual) || looksLikeDecl(p)) t = dataType(true);
     if (t) ty = t; else if (dg || first || var) { ty = new TypeSpec; ty->loc = loc(); }
+    if (!dg && (first || t || var)) reqSV(loc(), "a task or function argument without a direction");
     first = false;
     d->loc = loc(); if (is(T::Comma) || is(T::RParen)) d->name = intern(strf("$arg%zu", v.size())); else d->name = ident("argument name");
-    d->type = ty; d->dir = dir; d->dims = unpackedDims(); d->typeGiven = t != nullptr;
+    d->type = ty; d->dir = dir; d->dims = unpackedDims(); d->typeGiven = t != nullptr; if (!d->dims.empty()) reqSV(d->loc, "an unpacked array argument");
     if (accept(T::Assign)) d->init = exprOrType();
     v.push_back(d);
   } while (accept(T::Comma));
@@ -494,11 +513,11 @@ FuncDecl* Parser::function(bool proto, bool inClass) {
   (void)inClass;
   if (proto) return f;
   T close = f->isTask ? T::kw_endtask : T::kw_endfunction;
-  tfBody(f, close); need(close); endLabel(f->name);
+  size_t ns = tfBody(f, close); if (!f->isTask && f->ports.empty()) reqSV(f->loc, "a function without arguments"); if (ns != 1) reqSV(f->loc, !ns ? "a task or function body without a statement" : "a task or function body with several statements"); need(close); endLabel(f->name);
   return f;
 }
-void Parser::tfBody(FuncDecl* f, T close) {
-  bool declOk = true;
+size_t Parser::tfBody(FuncDecl* f, T close) {   // 빈 문장까지 센 문장 수를 돌려준다
+  bool declOk = true; size_t nulls = 0;
   while (!is(close)) {
     if (is(T::Eof)) unexpected(tokName(close));
     if (is(T::kw_input) || is(T::kw_output) || is(T::kw_inout) || is(T::kw_ref) || (is(T::kw_const) && at(1).k == T::kw_ref)) {
@@ -511,9 +530,10 @@ void Parser::tfBody(FuncDecl* f, T close) {
       need(T::Semi); continue;
     }
     if (isBlockDecl()) { if (!declOk) errorAt(loc(), "declaration must precede statements"); blockDecl(f->decls, f->items); continue; }
-    if (is(T::Semi)) { p++; continue; }
+    if (is(T::Semi)) { p++; nulls++; continue; }
     declOk = false; f->body.push_back(stmt());
   }
+  return f->body.size() + nulls;
 }
 
 // ---------------------------------------------------------------- 클래스
@@ -926,6 +946,9 @@ ModuleDecl* Parser::primitiveDecl() {
     }
     p++;
     if (f.size() != (reg ? 3u : 2u)) { errorAt(r.loc, "primitive table row has wrong number of fields"); continue; }
+    size_t ni = 0; for (size_t i = 0; i < f[0].size(); i++, ni++) if (f[0][i] == '(') i = std::min(f[0].find(')', i), f[0].size() - 1);
+    if (ni + 1 != m->ports.size()) { errorAt(r.loc, "primitive table row has %zu inputs, expected %zu", ni, m->ports.size() - 1); continue; }
+    if (f.back().size() != 1 || (reg && f[1].size() != 1)) { errorAt(r.loc, "primitive table row must have one %s symbol", f.back().size() != 1 ? "output" : "state"); continue; }
     r.in = f[0]; r.state = reg ? f[1] : ""; r.out = f.back(); m->rows.push_back(r);
   }
   p++; need(T::kw_endprimitive); endLabel(m->name); return m;

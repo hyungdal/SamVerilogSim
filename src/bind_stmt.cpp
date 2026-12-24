@@ -172,6 +172,7 @@ void Elab::body(CodeGen& g, Stmt* st) {
       blocking("a delayed assignment"); BX* lv = bind(st->e, g.sc); checkLhs(lv, false, g, l); BX* r = assignConv(bind(st->e2, g.sc, lv->ty), lv->ty, l); Symbol* t = tempVar(g, lv->ty); BX* tr = localRef(t, l); Ex* e = rd(g, r); Instr& i = emit(g, Op::InitSlot, l); i.t = (i32)t->slot; i.e = e; waitCtl(g, st, l); assignBX(g, lv, tr, l); return; }
     case SK::NbAssign: {
       if (g.fn && !g.fn->isTask && false) {} BX* lv = st->e->k == EK::Pattern ? bindLvPattern(st->e, g.sc, bind(st->e2, g.sc)->ty) : bind(st->e, g.sc); checkLhs(lv, true, g, l); BX* r = bind(st->e2, g.sc, lv->ty); if (lv->op != BO::Stream) r = assignConv(r, lv->ty, l);
+      if (st->s2 && st->s2->k == SK::EventCtl) { std::function<void(Expr*)> chk = [&](Expr* e) { if (!e) return; if (e->k == EK::Ident) { Symbol* y = find(g.sc, e->name, true); if (y && y->k == Symbol::Local) err(e->loc, "automatic variable '%s' cannot be used in the event control of a nonblocking assignment", e->name->c_str()); } for (Expr* x : e->a) chk(x); }; for (Expr* e : st->s2->list) chk(e); }
       if (!st->s2) { nba(g, lv, r, l, nullptr); return; } if (st->s2->k == SK::Delay) { nba(g, lv, r, l, st->e3); return; }
       if (lv->op == BO::Clk) { nba(g, lv, r, l, nullptr); return; }
       // a <= @(ev) b: 값을 붙잡은 뒤 따로 도는 스레드가 기다렸다가 대입한다
@@ -344,6 +345,7 @@ void Elab::bindBodies(Scope* s) {   // 프로세스는 generate 블록, 하위 �
     case IK::Assert: bindAssert(s, it); break;
     case IK::Clocking: break;
     case IK::Specify: bindSpecify(s, it); break;
+    case IK::Attr: { std::function<void(Expr*)> chk = [&](Expr* e) { if (!e) return; if (e->k == EK::Ident) { Symbol* y = find(s, e->name, false); if (y && (y->k == Symbol::Var || y->k == Symbol::Net)) err(e->loc, "attribute value must be constant but uses '%s'", e->name->c_str()); } for (Expr* x : e->a) chk(x); }; for (Expr* e : it->list) chk(e); break; }
     default: break; } } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; if (!diag.errors) throw; } }
   for (Symbol* y : s->order) if (y->k == Symbol::Net && y->vd) { VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; if (!v->init || (y->isPort && y->dir == Dir::In)) continue; try { BX* l = symRef(y, y->loc, s); contAssign(s, l, assignConv(bind(v->init, s, y->ty), y->ty, y->loc, "net initialization"), nullptr, v->str0, v->str1, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
   vector<ProcDef> mine; mine.swap(procs); procs.swap(before); vector<Scope*> gens, sub; for (Scope* c : s->kids) if (c->k != Scope::Func && c->k != Scope::Class && c->k != Scope::Block && c->k != Scope::ClockingB) (c->k == Scope::GenBlk ? gens : sub).push_back(c);
@@ -354,6 +356,6 @@ void Elab::bindBodies(Scope* s) {   // 프로세스는 generate 블록, 하위 �
 Code* Elab::initCode(Scope* only) {   // 변수 초기값 대입. only: Verilog-2005에서 이 스코프의 초기값만(initial처럼 이벤트를 낸다)
   std::unordered_set<Scope*> own; if (!only) for (auto& p : procs) if (p.kind == T::kw_var) own.insert(p.sc);
   Code* c = new Code; c->name = "init"; c->fi = new FrameInfo; c->scope = unit; CodeGen g{}; g.c = c; g.sc = unit; g.fi = c->fi; curFi = c->fi;
-  for (size_t i = 0; i < inits.size(); i++) { auto& [y, s] = inits[i]; if (only ? initScope(s) != only : own.count(initScope(s)) > 0) continue; try { g.sc = s; VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; BX* l = mk(BO::Sig, y->ty, y->loc); l->sig = y->sig; l->sym = y; BX* r = assignConv(bind(v->init, s, y->ty), y->ty, y->loc, "initialization"); assignBX(g, l, r, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
+  for (size_t i = 0; i < inits.size(); i++) { auto& [y, s] = inits[i]; if (only ? initScope(s) != only : own.count(initScope(s)) > 0) continue; try { g.sc = s; VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; BX* l = mk(BO::Sig, y->ty, y->loc); l->sig = y->sig; l->sym = y; BX* r = assignConv(opt.gen <= 2005 ? bindC(v->init, s, y->ty) : bind(v->init, s, y->ty), y->ty, y->loc, "initialization"); if (opt.gen <= 2005 && !r->isConst) { err(v->init->loc, "the initial value of '%s' must be constant before SystemVerilog", y->name->c_str()); continue; } assignBX(g, l, r, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
   emit(g, Op::End, {}); return c;
 }

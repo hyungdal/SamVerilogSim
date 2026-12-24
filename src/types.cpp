@@ -277,7 +277,7 @@ Symbol* Elab::findUp(Scope* s, Atom n) {   // 계층 이름의 첫 요소: 위�
 void Elab::resolve(Symbol* y) {
   if (y->state == 2) return;
   if (y->state == 1) { if (y->k == Symbol::Var && y->ty) return; err(y->loc, "circular definition of '%s'", y->name->c_str()); throw CompileError{}; }
-  y->state = 1; vector<BX*> saveD; saveD.swap(dollar);
+  y->state = 1; vector<BX*> saveD; saveD.swap(dollar); struct Keep { bool &v, o; ~Keep() { v = o; } } keep{noSpec, noSpec}; noSpec = y->k == Symbol::Param && y->vd && !y->vd->isSpec;
   switch (y->k) {
     case Symbol::Param: case Symbol::Specparam: {
       VarDecl* v = y->vd;

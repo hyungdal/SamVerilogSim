@@ -53,7 +53,7 @@ struct VarDecl {
   Dir dir = Dir::None;
   int life = 0;                              // 0 기본, 1 static, 2 automatic
   bool isConst = false, rand = false, randc = false, isStatic = false, isLocal = false, isProt = false, explicitVar = false, isParamPort = false;
-  bool isParam = false, isLocalParam = false, isTypeParam = false; TypeSpec* typeInit = nullptr;
+  bool isParam = false, isLocalParam = false, isTypeParam = false, isSpec = false; TypeSpec* typeInit = nullptr;   // isSpec: specparam
   bool isGenvar = false;
   vector<Expr*>* netDelay = nullptr; T str0 = T::Eof, str1 = T::Eof;
   bool ansiPort = false; Expr* portExpr = nullptr; bool dirGiven = false, typeGiven = false;
@@ -135,7 +135,7 @@ struct ModuleDecl;
 enum class IK : u8 {
   Var, Typedef, FwdTypedef, Func, ContAssign, Always, Initial, Final, Inst, Gate, GenIf, GenFor, GenCase, GenBlock, GenRegion,
   Modport, Import, Export, Defparam, Class, Covergroup, Property, Sequence, Assert, Clocking, Specify, Alias, Let, TimeUnit,
-  Bind, ElabTask, Constraint, Module, Null, DisableIff, DefaultClocking, NetType, DpiExport, SpecPath, TimingCheck, Specparam, PulseStyle
+  Bind, ElabTask, Constraint, Module, Null, DisableIff, DefaultClocking, NetType, DpiExport, SpecPath, TimingCheck, Specparam, PulseStyle, Attr
 };
 struct ModportPort { Dir dir; Atom name; Expr* e; bool isImport = false, isExport = false, isClocking = false; SrcLoc loc; FuncDecl* proto = nullptr; };
 struct Item {

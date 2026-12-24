@@ -66,6 +66,7 @@ enum class T : u16 {
 const char* tokName(T t);
 
 struct Token {
+  vector<Token>* attr = nullptr;   // 이 토큰 앞에 붙은 (* ... *) 속성의 내용
   T k = T::Eof;
   bool spaceBefore = false, escaped = false;
   SrcLoc loc;

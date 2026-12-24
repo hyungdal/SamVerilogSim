@@ -254,7 +254,8 @@ Expr* Parser::unary() {
   SrcLoc l = loc(); T t = cur().k;
   switch (t) {
     case T::Plus: case T::Minus: case T::Not: case T::Tilde: case T::And: case T::Nand: case T::Or: case T::Nor: case T::Xor: case T::Xnor: {
-      p++; Expr* e = mk(EK::Unary, l); e->op = t; e->a = {unary()}; return e; }
+      p++; if (t == T::Tilde && (is(T::And) || is(T::Or) || is(T::Xor))) errorAt(l, "'~' '%s' is not a valid operator, use '~%s'", tokName(cur().k), tokName(cur().k));
+      Expr* e = mk(EK::Unary, l); e->op = t; e->a = {unary()}; return e; }
     case T::PlusPlus: case T::MinusMinus: { p++; Expr* e = mk(EK::IncDec, l); e->op = t; e->a = {unary()}; return e; }
     default: return postfix(primary());
   }
@@ -569,7 +570,7 @@ Stmt* Parser::block(T close, Stmt* s) {   // begin/fork 다음부터
   auto closing = [&] { return close == T::kw_end ? is(T::kw_end) : (is(T::kw_join) || is(T::kw_join_any) || is(T::kw_join_none)); };
   while (!closing()) {
     if (is(T::Eof)) unexpected(close == T::kw_end ? "'end'" : "'join'");
-    if (isBlockDecl()) { if (!declOk) errorAt(loc(), "declaration must precede statements in a block"); blockDecl(s->decls, s->items); continue; }
+    if (isBlockDecl()) { if (!declOk) errorAt(loc(), "declaration must precede statements in a block"); if (!s->label) reqSV(loc(), "a declaration in an unnamed block"); blockDecl(s->decls, s->items); continue; }
     if (is(T::Semi) && declOk) { p++; continue; }
     declOk = false; s->body.push_back(stmt());
   }

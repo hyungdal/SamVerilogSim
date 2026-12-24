@@ -19,10 +19,12 @@ BX* Elab::coverMethod(BX* o, const string&, Expr*, Scope*) { NYI(o->loc, "coverg
 BX* Elab::newCover(Type*, Expr* e, Scope*) { NYI(e->loc, "covergroup"); }
 void Elab::bindAssert(Scope*, Item* it, CodeGen*) { NYI(it->loc, "concurrent assertion"); }
 void Elab::bindClocking(Symbol* y) { NYI(y->loc, "clocking block"); }
-void Elab::bindSpecify(Scope*, Item*) {}
+void Elab::bindSpecify(Scope*, Item* it) {   // -gspecify가 없으면 Icarus처럼 경로 지연을 쓰지 않는다
+  if (!opt.specify) return; for (Item* x : it->items) if (x->k == IK::SpecPath || x->k == IK::TimingCheck) { warnAt(x->loc, "%s are not supported yet and are ignored", x->k == IK::SpecPath ? "specify path delays" : "timing checks"); return; }
+}
 void Elab::randSeq(CodeGen&, Stmt* s) { NYI(s->loc, "randsequence"); }
 Ex* Elab::lowerRandomize(BX* b) { NYI(b->loc, "randomize"); }
-Ex* Elab::lowerSampled(BX* b) { return lower(b); }
+Ex* Elab::lowerSampled(BX* b) { warnAt(b->loc, "$sampled is not supported yet and returns the current value"); return lower(b); }
 Ex* Elab::lowerSys2(BX*) { return nullptr; }
 void Elab::bindDpi(FuncInfo* f) { NYI(f->decl->loc, "DPI import"); }
 void Elab::waitOrder(CodeGen&, Stmt* s) { NYI(s->loc, "wait_order"); }

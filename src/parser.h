@@ -14,7 +14,10 @@ struct Parser {
   bool noLe = false, noArrow = false, noIndex = false, noParam = false, noWith = false, allowMtm = false;
   // 지시어 상태
   int unitExp = 0, precExp = 0; bool hasTs = false; T defNet = T::kw_wire; bool noDefNet = false, cell = false; T unconn = T::Eof;
-  vector<ast::ModuleDecl*> modStack;
+  vector<ast::ModuleDecl*> modStack; int genDepth = 0;   // genDepth: 몇 겹의 generate 블록 안인지
+  static bool sv() { return opt.gen > 2005; }
+  static void reqSV(SrcLoc l, const char* what) { if (!sv()) errorAt(l, "%s requires SystemVerilog", what); }
+  void attributes(size_t from, vector<ast::Item*>& items);
 
   Parser(vector<Token> t, ParseResult& r) : toks(std::move(t)), res(r) {}
   const Token& cur() const { return toks[p]; }
@@ -57,7 +60,7 @@ struct Parser {
   void drive(T& s0, T& s1); bool isStrength(T t);
   void instance(vector<ast::Item*>& items); void gate(vector<ast::Item*>& items); vector<ast::PortConn> connections();
   ast::Item* genIf(); ast::Item* genFor(); ast::Item* genCase(); ast::Item* genBody();
-  ast::FuncDecl* function(bool proto, bool inClass); vector<ast::VarDecl*> tfPorts(); void tfBody(ast::FuncDecl* f, T close);
+  ast::FuncDecl* function(bool proto, bool inClass); vector<ast::VarDecl*> tfPorts(); size_t tfBody(ast::FuncDecl* f, T close);
   ast::Item* classDecl(bool isVirtual); void classItem(ast::ClassDecl* c);
   ast::ConstraintDecl* constraint(); vector<ast::ConsItem*> constraintBlock(); ast::ConsItem* consItem(); vector<ast::ConsItem*> consSet();
   ast::Item* covergroup(); void coverItems(ast::CoverGroup* g); ast::BinDef binDef(bool cross); ast::Expr* selectExpr();
