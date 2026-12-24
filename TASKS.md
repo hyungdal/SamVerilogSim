@@ -52,7 +52,7 @@ system task
 - [x] `-g2005`에서도 `logic` 키워드 (br_gh1178b/c), 부호 없는 문맥의 상수식 (pr1823732), x가 든 부분 선택 (undef_lval_select*), VCD에 parameter
 
 타이밍 체크 (vlg는 pr1520314 하나, vvp 목록은 `-gspecify`를 쓰는 450개 중 331개)
-- [ ] `$setup $hold $setuphold $recovery $removal $recrem $skew $width $period $nochange`와 notifier, 지연 신호
+- [ ] `$setup $hold $setuphold $recovery $removal $recrem $skew $timeskew $fullskew $width $period $nochange`와 notifier, 지연 신호 (설계 끝: docs/TCHECK.md, 코드는 아직)
 - [ ] SDF TIMINGCHECK, INTERCONNECT, COND, PATHPULSE$
 
 거부해야 할 코드

@@ -3,7 +3,7 @@
 갱신: 2026-12-24 (UTC), 세션 5. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-지금까지의 작업은 모두 **`main`**에 있다. `main`의 최신 커밋에서 시작한다. 세션 5의 작업 브랜치(`claude/peaceful-brahmagupta-450zno`)는 합쳐져 쓰지 않는다.
+코드는 모두 `main`에 있고, 타이밍 체크 설계 문서(docs/TCHECK.md)와 이 파일의 최신판은 **`claude/peaceful-brahmagupta-450zno`**에만 있다(문서만 다르다). 이 브랜치에서 시작한다: `git fetch origin claude/peaceful-brahmagupta-450zno && git merge --no-edit FETCH_HEAD`.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
 2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
@@ -11,7 +11,7 @@
 실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim). src/는 줄이 매우 길어 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다.
 
 ## 현재 상태
-M0~M2 완료(타이밍 체크 제외). M3 거의 끝. M4는 sequence event만 남았다. 작업 트리에 하다 만 코드는 없다.
+M0~M2 완료(타이밍 체크 제외). M3 거의 끝. M4는 sequence event만 남았다. 작업 트리에 하다 만 코드는 없다(타이밍 체크는 설계만 있다). 표의 점수는 인계할 때 다시 잰 값이다.
 
 | 채점 | 세션 4 | 지금 | Icarus 12 |
 |---|---|---|---|
@@ -23,7 +23,7 @@ M0~M2 완료(타이밍 체크 제외). M3 거의 끝. M4는 sequence event만 �
 vvp가 3개 준 것은 8.25.1 검사 때문이다(아래 "일부러 다르게 한 것"). vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다.
 
 ## 다음 할 일 (한 세션에 하나씩, 위에서부터)
-1. **타이밍 체크와 notifier**: `$setup $hold $setuphold $recovery $removal $recrem $skew $width $period $nochange`(31장), 위반 메시지, notifier 토글, `&&&` 조건, `edge [01,..]`. 지금은 src/specify.cpp의 `IK::TimingCheck`에서 경고만 하고 무시한다. parser는 끝났다: `it->name`이 이름, `it->list`가 인수(빈 인수는 null, 에지·조건은 EK::EdgeE의 op, a[1], name). vvp에서 실패하는 약 112개가 이름상 여기에 든다(`why.py -n 5 vvp '^(setup|hold|width|period|rec|removal)'`). 크면 $setuphold·$recrem의 음수 한계와 지연 신호(`timing_*` 23개)를 다음 세션으로 나눈다.
+1. **타이밍 체크와 notifier**(31장): 조사와 설계를 끝내고 코드를 쓰기 직전에 사용자 요청으로 멈췄다. **docs/TCHECK.md를 읽고 그대로 `src/tcheck.cpp`를 만든다**(넣을 자리, 판정식, 지연 풀이, 거부할 것과 받을 것, 확인 방법이 있다). 지금 코드는 src/specify.cpp의 `IK::TimingCheck`에서 경고만 하고 무시한다. parser는 끝났다: `it->name`이 이름, `it->list`가 인수(빈 인수는 null, 에지·조건은 EK::EdgeE의 op, a[1], name). 크면 음수 한계와 지연 신호를 다음 세션으로 나눈다.
 2. **SDF 나머지**: TIMINGCHECK, INTERCONNECT, COND(vvp의 sdf_* 41개). src/specify.cpp의 SDF 읽기 부분. TIMINGCHECK는 1번이 먼저다.
 3. **randomize 뼈대**: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·get/set_randstate, `std::randomize`. stub은 `bindRandomize`, `randMethod`, `lowerRandomize`(src/stubs.cpp). 난수는 `rtRandom() curRng() seedRng rngText rngFrom`이 이미 있고, `ClassObj::rs`, `ClassType::randInfo`는 자리만 있다.
 4. **제약 풀이기**: AST(`ConsItem`)는 끝났고 `ClassType::cons`는 비어 있다. 18장 실패 약 70개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 거의 오르지 않는다. UVM의 전제다.
