@@ -33,7 +33,7 @@ struct Expr {
 // Dist: a[0]=식, 이후 (값/Range, 가중치, op(ColonEq/ColonSlash)) 를 a와 post 로 표현한 하위 Dist 노드
 // EdgeE: op=posedge/negedge/edge 또는 Eof, a[0]=식, a[1]=iff
 
-struct EnumItem { Atom name; Expr* val; Expr* lo; Expr* hi; SrcLoc loc; };
+struct EnumItem { Atom name = nullptr; Expr* val = nullptr; Expr* lo = nullptr; Expr* hi = nullptr; SrcLoc loc; };
 struct TypeSpec {
   enum K : u8 { Implicit, Builtin, Enum, Struct, Named, VIntf, TypeOf, Interconnect } k = Implicit;
   SrcLoc loc; T kw = T::Eof;                 // Builtin
@@ -48,13 +48,14 @@ struct TypeSpec {
 
 enum class Dir : u8 { None, In, Out, InOut, Ref, ConstRef };
 struct VarDecl {
-  Atom name; SrcLoc loc; TypeSpec* type = nullptr; vector<Dim> dims; Expr* init = nullptr;
+  Atom name = nullptr; SrcLoc loc; TypeSpec* type = nullptr; vector<Dim> dims; Expr* init = nullptr;
   T net = T::Eof;                            // wire/tri/... 이면 net
   Dir dir = Dir::None;
   int life = 0;                              // 0 기본, 1 static, 2 automatic
   bool isConst = false, rand = false, randc = false, isStatic = false, isLocal = false, isProt = false, explicitVar = false, isParamPort = false;
   bool isParam = false, isLocalParam = false, isTypeParam = false, isSpec = false; TypeSpec* typeInit = nullptr;   // isSpec: specparam
   bool isGenvar = false;
+  T restrict_ = T::Eof;   // type enum/struct/union/class 제한
   vector<Expr*>* netDelay = nullptr; T str0 = T::Eof, str1 = T::Eof;
   bool ansiPort = false; Expr* portExpr = nullptr; bool dirGiven = false, typeGiven = false;
   T vecscal = T::Eof;
@@ -80,26 +81,27 @@ struct Stmt {
 // Delay: e=지연, s1=본문. EventCtl: list=이벤트 목록(EdgeE), 비어 있으면 @*, s1=본문.
 // Assign: e=좌변, e2=우변, op, 지연은 e3(Delay) 또는 list(이벤트) + repeat는 s2 없이 aux
 
-struct Port { Atom name; SrcLoc loc; Expr* e = nullptr; VarDecl* d = nullptr; bool explicitName = false; };   // 비ANSI: e만 있음
+struct Port { Atom name = nullptr; SrcLoc loc; Expr* e = nullptr; VarDecl* d = nullptr; bool explicitName = false; };   // 비ANSI: e만 있음
 
 struct FuncDecl {
-  Atom name; SrcLoc loc; bool isTask = false; int life = 0;
+  Atom name = nullptr; SrcLoc loc; bool isTask = false; int life = 0;
   TypeSpec* ret = nullptr; vector<VarDecl*> ports; vector<Stmt*> body; vector<VarDecl*> decls; vector<Item*> items;
   bool isVirtual = false, isPure = false, isExtern = false, isStatic = false, isLocal = false, isProt = false, isFinal = false;
   bool proto = false, dpi = false, dpiExport = false; string cname;
   Expr* scope = nullptr;      // class C::f 의 C 또는 interface.task
   ClassDecl* cls = nullptr; bool noParens = false; bool implicitVoid = false; bool overrideInitial = false;
   bool defaultArgs = false;   // new(default)
+  FuncDecl* extDef = nullptr; // extern 원형의 클래스 밖 정의
 };
 
-struct ConstraintDecl { Atom name; SrcLoc loc; bool isStatic = false, isExtern = false, pure = false; vector<Stmt*> dummy; vector<struct ConsItem*> items; Expr* scope = nullptr; bool hasBody = false; };
+struct ConstraintDecl { Atom name = nullptr; SrcLoc loc; bool isStatic = false, isExtern = false, pure = false; vector<Stmt*> dummy; vector<struct ConsItem*> items; Expr* scope = nullptr; bool hasBody = false; };
 struct ConsItem {
   enum K : u8 { ExprC, Implies, IfElse, Foreach, Solve, Unique, Block, DisableSoft } k; SrcLoc loc; bool soft = false;
   Expr* e = nullptr; vector<ConsItem*> a, b; vector<Expr*> list, list2;
 };
 
 struct ClassDecl {
-  Atom name; SrcLoc loc; bool isVirtual = false, isInterface = false, isFinal = false; int life = 0;
+  Atom name = nullptr; SrcLoc loc; bool isVirtual = false, isInterface = false, isFinal = false; int life = 0;
   vector<VarDecl*> params; TypeSpec* base = nullptr; vector<Expr*> baseArgs; bool hasBaseArgs = false, baseArgsDefault = false;
   vector<TypeSpec*> implements; vector<Item*> items;
 };
@@ -113,16 +115,16 @@ struct PropExpr {
   char rep = 0;    // '*' '=' '>'
   vector<Expr*> events; vector<Expr*> matchItems; vector<std::pair<vector<Expr*>, PropExpr*>> cases;
 };
-struct PropDecl { Atom name; SrcLoc loc; bool isSeq; vector<VarDecl*> ports; vector<VarDecl*> locals; PropExpr* body = nullptr; };
+struct PropDecl { Atom name = nullptr; SrcLoc loc; bool isSeq = false; vector<VarDecl*> ports; vector<VarDecl*> locals; PropExpr* body = nullptr; };
 
-struct ClockVar { Dir dir; Atom name; Expr* e; T inEdge = T::Eof, outEdge = T::Eof; Expr *inSkew = nullptr, *outSkew = nullptr; SrcLoc loc; };
-struct ClockingDecl { Atom name; SrcLoc loc; bool isDefault = false, isGlobal = false; vector<Expr*> events; vector<ClockVar> vars;
+struct ClockVar { Dir dir = Dir::None; Atom name = nullptr; Expr* e; T inEdge = T::Eof, outEdge = T::Eof; Expr *inSkew = nullptr, *outSkew = nullptr; SrcLoc loc; };
+struct ClockingDecl { Atom name = nullptr; SrcLoc loc; bool isDefault = false, isGlobal = false; vector<Expr*> events; vector<ClockVar> vars;
   T defInEdge = T::Eof, defOutEdge = T::Eof; Expr *defIn = nullptr, *defOut = nullptr; vector<Item*> items; };
 
-struct BinDef { enum K : u8 { Values, Trans, Default, DefaultSeq, Wildcard, SelExpr } k = Values; T kind = T::kw_bins; bool wildcard = false; Atom name; SrcLoc loc; bool isArray = false; Expr* arrSize = nullptr;
+struct BinDef { enum K : u8 { Values, Trans, Default, DefaultSeq, Wildcard, SelExpr } k = Values; T kind = T::kw_bins; bool wildcard = false; Atom name = nullptr; SrcLoc loc; bool isArray = false; Expr* arrSize = nullptr;
   vector<Expr*> vals; Expr* with = nullptr; Expr* iff = nullptr; vector<vector<std::tuple<vector<Expr*>, char, Expr*, Expr*>>> trans; Expr* sel = nullptr; };
-struct CoverPoint { Atom name; SrcLoc loc; Expr* e = nullptr; Expr* iff = nullptr; vector<BinDef> bins; vector<std::pair<Atom, Expr*>> opts; bool isCross = false; vector<Expr*> crossItems; TypeSpec* type = nullptr; };
-struct CoverGroup { Atom name; SrcLoc loc; vector<VarDecl*> ports; vector<Expr*> events; bool hasEvent = false; vector<CoverPoint*> points; vector<std::pair<Atom, Expr*>> opts; vector<std::pair<Atom, Expr*>> typeOpts;
+struct CoverPoint { Atom name = nullptr; SrcLoc loc; Expr* e = nullptr; Expr* iff = nullptr; vector<BinDef> bins; vector<std::pair<Atom, Expr*>> opts; bool isCross = false; vector<Expr*> crossItems; TypeSpec* type = nullptr; };
+struct CoverGroup { Atom name = nullptr; SrcLoc loc; vector<VarDecl*> ports; vector<Expr*> events; bool hasEvent = false; vector<CoverPoint*> points; vector<std::pair<Atom, Expr*>> opts; vector<std::pair<Atom, Expr*>> typeOpts;
   FuncDecl* sampleFn = nullptr; Atom extends = nullptr; };
 
 struct PortConn { Atom name = nullptr; Expr* e = nullptr; bool implicit = false; bool star = false; SrcLoc loc; };
@@ -137,7 +139,7 @@ enum class IK : u8 {
   Modport, Import, Export, Defparam, Class, Covergroup, Property, Sequence, Assert, Clocking, Specify, Alias, Let, TimeUnit,
   Bind, ElabTask, Constraint, Module, Null, DisableIff, DefaultClocking, NetType, DpiExport, SpecPath, TimingCheck, Specparam, PulseStyle, Attr
 };
-struct ModportPort { Dir dir; Atom name; Expr* e; bool isImport = false, isExport = false, isClocking = false; SrcLoc loc; FuncDecl* proto = nullptr; };
+struct ModportPort { Dir dir = Dir::None; Atom name = nullptr; Expr* e; bool isImport = false, isExport = false, isClocking = false; SrcLoc loc; FuncDecl* proto = nullptr; };
 struct Item {
   IK k; SrcLoc loc; Atom name = nullptr;
   VarDecl* var = nullptr; TypeSpec* type = nullptr; vector<Dim> dims; FuncDecl* fn = nullptr;
@@ -158,7 +160,7 @@ struct Item {
 
 struct ModuleDecl {
   enum K : u8 { Module, Interface, Program, Package, Primitive, Checker, CompUnit, Config } kind = Module;
-  Atom name; SrcLoc loc; int life = 0; bool isMacro = false, isExtern = false, cell = false;
+  Atom name = nullptr; SrcLoc loc; int life = 0; bool isMacro = false, isExtern = false, cell = false;
   vector<VarDecl*> params; bool hasParamPorts = false; vector<Port> ports; bool ansi = false, portStar = false;
   vector<Item*> items; vector<Item*> headerImports;
   int unitExp = 0, precExp = 0; bool hasTimescale = false; T defaultNet = T::kw_wire; bool noDefaultNet = false; T unconnDrive = T::Eof;

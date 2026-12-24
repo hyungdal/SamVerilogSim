@@ -6,7 +6,7 @@
 
 struct BX;
 struct Symbol {
-  enum K : u8 { Param, Var, Net, TypeS, Func, ScopeS, ScopeArr, EnumC, ClassS, Genvar, Local, Prop, Modport, Clocking, Property, Sequence, Let, CoverG, FwdType, NetType, ClockVar, Specparam } k = Var;
+  enum K : u8 { Param, Var, Net, TypeS, Func, ScopeS, ScopeArr, EnumC, ClassS, Genvar, Local, Prop, Modport, Clocking, Property, Sequence, Let, CoverG, FwdType, NetType, ClockVar, Specparam, GateS } k = Var;
   Atom name = nullptr; SrcLoc loc; Scope* sc = nullptr; u8 state = 0;     // 0 미결정, 1 결정 중, 2 완료
   ast::VarDecl* vd = nullptr; ast::TypeSpec* ts = nullptr; const vector<ast::Dim>* dims = nullptr; ast::Item* item = nullptr;
   Type* ty = nullptr; Value val; bool unsizedParam = false;
@@ -105,7 +105,8 @@ struct Elab {
   BX* sel(BX* b, BX* idx, SrcLoc l); BX* partSel(BX* b, i64 lsb, u32 w, SrcLoc l, Type* rt = nullptr); BX* dynSel(BX* b, BX* off, u32 w, SrcLoc l, Type* rt = nullptr);
   BX* conv(BX* b, Type* t, SrcLoc l, bool isCast = false); BX* mk(BO op, Type* t, SrcLoc l, vector<BX*> k = {}); BX* mkConst(Value v, Type* t, SrcLoc l); BX* fold(BX* b); BX* toBool(BX* b);
   BX* assignConv(BX* b, Type* t, SrcLoc l, const char* what = "assignment"); BX* boundInst(Symbol* y, SrcLoc l); BX* enumMethod(BX* b, Atom name, ast::Expr* call, Scope* s); bool isLv(BX* b); BX* bindRandomize(BX* obj, ast::Expr* call, Scope* s); BX* bindArrMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* bindStrMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
-  BX* bindC(ast::Expr* e, Scope* s, Type* want = nullptr); BX* nameRef(ast::Expr* e, Scope* s); BX* thisRef(Scope* s, SrcLoc l); BX* plain(BX* b, Scope* s, ast::Expr* e); Scope* ifProto(Type* t); BX* expandLet(Symbol* y, ast::Expr* call, Scope* s); BX* binop(T op, BX* l, BX* r, SrcLoc loc); bool isStrLit(BX* b); bool pure(BX* b); BX* freezeIdx(struct CodeGen& g, BX* l); BX* slotTmp(struct CodeGen& g, BX* v); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
+  BX* bindC(ast::Expr* e, Scope* s, Type* want = nullptr); BX* nameRef(ast::Expr* e, Scope* s); BX* thisRef(Scope* s, SrcLoc l); BX* plain(BX* b, Scope* s, ast::Expr* e); Scope* ifProto(Type* t); BX* expandLet(Symbol* y, ast::Expr* call, Scope* s); BX* binop(T op, BX* l, BX* r, SrcLoc loc); bool isStrLit(BX* b); struct WRec { u32 l0, l1; i64 lo, hi; SrcLoc loc; }; std::unordered_map<Signal*, vector<WRec>> procW, contW; std::unordered_map<Signal*, SrcLoc> realDrv; bool noThis = false; void noteW(std::unordered_map<Signal*, vector<WRec>>& m, BX* t, SrcLoc l); void checkMixed(); void checkExtern(FuncInfo* f);
+  bool pure(BX* b); BX* freezeIdx(struct CodeGen& g, BX* l); BX* slotTmp(struct CodeGen& g, BX* v); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
   BX* sampledFn(ast::Expr* e, Scope* s, BX* b); Type* preludeType(const string& n, vector<BX*>& k, Scope* s); BX* randMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
   BX* bindClkVar(Symbol* y, BX* vif, SrcLoc l); BX* seqMethod(Symbol* y, Atom name, Scope* s, SrcLoc l); BX* aggSlice(BX* b, i64 lo, i64 n, bool dyn, BX* off, SrcLoc l);
   Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; Atom asgName = nullptr;   // asgName: 대입 패턴 경고에 쓰는 대상 이름

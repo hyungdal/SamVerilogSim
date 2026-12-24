@@ -42,6 +42,7 @@ def load(lists):
                 tests[t[0]] = d
     return {k: v for k, v in tests.items() if v["type"] in ("normal", "CE", "CO", "CN", "RE") and not v["vpi"]}
 
+GEN = re.compile(r"-g(1995|2001(-noconfig)?|20\d\d(-sv)?|2x|[12])$")
 NOISE = re.compile(r"\$finish called|\$stop called|^VCD (info|warning)|^LXT2 info|^FST info")
 def norm(s): return [l.rstrip() for l in s.splitlines() if not NOISE.search(l)]
 
@@ -58,7 +59,7 @@ def one(name, t, a):
         for d in ("ivltests", "gold", "contrib"): os.symlink(os.path.join(IVT, d), os.path.join(wd, d))
         for d in ("work", "log"): os.mkdir(os.path.join(wd, d))
         args = list(t["args"]) + (["-s", t["top"]] if t["top"] else [])
-        if not any(x.startswith("-g") for x in args) and t["list"] == "vlg": args.insert(0, "-g2005")
+        if not any(GEN.match(x) for x in args): args.insert(0, "-g2005")   # iverilog의 기본 세대
         if t["list"] == "vvp": args.append("-D__ICARUS_UNSIZED__")
         if not a.icarus: args.insert(0, "-D__ICARUS__")   # iverilog가 스스로 정의한다. 이 매크로로 켜지는 검사까지 채점한다
         co = t["type"] in ("CO", "CN", "CE")

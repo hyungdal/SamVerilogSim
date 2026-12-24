@@ -54,7 +54,7 @@ void Elab::checkLhs(BX* l, bool nb, CodeGen& g, SrcLoc loc) {
     case BO::Concat: case BO::Agg: case BO::Stream: for (BX* k : l->k) checkLhs(k, nb, g, loc); return;
     case BO::Clk: return;
     default: break; }
-  if (!isLv(l)) { err(loc, "invalid assignment target"); throw CompileError{}; }
+  if (!isLv(l)) { err(loc, "invalid assignment target"); throw CompileError{}; } noteW(procW, l, loc);
   BX* r = l; bool dyn = false; while (r->op == BO::Sel || r->op == BO::Elem || r->op == BO::Field || r->op == BO::Slice || r->op == BO::StrIdx) { if (r->op == BO::Elem && r->k[0]->ty->k != Type::Fixed) dyn = true; r = r->k[0]; }
   Symbol* y = r->sym;
   if (r->flag2 && r->op == BO::Sig) err(loc, "'%s' is an input of the modport and cannot be assigned", y->name->c_str());
@@ -302,6 +302,11 @@ Code* Elab::genProcess(Scope* s, Stmt* st, const char* kind, bool comb) {
     if (k == "always_ff" && st->k != SK::EventCtl) err(st->loc, "always_ff needs exactly one event control"); }
   curFi = sf; return c;
 }
+void Elab::checkExtern(FuncInfo* f) {   // 클래스 밖 정의는 원형과 같아야 한다 (8.24)
+  FuncDecl* d = f->decl->extDef; Scope* s = f->body; auto same = [](const Type* a, const Type* b) { return tyEquiv(a, b) && (!a->bits() || a->sg == b->sg); };
+  for (size_t i = 0; i < d->ports.size() && i < f->args.size(); i++) { VarDecl* v = d->ports[i]; Type* t = typeDims(type(v->type, s), v->dims, s, false); if (!same(t, f->args[i].ty)) err(v->loc, "the type of argument '%s' differs from the extern prototype (%s)", v->name->c_str(), locStr(f->decl->loc).c_str()); }
+  if (!f->isTask && !f->isCtor) { Type* t = d->ret ? type(d->ret, s, true) : tyVoid; if (!same(t, f->ret)) err(d->loc, "the return type of '%s' differs from the extern prototype (%s)", f->name->c_str(), locStr(f->decl->loc).c_str()); }
+}
 FuncInfo* Elab::sig(FuncInfo* f) {
   if (f->sigDone) return f; f->sigDone = true; if (!f->decl) return f; FuncDecl* d = f->decl; Scope* ps = f->scope;
   Scope* s = mkScope(Scope::Func, f->name, ps, ps, d->loc); s->fn = f; s->automatic_ = f->automatic_; s->cls = nullptr; FrameInfo* fi = new FrameInfo; f->fi = fi; s->fi = fi; f->body = s; f->isCtor = f->isCtor || *f->name == "new"; vector<BX*> sd; sd.swap(dollar); int sc = constOnly; constOnly = 0;
@@ -314,12 +319,13 @@ FuncInfo* Elab::sig(FuncInfo* f) {
     bool ref = v->dir == Dir::Ref || v->dir == Dir::ConstRef; if (ref && !f->automatic_ && !f->isStatic) err(v->loc, "ref arguments are only allowed in automatic functions and tasks");
     Symbol* y = declare(s, f->automatic_ || ref ? Symbol::Local : Symbol::Var, v->name, v->loc); y->vd = nullptr; y->ty = t; y->state = 2; y->isConst = v->dir == Dir::ConstRef; y->isRef = ref; y->dir = v->dir; if (y->k == Symbol::Local) { y->fi = fi; y->slot = fi->n; } else { Signal* g = new Signal; g->ty = t; g->sym = y; g->v = defVal(t); y->sig = g; } fi->n++; (void)vd;
     f->args.push_back({v->name, t, v->dir, y, v->init}); }
-  if (f->ret && f->ret->k != Type::Void) { Symbol* y = new Symbol; y->k = f->automatic_ ? Symbol::Local : Symbol::Var; y->name = f->name; y->loc = d->loc; y->sc = s; y->ty = f->ret; y->state = 2; if (y->k == Symbol::Local) { y->fi = fi; y->slot = fi->n; } else { Signal* g = new Signal; g->ty = f->ret; g->sym = y; g->v = defVal(f->ret); y->sig = g; } fi->n++; f->retSym = y; if (!s->syms.count(f->name)) s->syms[f->name] = y; }
+  if (f->ret && f->ret->k != Type::Void) { Symbol* y = new Symbol; y->k = f->automatic_ ? Symbol::Local : Symbol::Var; y->name = f->name; y->loc = d->loc; y->sc = s; y->ty = f->ret; y->state = 2; if (y->k == Symbol::Local) { y->fi = fi; y->slot = fi->n; } else { Signal* g = new Signal; g->ty = f->ret; g->sym = y; g->v = defVal(f->ret); y->sig = g; } fi->n++; f->retSym = y; auto o = s->syms.find(f->name); if (o == s->syms.end()) s->syms[f->name] = y; else err(o->second->loc, "'%s' is already declared as the return variable of the function", f->name->c_str()); }
+  if (d->extDef) checkExtern(f);
   constOnly = sc; sd.swap(dollar); return f;
 }
 void Elab::fnDecls(FuncInfo* f) {   // 본문의 지역 선언과 안쪽 블록. 계층 이름으로 먼저 찾을 수도 있어 코드 생성과 분리했다
   sig(f); Scope* s = f->body; if (!s || s->codeKey) return; FuncDecl* d = f->decl; s->codeKey = f;
-  for (Item* it : d->items) { if (it->k == IK::Import || it->k == IK::Typedef) continue; if (it->k == IK::Var && !it->var->isParam) { bool port = false; for (auto& a : f->args) if (a.name == it->var->name) port = true; if (port) continue; if (f->retSym && it->var->name == f->name) continue; declLocal(s, it->var, f->automatic_, f->fi); } else declareItem(s, it); }
+  for (Item* it : d->items) { if (it->k == IK::Import || it->k == IK::Typedef) continue; if (it->k == IK::Var && !it->var->isParam) { bool port = false; for (auto& a : f->args) if (a.name == it->var->name) port = true; if (port) continue; if (f->retSym && it->var->name == f->name) { err(it->loc, "'%s' is already declared as the return variable of the function", f->name->c_str()); continue; } declLocal(s, it->var, f->automatic_, f->fi); } else declareItem(s, it); }
   for (Stmt* b : d->body) blockScopes(s, b, f->automatic_, f->fi);
 }
 void Elab::need(FuncInfo* f) { if (!f->compiled && !f->inFlight && f->decl) { f->inFlight = true; if (running) compileFn(f); else fnQueue.push_back(f); } }
@@ -365,6 +371,6 @@ void Elab::bindBodies(Scope* s) {   // 프로세스는 generate 블록, 하위 �
 Code* Elab::initCode(Scope* only) {   // 변수 초기값 대입. only: Verilog-2005에서 이 스코프의 초기값만(initial처럼 이벤트를 낸다)
   std::unordered_set<Scope*> own; if (!only) for (auto& p : procs) if (p.kind == T::kw_var) own.insert(p.sc);
   Code* c = new Code; c->name = "init"; c->fi = new FrameInfo; c->scope = unit; CodeGen g{}; g.c = c; g.sc = unit; g.fi = c->fi; curFi = c->fi;
-  for (size_t i = 0; i < inits.size(); i++) { auto& [y, s] = inits[i]; if (only ? initScope(s) != only : own.count(initScope(s)) > 0) continue; try { g.sc = s; VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; BX* l = mk(BO::Sig, y->ty, y->loc); l->sig = y->sig; l->sym = y; BX* r = assignConv(opt.gen <= 2005 ? bindC(v->init, s, y->ty) : bind(v->init, s, y->ty), y->ty, y->loc, "initialization"); if (opt.gen <= 2005 && !r->isConst) { err(v->init->loc, "the initial value of '%s' must be constant before SystemVerilog", y->name->c_str()); continue; } assignBX(g, l, r, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
+  for (size_t i = 0; i < inits.size(); i++) { auto& [y, s] = inits[i]; if (only ? initScope(s) != only : own.count(initScope(s)) > 0) continue; struct K { bool &r, o; ~K() { r = o; } } keep{noThis, noThis}; noThis = y->k == Symbol::Prop; try { g.sc = s; VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; BX* l = mk(BO::Sig, y->ty, y->loc); l->sig = y->sig; l->sym = y; BX* r = assignConv(opt.gen <= 2005 ? bindC(v->init, s, y->ty) : bind(v->init, s, y->ty), y->ty, y->loc, "initialization"); if (opt.gen <= 2005 && !r->isConst) { err(v->init->loc, "the initial value of '%s' must be constant before SystemVerilog", y->name->c_str()); continue; } assignBX(g, l, r, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
   emit(g, Op::End, {}); return c;
 }

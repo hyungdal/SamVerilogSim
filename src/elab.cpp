@@ -94,7 +94,7 @@ void Elab::declareItem(Scope* s, Item* it) {
       else for (auto& kv : p->syms) if (kv.second->sc == p && (s->imported.count({p, kv.first}) || (star && s->mod->refs.count(kv.first) && !s->syms.count(kv.first)))) s->exported.insert(kv); break; }
     case IK::Defparam: for (auto& [l, r] : it->assigns) {
       PendDefparam d; d.val = r; d.sc = s; d.loc = it->loc; d.used = new bool(false); d.found = new bool(false); Expr* e = l; bool ok = true; vector<i64> ix;
-      while (ok) { if (e->k == EK::Index) { ix.insert(ix.begin(), constInt(e->a[1], s)); e = e->a[0]; } else if (e->k == EK::Member) { d.path.insert(d.path.begin(), {e->name, ix}); ix.clear(); e = e->a[0]; } else if (e->k == EK::Ident) { d.path.insert(d.path.begin(), {e->name, ix}); break; } else ok = false; }
+      if (l->k == EK::Index || l->k == EK::PartSel) { err(l->loc, "defparam must override a whole parameter"); break; } while (ok) { if (e->k == EK::Index) { ix.insert(ix.begin(), constInt(e->a[1], s)); e = e->a[0]; } else if (e->k == EK::Member) { d.path.insert(d.path.begin(), {e->name, ix}); ix.clear(); e = e->a[0]; } else if (e->k == EK::Ident) { d.path.insert(d.path.begin(), {e->name, ix}); break; } else ok = false; }
       if (!ok || d.path.empty()) { err(it->loc, "invalid defparam target"); break; }
       if (d.path.size() == 1) { auto f = s->syms.find(d.path[0].first); if (f != s->syms.end() && f->second->k == Symbol::Param) { f->second->hasOvr = true; f->second->ovrE = r; f->second->ovrSc = s; *d.used = true; } }
       s->defparams.push_back(d); } break;
@@ -105,7 +105,9 @@ void Elab::declareItem(Scope* s, Item* it) {
     case IK::Constraint: if (s->k == Scope::Class && !it->cons->scope) { Symbol* y = declare(s, Symbol::Var, it->name, it->loc); y->k = Symbol::Specparam; y->state = 2; y->item = it; y->ty = tyVoid; } s->work.push_back(it); break;
     case IK::Attr: s->work.push_back(it); break;
     case IK::Specify: for (Item* x : it->items) if (x->k == IK::Var) declareItem(s, x); s->work.push_back(it); break;
-    case IK::GenIf: case IK::GenFor: case IK::GenCase: case IK::GenBlock: case IK::Inst: s->work.push_back(it); break;
+    case IK::Gate: for (auto& d : it->insts) if (d.name) declare(s, Symbol::GateS, d.name, d.loc)->state = 2; s->work.push_back(it); break;
+    case IK::Inst: { auto m = mods.find(it->name); if (m != mods.end() && m->second->kind == ModuleDecl::Primitive) for (auto& d : it->insts) if (d.name) declare(s, Symbol::GateS, d.name, d.loc)->state = 2; s->work.push_back(it); break; }
+    case IK::GenIf: case IK::GenFor: case IK::GenCase: case IK::GenBlock: s->work.push_back(it); break;
     default: s->work.push_back(it);
   }
 }
@@ -128,6 +130,8 @@ void Elab::outOfBody(Scope* s, const vector<Item*>& items) {   // function C::f 
     bool ok = false; for (Item* c : y->cdecl->items) {
       if (it->k == IK::Func && c->k == IK::Func && c->fn->name == it->fn->name && c->fn->isExtern) {
         if (c->fn->isTask != it->fn->isTask || c->fn->ports.size() != it->fn->ports.size()) err(it->loc, "definition of '%s' does not match its extern prototype", it->fn->name->c_str());
+        if (c->fn->extDef) err(it->loc, "method '%s' is already defined (%s)", it->fn->name->c_str(), locStr(c->fn->extDef->loc).c_str()); else if (y->sc != s) err(it->loc, "method '%s' must be defined in the scope that declares class '%s'", it->fn->name->c_str(), sc->name->c_str()); else c->fn->extDef = it->fn;
+        for (size_t i = 0; i < c->fn->ports.size() && i < it->fn->ports.size(); i++) { VarDecl *a = c->fn->ports[i], *b = it->fn->ports[i]; if (a->name != b->name) err(b->loc, "argument '%s' is named '%s' in the extern prototype (%s)", b->name->c_str(), a->name->c_str(), locStr(a->loc).c_str()); else if (a->dir != b->dir) err(b->loc, "the direction of argument '%s' differs from the extern prototype (%s)", b->name->c_str(), locStr(a->loc).c_str()); }
         if (!c->fn->dpiExport) { c->fn->body = it->fn->body; c->fn->decls = it->fn->decls; c->fn->items = it->fn->items; for (size_t i = 0; i < c->fn->ports.size() && i < it->fn->ports.size(); i++) { if (c->fn->ports[i]->name != it->fn->ports[i]->name) c->fn->ports[i]->name = it->fn->ports[i]->name; } c->fn->dpiExport = true; } ok = true; }
       if (it->k == IK::Constraint && c->k == IK::Constraint && c->cons->name == it->cons->name) { c->cons->items = it->cons->items; c->cons->hasBody = true; ok = true; } }
     if (!ok) err(it->loc, "'%s' has no matching prototype in class '%s'", it->k == IK::Func ? it->fn->name->c_str() : it->cons->name->c_str(), sc->name->c_str());
@@ -420,10 +424,11 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
   if (mp && y->k == Symbol::Var) {   // 변수 출력의 경로 지연: 변수는 그대로 두고 지연된 net을 하나 끼워 부모에 연결한다
     Symbol* d = new Symbol(*y); d->k = Symbol::Net; d->vd2 = nullptr; Signal* g = new Signal; g->ty = pt; g->sym = d; g->flags |= SF_NET; g->netKind = T::kw_wire; g->v = defValZ(pt); d->sig = g; netSigs.push_back(g); pendCA.push_back({c, symRef(d, l, c), symRef(y, l, c), l, mp}); y = d; sg = g; mp = nullptr; }
   if (!e) {
-    if (p.dir == Dir::In) { VarDecl* v = y->vd; if (v && v->init) { pendCA.push_back({c, symRef(y, l, c), assignConv(bind(v->init, c, pt), pt, l), l}); } else if (c->mod->unconnDrive != T::Eof && pt->bits()) { sg->netKind = c->mod->unconnDrive == T::kw_pull1 ? T::kw_tri1 : T::kw_tri0; } }
+    if (p.dir == Dir::In) { VarDecl* v = y->vd; if (v && v->init) { BX* dv = assignConv(bindC(v->init, c, pt), pt, l); if (!dv->isConst) { err(v->init->loc, "the default value of port '%s' must be constant", y->name->c_str()); return; } pendCA.push_back({c, symRef(y, l, c), dv, l}); } else if (c->mod->unconnDrive != T::Eof && pt->bits()) { sg->netKind = c->mod->unconnDrive == T::kw_pull1 ? T::kw_tri1 : T::kw_tri0; } }
     return; }
   if (p.dir == Dir::Ref || p.dir == Dir::ConstRef) { BX* b = bind(e, ps, pt); Signal* t; u32 lf, w; i64 ls; bool part; if (!sigRef(b, t, lf, ls, w, part)) { err(l, "ref port '%s' must be connected to a variable", y->name->c_str()); return; } if (!tyEquiv(b->ty, pt)) err(l, "ref port '%s' type mismatch", y->name->c_str()); link(sg, t, lf, ls, w, part); return; }
-  BX* b = bind(e, ps, pt); if (p.dir == Dir::Out && opt.gen <= 2005 && regDriven(b, l)) return;
+  BX* b = bind(e, ps, pt); if (p.dir == Dir::Out && opt.gen <= 2005 && regDriven(b, l)) return; if (p.dir == Dir::Out) { noteW(contW, b, l); BX* q = b; while (!q->k.empty()) q = q->k[0]; if (q->op == BO::Sig && q->sym && q->sym->isConst && q->sym->k == Symbol::Var) { err(l, "'%s' is a constant and cannot be connected to output port '%s'", q->sym->name->c_str(), y->name->c_str()); return; } }
+  { Type *dt = p.dir == Dir::Out ? b->ty : pt, *st = p.dir == Dir::Out ? pt : b->ty; if ((p.dir == Dir::Out || p.dir == Dir::In) && !isArr && dt->k == Type::Enum && st->bits() && !tyEquiv(dt, st)) { err(l, "port '%s': cannot convert %s to %s without a cast", y->name->c_str(), tyName(st).c_str(), tyName(dt).c_str()); return; } }
   if (b->op == BO::TypeR || b->op == BO::ScopeR) { err(l, "invalid connection for port '%s'", y->name->c_str()); return; }
   if (isArr) {   // 인스턴스 배열: 연결을 나눠 가진다
     if (b->ty->k == Type::Fixed && b->ty->count() == c->connN && (pt->k != Type::Fixed || !tyEquiv(b->ty, pt))) { i64 i = b->ty->l <= b->ty->r ? b->ty->l + c->connIdx : b->ty->l - c->connIdx; b = sel(b, mkConst(Value::mkInt(32, (u64)i), tyInteger, l), l); }
@@ -509,7 +514,7 @@ void Elab::run() {
   for (auto& c : pendTran) tran(c.s, c.l, c.r, nullptr, T::kw_tran, c.loc, true);
   for (Scope* s : pkgOrder) bindBodies(s); bindBodies(unit); for (Scope* s : tops) bindBodies(s);
   size_t ci = 0; while (ci < classes.size() || !fnQueue.empty()) { if (ci < classes.size()) { queueBodies(classes[ci++]); continue; } FuncInfo* f = fnQueue.back(); fnQueue.pop_back(); try { compileFn(f); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
-  if (diag.errors) return;
+  checkMixed(); if (diag.errors) return;
   finishNets();
 }
 void Elab::elabTask(Scope* s, Item* it) {

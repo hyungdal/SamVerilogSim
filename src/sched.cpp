@@ -59,7 +59,7 @@ static void releaseTargets(const vector<CaTarget>& t, bool isForce) {
   if (isForce) forceNet(t);
 }
 void Elab::forceStmt(CodeGen& g, ast::Stmt* st) {
-  SrcLoc l = st->loc; bool isF = st->k == ast::SK::Force || st->k == ast::SK::Release, on = st->k == ast::SK::Force || st->k == ast::SK::ProcAssign; const char* what = isF ? "force" : "assign"; BX* lv = bind(st->e, g.sc); if (!isLv(lv)) { err(l, "invalid %s target", what); throw CompileError{}; }
+  SrcLoc l = st->loc; bool isF = st->k == ast::SK::Force || st->k == ast::SK::Release, on = st->k == ast::SK::Force || st->k == ast::SK::ProcAssign; const char* what = isF ? "force" : "assign"; BX* lv = bind(st->e, g.sc); if (!isLv(lv)) { err(l, "invalid %s target", what); throw CompileError{}; } { BX* q = lv; while (!q->k.empty()) q = q->k[0]; if (on && q->sym && q->sym->isConst && q->sym->k == Symbol::Var) { err(l, "'%s' is a constant and cannot be assigned", q->sym->name->c_str()); throw CompileError{}; } }
   auto* f = new ForceStmt; f->isForce = isF; f->w = lv->ty->w; f->isInt = lv->ty->bits(); vector<BX*> t; lvTargets(lv, t); u32 off = lv->ty->w;
   auto outside = [](BX* b) { for (; !b->k.empty(); b = b->k[0]) { if (b->op == BO::Elem && b->k[0]->ty->k == Type::Fixed && b->k[1]->isConst) { if (b->k[1]->cv.hasX()) return true; i64 i = b->k[0]->ty->pos(b->k[1]->cv.toI64(b->k[1]->ty->sg)); if (i < 0 || i >= (i64)b->k[0]->ty->count()) return true; } else if (b->op == BO::Sel && b->k.size() == 1 && (b->n + b->sw <= 0 || b->n >= (i64)b->k[0]->ty->w)) return true; } return false; };
   std::function<void(BX*, u32)> add = [&](BX* b, u32 o) {

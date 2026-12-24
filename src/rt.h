@@ -180,7 +180,7 @@ struct MboxObj : Obj { std::deque<Value> q; i64 bound = 0; std::deque<ThreadRef>
 struct ArgInfo { Atom name; Type* ty; ast::Dir dir; Symbol* sym; ast::Expr* init; };
 struct FuncInfo {
   Atom name; Scope* scope = nullptr; ast::FuncDecl* decl = nullptr; Type* ret = nullptr; vector<ArgInfo> args; bool isTask = false, automatic_ = false, isStatic = false, isVirtual = false, sigDone = false, compiling = false, compiled = false;
-  Code* code = nullptr; FrameInfo* fi = nullptr; ClassType* cls = nullptr; Symbol* retSym = nullptr; Scope* body = nullptr; vector<struct BX*> reads; int vidx = -1; bool isCtor = false, inFlight = false; int depth = 0;
+  Code* code = nullptr; FrameInfo* fi = nullptr; ClassType* cls = nullptr; Symbol* retSym = nullptr; Scope* body = nullptr; vector<struct BX*> reads; int vidx = -1; bool isCtor = false, inFlight = false; ast::Expr* hier = nullptr; int depth = 0;
   void (*native)(struct Thread*, Frame*, Value*) = nullptr;   // 내장/DPI 함수
 };
 

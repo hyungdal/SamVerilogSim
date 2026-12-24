@@ -95,15 +95,16 @@ void Parser::moduleItems(vector<Item*>& items, T close) {
 }
 
 void Parser::paramPorts(vector<VarDecl*>& ps) {   // #( ... )
-  need(T::LParen); if (accept(T::RParen)) return;
-  bool local = false; TypeSpec* ty = nullptr; bool isType = false;
+  need(T::LParen); if (is(T::RParen)) { reqSV(loc(), "an empty parameter port list"); p++; return; }
+  bool local = false; TypeSpec* ty = nullptr; bool isType = false; T restr = T::Eof; bool first = true;
   do {
+    bool kw = is(T::kw_parameter) || is(T::kw_localparam); if (first && !kw) reqSV(loc(), "a parameter port without the 'parameter' keyword"); first = false;
     if (accept(T::kw_parameter)) { local = false; ty = nullptr; isType = false; } else if (accept(T::kw_localparam)) { local = true; ty = nullptr; isType = false; }
-    if (is(T::kw_type) && at(1).k != T::LParen) { p++; isType = true; if (is(T::kw_enum) || is(T::kw_struct) || is(T::kw_union) || is(T::kw_class)) p++; ty = nullptr; }
+    if (is(T::kw_type) && at(1).k != T::LParen) { p++; isType = true; restr = T::Eof; if (is(T::kw_enum) || is(T::kw_struct) || is(T::kw_union) || is(T::kw_class)) { restr = cur().k; p++; } ty = nullptr; }
     else if (!isType || isTypeKw(cur().k) || looksLikeDecl(p)) {
-      if (isTypeKw(cur().k) || is(T::LBrack) || is(T::kw_signed) || is(T::kw_unsigned) || is(T::kw_virtual) || (is(T::Ident) && looksLikeDecl(p))) { ty = dataType(true); isType = false; }
+      if (isTypeKw(cur().k) || is(T::LBrack) || is(T::kw_signed) || is(T::kw_unsigned) || is(T::kw_virtual) || (is(T::Ident) && looksLikeDecl(p))) { if (!kw) { if (is(T::LBrack) || is(T::kw_signed) || is(T::kw_unsigned)) errorAt(loc(), "a parameter port with an implicit type needs the 'parameter' keyword"); else reqSV(loc(), "a parameter port without the 'parameter' keyword"); } ty = dataType(true); isType = false; }
     }
-    VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident("parameter name"); v->isParam = true; v->isLocalParam = local; v->isParamPort = true; v->isTypeParam = isType; v->type = ty;
+    VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident("parameter name"); v->isParam = true; v->isLocalParam = local; v->isParamPort = true; v->isTypeParam = isType; v->restrict_ = restr; v->type = ty;
     v->dims = unpackedDims();
     if (accept(T::Assign)) { if (isType) v->typeInit = dataType(false); else v->init = minTypMax(true); }
     else if (local) errorAt(v->loc, "localparam '%s' has no value", v->name->c_str()); else reqSV(v->loc, "a parameter without a default value");
@@ -113,11 +114,11 @@ void Parser::paramPorts(vector<VarDecl*>& ps) {   // #( ... )
 }
 void Parser::paramDecl(vector<Item*>& items) {
   bool local = is(T::kw_localparam); SrcLoc l = loc(); p++;
-  bool isType = false; TypeSpec* ty = nullptr;
-  if (is(T::kw_type) && at(1).k != T::LParen) { p++; isType = true; if (is(T::kw_enum) || is(T::kw_struct) || is(T::kw_union) || is(T::kw_class)) p++; }
+  bool isType = false; TypeSpec* ty = nullptr; T restr = T::Eof;
+  if (is(T::kw_type) && at(1).k != T::LParen) { p++; isType = true; restr = T::Eof; if (is(T::kw_enum) || is(T::kw_struct) || is(T::kw_union) || is(T::kw_class)) { restr = cur().k; p++; } }
   else if (isTypeKw(cur().k) || is(T::LBrack) || is(T::kw_signed) || is(T::kw_unsigned) || is(T::kw_virtual) || looksLikeDecl(p)) ty = dataType(true);
   do {
-    VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident("parameter name"); v->isParam = true; v->isLocalParam = local; v->isTypeParam = isType; v->type = ty; v->dims = unpackedDims();
+    VarDecl* v = new VarDecl; v->loc = loc(); v->name = ident("parameter name"); v->isParam = true; v->isLocalParam = local; v->isTypeParam = isType; v->restrict_ = restr; v->type = ty; v->dims = unpackedDims();
     if (accept(T::Assign)) { if (isType) v->typeInit = dataType(false); else v->init = minTypMax(true); }
     else if (local || !isType) errorAt(v->loc, "parameter '%s' has no value", v->name->c_str());
     Item* it = mkI(IK::Var, l); it->name = v->name; it->var = v; items.push_back(it);
@@ -171,8 +172,9 @@ void Parser::nonAnsiPorts(ModuleDecl* m) { { size_t q = p, d = 1; while (toks[q]
     else if (accept(T::Dot)) { pt.name = ident(); pt.explicitName = true; need(T::LParen); if (!is(T::RParen)) pt.e = expr(); need(T::RParen); m->ports.push_back(pt); }
     else { pt.e = postfix(primary()); if (pt.e->k == EK::Ident) pt.name = pt.e->name; else if (pt.e->k != EK::Concat && pt.e->k != EK::Index && pt.e->k != EK::PartSel) fatalAt(pt.loc, "syntax error in port list"); m->ports.push_back(pt); }
     if (accept(T::Comma)) continue;
-    need(T::RParen); return;
+    need(T::RParen); break;
   }
+  for (size_t i = 0; i < m->ports.size(); i++) for (size_t j = 0; j < i; j++) if (m->ports[i].name && m->ports[i].name == m->ports[j].name && (m->ports[i].explicitName || m->ports[j].explicitName)) { errorAt(m->ports[i].loc, "port name '%s' is used twice", m->ports[i].name->c_str()); break; }
 }
 void Parser::portDecl(vector<Item*>& items) {   // 비ANSI 방향 선언
   T d = cur().k; p++; Dir dir = d == T::kw_input ? Dir::In : d == T::kw_output ? Dir::Out : d == T::kw_inout ? Dir::InOut : Dir::Ref;
@@ -254,7 +256,7 @@ vector<PortConn> Parser::connections() {
   bool named = is(T::Dot) || is(T::DotStar);
   for (;;) {
     PortConn c; c.loc = loc();
-    if (accept(T::DotStar)) { c.star = true; v.push_back(c); }
+    if (accept(T::DotStar)) { for (auto& o : v) if (o.star) errorAt(c.loc, "only one '.*' is allowed in a port connection list"); c.star = true; v.push_back(c); }
     else if (is(T::Dot)) {
       if (!named) fatalAt(loc(), "cannot mix positional and named port connections");
       p++; c.name = ident("port name");
@@ -277,7 +279,7 @@ void Parser::instance(vector<Item*>& items) {
   do {
     InstDecl d; d.loc = loc();
     if (is(T::Ident)) { d.name = ident(); d.dims = unpackedDims(); }
-    if (is(T::LParen) || !d.name) d.conns = connections();
+    if (is(T::LParen) || !d.name) d.conns = connections(); else if (d.dims.empty()) errorAt(d.loc, "instance '%s' needs a port list in parentheses", d.name->c_str());
     it->insts.push_back(d);
   } while (accept(T::Comma));
   need(T::Semi); items.push_back(it);
@@ -365,7 +367,7 @@ void Parser::moduleItem(vector<Item*>& items, bool gen) {
     }
     case T::kw_defparam: { p++; Item* it = mkI(IK::Defparam, l); do { Expr* lv = postfix(primary()); need(T::Assign); it->assigns.push_back({lv, minTypMax(false)}); } while (accept(T::Comma)); need(T::Semi); items.push_back(it); return; }
     case T::kw_always: case T::kw_always_comb: case T::kw_always_ff: case T::kw_always_latch: case T::kw_initial: case T::kw_final: {
-      p++; Item* it = mkI(t == T::kw_initial ? IK::Initial : t == T::kw_final ? IK::Final : IK::Always, l); it->kw = t; it->body = stmt(); items.push_back(it); return; }
+      p++; Item* it = mkI(t == T::kw_initial ? IK::Initial : t == T::kw_final ? IK::Final : IK::Always, l); it->kw = t; if (is(T::Semi)) reqSV(loc(), "a null statement here"); it->body = stmt(); items.push_back(it); return; }
     case T::kw_generate: { if (gen || genDepth) errorAt(l, "generate regions cannot be nested"); p++; while (!accept(T::kw_endgenerate)) { if (is(T::Eof)) unexpected("'endgenerate'"); if (is(T::kw_begin)) items.push_back(genBody()); else moduleItem(items, true); } return; }
     case T::kw_begin: items.push_back(genBody()); if (!gen) errorAt(l, "begin/end block outside a generate construct"); return;
     case T::kw_if: items.push_back(genIf()); return;
@@ -930,7 +932,7 @@ ModuleDecl* Parser::primitiveDecl() {
     else if (accept(T::kw_initial)) { ident(); need(T::Assign); Expr* e = primary(); const string& v = *e->name; m->udpHasInit = true; m->udpInit = v.back() == '1' ? 1 : v.back() == '0' ? 0 : 2; need(T::Semi); }
     else unexpected("'table'");
   }
-  p++; m->udpSeq = reg;
+  p++; m->udpSeq = reg; if (m->udpHasInit && !reg) errorAt(m->loc, "only a primitive with a reg output can have an initial value"); if (is(T::kw_endtable)) errorAt(loc(), "the table of a primitive cannot be empty");
   for (size_t i = 0; i < m->ports.size(); i++) { auto it = dirs.find(m->ports[i].name); if (it == dirs.end() || (i == 0) != (it->second == 2)) errorAt(m->ports[i].loc, "primitive port '%s': the first port must be the only output", m->ports[i].name->c_str()); }
   while (!is(T::kw_endtable)) {
     UdpRow r; r.loc = loc(); vector<string> f(1);

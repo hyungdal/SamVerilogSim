@@ -9,7 +9,7 @@ import run_ivtest as r
 
 def look(n, st, t, a):
     args = ["-D__ICARUS__"] + (["-D__ICARUS_UNSIZED__"] if t["list"] == "vvp" else []) + t["args"] + (["-s", t["top"]] if t["top"] else [])
-    if not any(x.startswith("-g") for x in args) and t["list"] == "vlg": args.insert(0, "-g2005")
+    if not any(r.GEN.match(x) for x in args): args.insert(0, "-g2005")
     rc, out, err = r.run([os.path.join(r.ROOT, "build/vsim")] + (["--compile-only"] if t["type"] in ("CO", "CN", "CE") else []) + args + [t["src"]] + t["rargs"], r.IVT, 10)
     o = (err + out).splitlines(); s = [f"== {n} {st} {t['type']} {' '.join(t['args'])}"]
     if a.s and st != "COMPILE":

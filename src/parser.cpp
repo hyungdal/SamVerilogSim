@@ -303,7 +303,7 @@ Expr* Parser::postfix(Expr* e, bool noParams) {
         if (e->k != EK::Call && e->k != EK::Member && e->k != EK::Ident && e->k != EK::Scope) return e;
         Expr* cal = e->k == EK::Call ? e->a[0] : e;
         bool rnd = cal->name && *cal->name == "randomize";
-        if (noWith && !rnd) return e;
+        if (noWith && !rnd) return e; if (e->with) fatalAt(l, "a method call can have only one 'with' clause");
         if (e->k != EK::Call && (rnd || e->k == EK::Member)) { Expr* c = mk(EK::Call, e->loc); c->a = {e}; e = c; }
         p++;
         if (rnd) {
@@ -325,7 +325,7 @@ void Parser::callArgs(Expr* c) {
     for (;;) {
       if (is(T::Dot) && at(1).k == T::Ident && at(2).k == T::LParen) {
         p++; Atom n = ident(); p++; c->argNames.resize(c->a.size() - 1); c->argNames.push_back(n); c->a.push_back(is(T::RParen) ? nullptr : exprOrType()); need(T::RParen);
-      } else if (is(T::Comma) || is(T::RParen)) { c->a.push_back(nullptr); }
+      } else if (is(T::Comma) || is(T::RParen)) { if (!c->argNames.empty()) fatalAt(loc(), "positional argument after named argument"); c->a.push_back(nullptr); }
       else {
         if (!c->argNames.empty()) { fatalAt(loc(), "positional argument after named argument"); }
         if (is(T::kw_posedge) || is(T::kw_negedge) || is(T::kw_edge)) c->a.push_back(eventExpr());   // $past의 클럭 인자 등
@@ -571,7 +571,6 @@ Stmt* Parser::block(T close, Stmt* s) {   // begin/fork 다음부터
   while (!closing()) {
     if (is(T::Eof)) unexpected(close == T::kw_end ? "'end'" : "'join'");
     if (isBlockDecl()) { if (!declOk) errorAt(loc(), "declaration must precede statements in a block"); if (!s->label) reqSV(loc(), "a declaration in an unnamed block"); blockDecl(s->decls, s->items); continue; }
-    if (is(T::Semi) && declOk) { p++; continue; }
     declOk = false; s->body.push_back(stmt());
   }
   s->op = cur().k; p++;
@@ -658,6 +657,7 @@ Stmt* Parser::stmt1() {
     case T::kw_randsequence: return randSequence();
     case T::kw_for: {
       p++; Stmt* s = mkS(SK::For, l); need(T::LParen);
+      if (is(T::Semi) && opt.gen < 2012) errorAt(loc(), "a for loop without an initialization needs IEEE 1800-2012");
       if (!is(T::Semi)) {
         if (isBlockDecl()) {
           accept(T::kw_var); TypeSpec* ty = nullptr;
@@ -667,7 +667,7 @@ Stmt* Parser::stmt1() {
           } while (accept(T::Comma));
         } else do s->body.push_back(assignOrCall(false)); while (accept(T::Comma));
       }
-      need(T::Semi); if (!is(T::Semi)) s->e = expr(); need(T::Semi);
+      need(T::Semi); if (!is(T::Semi)) s->e = expr(); else if (opt.gen < 2012) errorAt(loc(), "a for loop without a condition needs IEEE 1800-2012"); need(T::Semi); if (is(T::RParen) && opt.gen < 2012) errorAt(loc(), "a for loop without a step needs IEEE 1800-2012");
       Stmt* st = mkS(SK::Block, l);
       if (!is(T::RParen)) do st->body.push_back(assignOrCall(false)); while (accept(T::Comma));
       s->s2 = st; need(T::RParen); s->s1 = stmtOrNull(); return s;

@@ -101,7 +101,7 @@ Type* Elab::applyDim(Type* t, const Dim& d, Scope* s, bool packed) {
     case Dim::Unsized: if (packed) { err(l, "packed dimension must have a range"); return t; } return tyArr(Type::Dyn, t);
     case Dim::Queue: { if (packed) { err(l, "packed dimension must have a range"); return t; } i64 mx = -1; if (d.l) { mx = constInt(d.l, s); if (mx < 0) err(l, "queue bound must not be negative"); mx++; } return tyArr(Type::Queue, t, 0, 0, nullptr, mx); }
     case Dim::AssocStar: return tyArr(Type::Assoc, t);
-    case Dim::AssocType: return tyArr(Type::Assoc, t, 0, 0, type(d.t, s));
+    case Dim::AssocType: { Type* k = type(d.t, s); if (k->isReal()) { err(d.t->loc, "an associative array cannot have a real index type"); throw CompileError{}; } return tyArr(Type::Assoc, t, 0, 0, k); }
   }
   return t;
 }
@@ -246,7 +246,7 @@ Symbol* Elab::findMember(ClassType* c, Atom n) {
   return nullptr;
 }
 bool ordered(const Symbol* y) {   // 쓰기 전에 선언해야 하는 종류 (6.5). 함수, task, 인스턴스, 블록 이름은 뒤에서 선언해도 된다
-  switch (y->k) { case Symbol::Var: case Symbol::Net: case Symbol::Param: case Symbol::Specparam: case Symbol::EnumC: case Symbol::TypeS: case Symbol::NetType: case Symbol::Local: case Symbol::ClassS: case Symbol::Genvar: case Symbol::Let: return true; default: return false; }
+  switch (y->k) { case Symbol::Var: case Symbol::Net: case Symbol::Param: case Symbol::Specparam: case Symbol::EnumC: case Symbol::TypeS: case Symbol::NetType: case Symbol::Local: case Symbol::ClassS: case Symbol::GateS: case Symbol::Genvar: case Symbol::Let: return true; default: return false; }
 }
 Symbol* Elab::quietFind(Scope* s, Atom n, SrcLoc at) { bool q = quietBind; quietBind = true; Symbol* y = find(s, n, false, at); quietBind = q; return y; }
 Symbol* Elab::find(Scope* s, Atom n, bool hier, SrcLoc at, bool wantType) {   // at이 있으면 그 뒤에 선언된 이름은 건너뛴다
@@ -296,6 +296,7 @@ void Elab::resolve(Symbol* y) {
       VarDecl* v = y->vd;
       if (v->isTypeParam) {
         if (y->hasOvr && y->ovrTy) y->ty = y->ovrTy; else if (y->hasOvr && y->ovrE) { y->ty = typeOfExprName(y->ovrE, y->ovrSc, false); if (!y->ty) y->ty = tyLogic; } else if (v->typeInit) y->ty = type(v->typeInit, y->sc, true); else { err(y->loc, "type parameter '%s' has no value", y->name->c_str()); y->ty = tyLogic; }
+        if (v->restrict_ != T::Eof) { const Type* q = y->ty; bool st = q->k == Type::Struct || q->k == Type::PStruct, ok = v->restrict_ == T::kw_enum ? q->k == Type::Enum : v->restrict_ == T::kw_struct ? st && !q->isUnion : v->restrict_ == T::kw_union ? st && q->isUnion : q->k == Type::Class; if (!ok) err(y->hasOvr && y->ovrE ? y->ovrE->loc : y->loc, "type parameter '%s' needs a %s type but got %s", y->name->c_str(), tokName(v->restrict_), tyName(q).c_str()); }
         break; }
       Type* t = nullptr; bool implicitSign = false;
       if (v->type && (v->type->k != TypeSpec::Implicit || !v->type->packed.empty())) t = type(v->type, y->sc); else if (v->type && v->type->sign) implicitSign = true;
@@ -326,7 +327,7 @@ void Elab::resolve(Symbol* y) {
       if (net) { g->flags |= SF_NET; g->netKind = v ? (y->vd2 && y->vd2->net != T::Eof ? y->vd2->net : v->net) : T::kw_wire; if (g->netKind == T::Eof) g->netKind = T::kw_wire; g->v = defValZ(t); netSigs.push_back(g); } else g->v = defVal(t);
       break; }
     case Symbol::Local: y->ty = typeDims(type(y->vd->type, y->sc), y->vd->dims, y->sc, false); break;
-    case Symbol::Prop: y->ty = typeDims(type(y->vd->type, y->sc), y->vd->dims, y->sc, false); if (y->isStatic && !y->sig) { Signal* g = new Signal; g->ty = y->ty; g->sym = y; g->v = defVal(y->ty); y->sig = g; if (y->vd->init) { if (running) { Value v; y->state = 2; lower(assignConv(bind(y->vd->init, y->sc, y->ty), y->ty, y->loc))->evv(nullptr, v); g->v = v; } else inits.push_back({y, y->sc}); } } break;
+    case Symbol::Prop: y->ty = typeDims(type(y->vd->type, y->sc), y->vd->dims, y->sc, false); if (y->isStatic && !y->sig) { Signal* g = new Signal; g->ty = y->ty; g->sym = y; g->v = defVal(y->ty); y->sig = g; if (y->vd->init) { struct K { bool &r, o; ~K() { r = o; } } k{noThis, noThis}; if (running) noThis = true; if (running) { Value v; y->state = 2; lower(assignConv(bind(y->vd->init, y->sc, y->ty), y->ty, y->loc))->evv(nullptr, v); g->v = v; } else inits.push_back({y, y->sc}); } } break;
     case Symbol::TypeS: y->ty = type(y->ts, y->sc); if (y->dims && !y->dims->empty()) y->ty = typeDims(y->ty, *y->dims, y->sc, false);
       if (!y->ty->name && (y->ty->k == Type::Enum || y->ty->k == Type::Struct || y->ty->k == Type::PStruct) && (!y->dims || y->dims->empty())) y->ty->name = y->name; break;
     case Symbol::NetType: y->ty = type(y->ts, y->sc); break;
@@ -334,5 +335,7 @@ void Elab::resolve(Symbol* y) {
     case Symbol::Func: sig(y->fn); break;
     default: break;
   }
+  if (y->k == Symbol::Var && y->ty->k == Type::VIf && y->sc && (y->sc->k == Scope::Interface || (y->isPort && y->sc->k == Scope::Module))) err(y->loc, "a virtual interface cannot be %s", y->isPort ? "a port" : "an interface item");   // 25.9
+  if (y->k == Symbol::Net && !opt.xtypes && !(y->ty->bits() && y->ty->four) && !y->ty->aggr()) err(y->loc, "net '%s' needs a 4-state type", y->name->c_str());
   y->state = 2; saveD.swap(dollar);
 }
