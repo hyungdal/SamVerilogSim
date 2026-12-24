@@ -68,20 +68,19 @@ FuncInfo* Elab::findFunc(ClassType* c, Atom n) { Symbol* y = findMember(c, n); r
 bool Elab::isSub(const ClassType* a, const ClassType* b) {
   for (; a; a = a->base) { if (a == b) return true; if (a->layout == 0) layout(const_cast<ClassType*>(a)); for (ClassType* i : a->ifaces) if (isSub(i, b)) return true; } return false;
 }
-ClassType* Elab::builtinClass(const char*) { return nullptr; }
 
 // ---------------------------------------------------------------- 생성자와 객체
 static Expr* superNew(Stmt* s) { if (!s || s->k != SK::Expr || !s->e) return nullptr; Expr* e = s->e; Expr* c = e->k == EK::Call ? e->a[0] : e; return c && c->k == EK::Member && c->name == aNew && c->a[0]->k == EK::Super ? e : nullptr; }
 bool Elab::isSuperNew(Stmt* s) { return superNew(s) != nullptr; }
 void Elab::ctorPrologue(CodeGen& g, FuncInfo* f) {   // 기반 생성자를 먼저 부르고, 이 클래스의 속성을 선언 순서대로 초기화한다 (8.7)
   ClassType* c = f->cls; if (c->layout == 0) layout(c); SrcLoc l = f->decl->loc; Expr* e = f->decl->body.empty() ? nullptr : superNew(f->decl->body[0]);
+  if (c->base) { if (c->base->layout == 0) layout(c->base); if (FuncInfo* b = c->base->ctor) checkAccess(b->decl->isLocal, false, b->cls, "new", c->scope, l); }
   if (e || c->base) {
     if (!e || e->k != EK::Call) { Expr* q = new Expr; q->k = EK::Super; q->loc = l; Expr* m = new Expr; m->k = EK::Member; m->loc = l; m->name = aNew; m->a = {q}; Expr* n = new Expr; n->k = EK::Call; n->loc = l; n->a = {m}; if (!e) for (Expr* a : c->decl->baseArgs) n->a.push_back(a); e = n; } else if (c->decl->hasBaseArgs) err(l, "super.new() cannot be called when the 'extends' clause has arguments");
     callStmt(g, e, false); }
   for (Symbol* y : c->scope->order) if (y->k == Symbol::Prop && !y->isStatic && y->vd->init) { try { resolve(y); BX* t = mk(BO::This, c->ty, y->loc); BX* b = mk(BO::Prop, y->ty, y->loc, {t}); b->n = y->idx; b->sym = y; assignBX(g, b, assignConv(bind(y->vd->init, c->scope, y->ty), y->ty, y->loc, "initialization"), y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
 }
-ClassObj::~ClassObj() {}
-static ClassObj* newObj(ClassType* c) {
+ClassObj* newObj(ClassType* c) {
   if (!c->initReady) { for (Symbol* y : c->props) { gElab->resolve(y); c->propInit.push_back(y->ty->k == Type::Event || y->ty->aggr() ? Value() : defVal(y->ty)); } c->initReady = true; }
   ClassObj* o = new ClassObj; o->otype = OT_CLASS; o->cls = c; o->id = ++c->objSeq; o->p = c->propInit; for (size_t i = 0; i < o->p.size(); i++) if (o->p[i].k == VK::None) o->p[i] = defVal(c->props[i]->ty); return o;
 }
@@ -89,5 +88,5 @@ void NewEx::evv(Frame* f, Value& o) {
   Value h = Value::mkObj(newObj(cls)); if (ctor) { FuncInfo* t; Frame* c = ctor->enter(f, t, (ClassObj*)h.o); callFunction(t, c); ctor->leave(f, c, t); release(c); } o = std::move(h);
 }
 void NewCopyEx::evv(Frame* f, Value& o) {   // 얕은 복사: 속성은 복사하고 핸들은 같은 객체를 가리킨다 (8.12)
-  Value v; const Value* p = e->evp(f, v); if (p->k != VK::Obj || !p->o) nullDeref({}); ClassObj* s = (ClassObj*)p->o; ClassObj* c = new ClassObj; c->otype = OT_CLASS; c->cls = s->cls; c->id = ++s->cls->objSeq; c->p = s->p; o = Value::mkObj(c);
+  Value v; const Value* p = e->evp(f, v); if (p->k != VK::Obj || !p->o) nullDeref({}); ClassObj* s = (ClassObj*)p->o; ClassObj* c = new ClassObj; c->otype = OT_CLASS; c->cls = s->cls; c->id = ++s->cls->objSeq; c->p = s->p; if (s->native) { c->native = s->native; ((Obj*)c->native)->ref++; } o = Value::mkObj(c);
 }

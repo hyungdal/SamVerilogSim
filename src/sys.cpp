@@ -52,6 +52,9 @@ int distRandom(int* s, const string& n, int a, int b) {
 static u64 mix(u64 x) { x += 0x9e3779b97f4a7c15ull; x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ull; x = (x ^ (x >> 27)) * 0x94d049bb133111ebull; return x ^ (x >> 31); }
 static u64 rootRng = 0;
 u64* curRng() { Thread* t = sim.cur; if (!t) { if (!rootRng) rootRng = mix(opt.seed + 12345); return &rootRng; } if (!t->rngInit) { t->rngInit = true; if (t->parent) { Thread* c = sim.cur; sim.cur = t->parent; u64* p = curRng(); sim.cur = c; *p += 0x9e3779b97f4a7c15ull; t->rng = mix(*p ^ 0x5555); } else { static u64 n = 0; t->rng = mix(opt.seed + 777 + ++n * 1000003); } } return &t->rng; }
+u64 seedRng(u32 seed) { return mix((u64)seed ^ 0x51ed2701a3b4c5d6ull); }
+string rngText(u64 r) { return strf("%016llx", (unsigned long long)r); }
+bool rngFrom(const string& s, u64& r) { char* e; if (s.size() != 16) return false; r = strtoull(s.c_str(), &e, 16); return !*e; }
 u32 rtRandom() { u64* r = curRng(); *r += 0x9e3779b97f4a7c15ull; return (u32)(mix(*r) >> 32); }
 
 // ---------------------------------------------------------------- 결과를 변수에 저장
@@ -157,6 +160,7 @@ void Monitor::later() {   // 처음 바뀐 때에 예약해 $strobe와의 순서
 static const std::unordered_set<string> ignored = {"$assertoff", "$asserton", "$assertkill", "$assertcontrol", "$assertpasson", "$assertpassoff", "$assertfailon", "$assertfailoff", "$assertnonvacuouson", "$assertvacuousoff", "$dumplimit", "$dumpflush", "$set_coverage_db_name", "$load_coverage_db", "$dumpports", "$dumpportson", "$dumpportsoff", "$dumpportsall", "$dumpportslimit", "$dumpportsflush", "$fsdbDumpfile", "$fsdbDumpvars", "$vcdpluson", "$log", "$nolog", "$key", "$nokey", "$showvariables", "$showscopes", "$reset"};
 static char baseOf(const string& n, const char* stem) { size_t k = strlen(stem); if (n.size() == k) return 'd'; char c = n[k]; return n.size() == k + 1 && (c == 'b' || c == 'h' || c == 'o') ? c : 0; }
 void Elab::sysTask(CodeGen& g, Expr* e) {
+  if ((*e->name)[1] == '_') { vector<BX*> k; if (preludeType(*e->name, k, g.sc)) { stdTask(g, e); return; } }
   const string n = *e->name; SrcLoc l = e->loc; Scope* s = g.sc; vector<Expr*> av = e->a; if (av.size() == 1 && !av[0]) av.clear(); size_t na = av.size();
   auto put = [&](std::function<int(Frame*, Thread*)> fn) { auto* t = new FnTask; t->loc = l; t->sc = s; t->fn = std::move(fn); emit(g, Op::Sys, l).p = t; };
   auto need = [&](size_t lo, size_t hi) { if (na < lo || na > hi) { err(l, "%s: wrong number of arguments", n.c_str()); throw CompileError{}; } }; auto B = [&](size_t i) -> BX* { if (!av[i]) { err(l, "%s: argument %zu is missing", n.c_str(), i + 1); throw CompileError{}; } return bind(av[i], s); };

@@ -117,7 +117,7 @@ struct Ex {   // 식
 };
 using Bits = vector<u8>;   // MSB 먼저, 원소는 0,1,2(z),3(x)
 void packBits(const Value& v, const Type* t, Bits& o); void unpackBits(const Bits& b, size_t& pos, const Type* t, Value& o, bool rest); void bitsToWords(const Bits& b, u32 w, u64* d);
-struct RefObj : Obj { Loc l; Value holdV; };   // ref 인자
+struct RefObj : Obj { Loc l; Value holdV; const Type* ty = nullptr; };   // ref 인자
 extern Loc* gLhs;                         // 복합 대입에서 평가 중인 좌변
 Value* subValue(Signal* s, u32 leaf, const Type* t);
 struct IdxEv { Ex* e = nullptr; bool sg = false; u32 w = 0; bool get(Frame* f, i64& o) const; };
@@ -174,9 +174,8 @@ struct DynWait : Waiter {   // 동적 등록된 대기
 enum : u8 { OT_CLASS = 1, OT_EVENT, OT_MAILBOX, OT_SEMAPHORE, OT_PROCESS, OT_SCOPE, OT_COVER, OT_OTHER };
 struct ClassObj : Obj { ClassType* cls; vector<Value> p; struct RandState* rs = nullptr; void* native = nullptr; u64 id = 0; ~ClassObj(); };
 struct EventObj : Obj { vector<ThreadRef> waiting; u64 trigTime = ~0ull, count = 0; };
-struct ProcObj : Obj { Thread* t = nullptr; u32 done = 0; vector<ThreadRef> waiting; TS last = TS::Running; u64 rng = 0; };
-struct SemObj : Obj { i64 count = 0; struct W { ThreadRef t; i64 n; }; std::deque<W> q; };
-struct MboxObj : Obj { std::deque<Value> q; i64 bound = 0; std::deque<ThreadRef> getters, putters; };
+struct ProcObj : Obj { Thread* t = nullptr; vector<ThreadRef> waiting; TS last = TS::Running; u64 rng = 0; Value obj; };   // obj: process 객체. 스레드가 끝나면 놓는다
+ClassObj* newObj(ClassType* c); void killSelf();
 
 struct ArgInfo { Atom name; Type* ty; ast::Dir dir; Symbol* sym; ast::Expr* init; };
 struct FuncInfo {

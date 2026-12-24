@@ -13,7 +13,6 @@ void Elab::clkDrive(CodeGen&, BX*, BX*, SrcLoc l) { NYI(l, "clocking drive"); }
 void Elab::cycleDelay(CodeGen&, Expr*, SrcLoc l) { NYI(l, "cycle delay"); }
 BX* Elab::seqMethod(Symbol*, Atom, Scope*, SrcLoc l) { NYI(l, "sequence method"); }
 BX* Elab::sampledFn(Expr* e, Scope*, BX*) { NYI(e->loc, "sampled value function"); }
-Type* Elab::preludeType(const string&, vector<BX*>&, Scope*) { return nullptr; }
 Type* Elab::covergroupType(Symbol* y) { NYI(y->loc, "covergroup"); }
 BX* Elab::coverMethod(BX* o, const string&, Expr*, Scope*) { NYI(o->loc, "covergroup"); }
 BX* Elab::newCover(Type*, Expr* e, Scope*) { NYI(e->loc, "covergroup"); }
@@ -22,7 +21,6 @@ void Elab::bindClocking(Symbol* y) { NYI(y->loc, "clocking block"); }
 void Elab::randSeq(CodeGen&, Stmt* s) { NYI(s->loc, "randsequence"); }
 Ex* Elab::lowerRandomize(BX* b) { NYI(b->loc, "randomize"); }
 Ex* Elab::lowerSampled(BX* b) { warnAt(b->loc, "$sampled is not supported yet and returns the current value"); return lower(b); }
-Ex* Elab::lowerSys2(BX*) { return nullptr; }
 void Elab::bindDpi(FuncInfo* f) { NYI(f->decl->loc, "DPI import"); }
 void Elab::waitOrder(CodeGen&, Stmt* s) { NYI(s->loc, "wait_order"); }
 void Elab::assertStmt(CodeGen& g, Stmt* st) {   // 즉시 어서션

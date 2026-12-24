@@ -180,7 +180,7 @@ void threadDone(Thread* t, TS how) {
   if (ForkRec* r = t->fork) { t->fork = nullptr; if (--r->left == 0) wake({r->parent, r->gen}); if (--r->refs == 0) delete r; }
   if (t->allPrev) t->allPrev->allNext = t->allNext; else sim.all = t->allNext; if (t->allNext) t->allNext->allPrev = t->allPrev; t->allPrev = t->allNext = nullptr;
   Frame* f = t->x.f; t->x.f = nullptr; for (auto& c : t->x.calls) release(c.f); t->x.calls.clear(); if (t->x.ret) { release(t->x.ret); t->x.ret = nullptr; } release(f);
-  if (ProcObj* o = t->proc) { t->proc = nullptr; o->t = nullptr; o->last = how; o->rng = t->rng; vector<ThreadRef> w; w.swap(o->waiting); for (auto& r : w) wake(r); if (o->waiters) wakeAll(o->waiters); if (--o->ref == 0) delete o; }
+  if (ProcObj* o = t->proc) { t->proc = nullptr; o->t = nullptr; o->last = how; o->rng = t->rng; vector<ThreadRef> w; w.swap(o->waiting); for (auto& r : w) wake(r); if (o->waiters) wakeAll(o->waiters); Value h = std::move(o->obj); o->obj = Value(); if (--o->ref == 0) delete o; }
   if (t != sim.cur) sim.threadPool.push_back(t);
 }
 void killThread(Thread* t) { threadDone(t, TS::Killed); }
@@ -209,14 +209,14 @@ static void doDisable(DisableTgt* d, Thread* cur, Exec& cx, u32 curPc) {
 Scope* vifSub(Obj* o, Atom name, SrcLoc loc) { Scope* s = (Scope*)o; Symbol* y = gElab->findIn(s, name); if (!y || !y->scope) { rtFatal("%s: '%s' not found in the interface", locStr(loc).c_str(), name->c_str()); } return y->scope; }
 Frame* CallEx::enter(Frame* f, FuncInfo*& tgt, ClassObj* obj) {
   tgt = fn; Value sv; ClassObj* so = obj;
-  if (self && !obj) { const Value* p = self->evp(f, sv); if (p->k != VK::Obj || (!p->o && (virt || vifName))) nullDeref(loc); if (p != &sv) sv = *p; if (vifName) { Scope* s = (Scope*)sv.o; Symbol* y = gElab->findIn(s, vifName); if (!y || y->k != Symbol::Func) rtFatal("%s: method '%s' not found in the interface", locStr(loc).c_str(), vifName->c_str()); tgt = y->fn; } else { so = (ClassObj*)sv.o; if (virt && fn->vidx >= 0) tgt = so->cls->vt[fn->cls->decl->isInterface ? so->cls->vidx.at(fn->name) : fn->vidx]; } }
+  if (self && !obj) { const Value* p = self->evp(f, sv); if (p->k != VK::Obj || (!p->o && (virt || vifName || nn))) nullDeref(loc); if (p != &sv) sv = *p; if (vifName) { Scope* s = (Scope*)sv.o; Symbol* y = gElab->findIn(s, vifName); if (!y || y->k != Symbol::Func) rtFatal("%s: method '%s' not found in the interface", locStr(loc).c_str(), vifName->c_str()); tgt = y->fn; } else { so = (ClassObj*)sv.o; if (virt && fn->vidx >= 0) tgt = so->cls->vt[fn->cls->decl->isInterface ? so->cls->vidx.at(fn->name) : fn->vidx]; } }
   if (!tgt->compiled && !tgt->compiling) { gElab->compileFn(tgt); if (diag.errors) rtFatal("compilation of '%s' failed", tgt->name->c_str()); }
   if (!tgt->code && !tgt->native) rtFatal("%s: '%s' has no body", locStr(loc).c_str(), tgt->name->c_str());
   Frame* c = newFrame(tgt->fi, nullptr, tgt->isStatic || !tgt->cls ? nullptr : so);
   if (nest) { vector<Value> v(args.size()); for (size_t j = 0; j < args.size(); j++) if (args[j].in) args[j].in->evv(f, v[j]);   // 인자 안에서 같은 static 함수를 부를 수 있어 먼저 다 계산한다
     for (size_t j = 0; j < args.size(); j++) if (args[j].in) { Loc l; Signal* q = tgt->args[j].sym->sig; l.sig = q; l.v = &q->v; l.w = args[j].ty->w; storeVal(l, std::move(v[j])); } return c; }
   for (size_t j = 0; j < args.size(); j++) { CallArg& a = args[j]; Symbol* y = tgt->args[j].sym;
-    if (a.dir == ast::Dir::Ref || a.dir == ast::Dir::ConstRef) { auto* r = new RefObj; r->otype = OT_OTHER; if (a.out) { a.out->loc(f, r->l); if (r->l.hold) r->holdV = Value::mkObj(r->l.hold); } else { a.in->evv(f, r->holdV); r->l.v = &r->holdV; r->l.w = a.ty->w; } c->s[a.slot] = Value::mkObj(r); continue; }
+    if (a.dir == ast::Dir::Ref || a.dir == ast::Dir::ConstRef) { auto* r = new RefObj; r->otype = OT_OTHER; r->ty = a.aty; if (a.out) { a.out->loc(f, r->l); if (r->l.hold) r->holdV = Value::mkObj(r->l.hold); } else { a.in->evv(f, r->holdV); r->l.v = &r->holdV; r->l.w = a.ty->w; } c->s[a.slot] = Value::mkObj(r); continue; }
     if (!a.in) continue; if (y && y->sig) { Value v; a.in->evv(f, v); Loc l; l.sig = y->sig; l.v = &y->sig->v; l.w = a.ty->w; storeVal(l, std::move(v)); }
     else if (a.ty->bits() && a.ty->w <= 64) { V2 v = a.in->ev(f); setInt(c->s[a.slot], a.ty->w, v); } else { Value v; a.in->evv(f, v); c->s[a.slot] = std::move(v); } }
   return c;
@@ -228,7 +228,8 @@ void CallEx::leave(Frame* f, Frame* c, FuncInfo* tgt) {
 void CallEx::evv(Frame* f, Value& o) { FuncInfo* t; Frame* c = enter(f, t); callFunction(t, c); leave(f, c, t); if (ret && ret->k != Type::Void) { if (t->retSym && t->retSym->sig) o = t->retSym->sig->v; else o = std::move(c->s[t->args.size()]); } else o.clear(); release(c); }
 V2 CallEx::ev(Frame* f) { FuncInfo* t; Frame* c = enter(f, t); callFunction(t, c); leave(f, c, t); V2 r = t->retSym && t->retSym->sig ? t->retSym->sig->v.v2() : c->s[t->args.size()].v2(); release(c); return r; }
 static void exec(Thread* t, Exec& x, bool nested);
-static bool cutThread = false;   // $finish 뒤에 system task를 실행한 스레드는 거기서 멈춘다
+static bool cutThread = false, dieNow = false;   // cutThread: $finish 뒤에 system task를 실행한 스레드는 거기서 멈춘다. dieNow: 실행 중인 스레드가 kill()된 것
+void killSelf() { cutThread = dieNow = true; }
 void callFunction(FuncInfo* fn, Frame* f) {
   if (fn->native) { fn->native(sim.cur, f, &f->s[fn->args.size()]); return; } if (++sim.depth > 200000) rtFatal("function '%s' recursion is too deep", fn->name->c_str());
   Exec x; x.c = fn->code; x.f = f; retain(f); exec(sim.cur, x, true); release(x.f); sim.depth--;
@@ -271,7 +272,7 @@ static void exec(Thread* t, Exec& x, bool nested) {
       case Op::NbaSig64: { V2 v = i.e->ev(f); (sim.region ? sim.renba : sim.nba).push_back({(Signal*)i.p, v, nullptr}); break; }
       case Op::Nba: { NbaBig* b = sim.big(); if (i.fl) { if (i.w <= 64) { V2 v = i.e->ev(f); setInt(b->v, i.w, v); } else { u64* d = WTMP(i.w); i.e->evw(f, d); b->v = Value::mkWide(i.w, d); } } else i.e->evv(f, b->v); i.l->loc(f, b->l); if (b->l.hold) b->l.hold->ref++; if (i.e2) { u64 d = delayTicks(i.e2, f, x.c->scope); if (d) { Slot* s = sim.at(sim.now + d); (sim.region ? s->renba : s->nba).push_back({nullptr, {}, b}); break; } } nbaQ(nullptr, f).push_back({nullptr, {}, b}); break; }
       case Op::NbaMulti: { u64* d = WTMP(i.w); i.e->evw(f, d); u64 dl = i.e2 ? delayTicks(i.e2, f, x.c->scope) : 0; Slot* sl = dl ? sim.at(sim.now + dl) : nullptr; for (auto& p : ((MultiAsg*)i.p)->p) { u64* s = WTMP(p.w); wv::extract(s, p.w, d, i.w, p.off); if (p.two) toTwo(s, p.w); NbaBig* b = sim.big(); b->v = Value::mkWide(p.w, s); p.l->loc(f, b->l); if (b->l.hold) b->l.hold->ref++; (sl ? (sim.region ? sl->renba : sl->nba) : sim.region ? sim.renba : sim.nba).push_back({nullptr, {}, b}); } break; }
-      case Op::Eval: { if (i.e->w && i.e->w <= 64) i.e->ev(f); else { Value v; i.e->evv(f, v); } if (cutThread) goto stop; break; }
+      case Op::Eval: { if (i.e->w && i.e->w <= 64) i.e->ev(f); else { Value v; i.e->evv(f, v); } if (cutThread) goto stop; if (t && t->susp && !nested) { t->pendingWake = true; SUSPEND(pc); } break; }
       case Op::Hold: { Value v; i.e->evv(f, v); *(Value*)i.p = std::move(v); break; }
       case Op::Delay: { u64 d; if (i.fl) d = (u64)i.p; else { Value v; i.e->evv(f, v); d = scaleDelay(v, i.w, (Scope*)i.p); } if (!d) (t->region ? sim.reinact : sim.inactive).push({t, t->gen, true}); else { if (sim.now + d >= sim.now) { Slot* s = sim.at(sim.now + d); (t->region ? s->react : s->active).push({t, t->gen, true}); } } SUSPEND(pc); }
       case Op::WaitEv: {
@@ -286,7 +287,7 @@ static void exec(Thread* t, Exec& x, bool nested) {
       case Op::Call: { CallEx* c = (CallEx*)i.p; FuncInfo* tg; Frame* nf = c->enter(f, tg); if (x.calls.size() > 1000000) rtFatal("task '%s' recursion is too deep", tg->name->c_str()); x.calls.push_back({x.c, pc, f, tg}); if (tg->native) { x.calls.pop_back(); tg->native(t, nf, nullptr); x.ret = nf; break; } x.c = tg->code; f = nf; base = x.c->i.data(); pc = 0; break; }
       case Op::Ret: { if (x.calls.empty()) { x.f = f; if (nested) return; threadDone(t, TS::Finished); return; } while (f->fi != x.c->fi) { Frame* u = f->up; retain(u); release(f); f = u; } CallRec r = x.calls.back(); x.calls.pop_back(); x.ret = f; x.c = r.c; f = r.f; base = x.c->i.data(); pc = r.pc; break; }
       case Op::CallRet: { CallEx* c = (CallEx*)i.p; Frame* r = x.ret; x.ret = nullptr; FuncInfo* tg = c->fn; if (c->vifName || c->virt) { for (Symbol* y : {(Symbol*)nullptr}) (void)y; if (c->vifName) { Value v; const Value* p = c->self->evp(f, v); if (p->o) if (Symbol* y = gElab->findIn((Scope*)p->o, c->vifName)) tg = y->fn; } } c->leave(f, r, tg); release(r); break; }
-      case Op::Sys: { if (!gElab->running) break; SysTask* s = (SysTask*)i.p; x.pc = pc; x.f = f; int r = s->run(f, t); if (r == 1) SUSPEND(pc); if (r == 2) SUSPEND(pc - 1); if (r == 3) goto stop; if (sim.finished) { cutThread = true; goto stop; } break; }
+      case Op::Sys: { if (!gElab->running) break; SysTask* s = (SysTask*)i.p; x.pc = pc; x.f = f; int r = s->run(f, t); if (r == 1) SUSPEND(pc); if (r == 2) SUSPEND(pc - 1); if (r == 3) goto stop; if (sim.finished) cutThread = true; if (cutThread) goto stop; break; }
       case Op::Fork: { bool b; x.f = f; doFork(t, x, i, f, b); pc = (u32)i.t; if (b) SUSPEND(pc); break; }
       case Op::ForkEnd: case Op::End: x.f = f; threadDone(t, TS::Finished); return;
       case Op::WaitFork: if (t->nChild) { t->waitFork = true; SUSPEND(pc); } break;
@@ -304,7 +305,7 @@ static void exec(Thread* t, Exec& x, bool nested) {
     }
     if (nested && cutThread) { x.f = f; return; }
   }
-stop: x.pc = pc; x.f = f; if (!nested && t && !sim.finished) threadDone(t, TS::Finished);
+stop: x.pc = pc; x.f = f; if (!nested && t && !sim.finished) { TS how = dieNow ? TS::Killed : TS::Finished; dieNow = false; threadDone(t, how); }
 }
 
 // ---------------------------------------------------------------- 시각 진행

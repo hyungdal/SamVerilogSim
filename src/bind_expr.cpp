@@ -125,6 +125,10 @@ BX* Elab::bindMember(Expr* e, Scope* s) {
   BX* b = nameRef(e->a[0], s); if (b->op == BO::Func) { fnDecls(b->fn); if (!b->fn->automatic_ && b->fn->body) if (Symbol* y = findIn(b->fn->body, e->name)) return symRef(y, e->loc, b->fn->body); b = plain(b, s, e->a[0]); }
   return memberOf(b, e->name, e, s);
 }
+void Elab::checkAccess(bool loc, bool prot, ClassType* own, const string& n, Scope* s, SrcLoc l) {   // local과 protected (8.18)
+  if ((!loc && !prot) || !own) return; for (Scope* c = s; c; c = c->lex) if (c->k == Scope::Class && (c->cls == own || c->cls->sym == own->sym || (!loc && isSub(c->cls, own)))) return;
+  err(l, "'%s' is %s in class '%s'", n.c_str(), loc ? "local" : "protected", own->name->c_str());
+}
 BX* Elab::memberOf(BX* b, Atom n, Expr* e, Scope* s) {
   SrcLoc l = e->loc; Type* t = b->ty;
   if (b->op == BO::Sig && b->aux && *n == "index") { Signal* ix = (Signal*)b->aux; BX* r = mk(BO::Sig, (Type*)ix->ty, l); r->sig = ix; return r; }
@@ -158,7 +162,7 @@ BX* Elab::memberOf(BX* b, Atom n, Expr* e, Scope* s) {
     case Type::Class: {
       Symbol* y = findMember(t->cls, n);
       if (!y) { if (*n == "randomize" || *n == "srandom" || *n == "get_randstate" || *n == "set_randstate" || *n == "rand_mode" || *n == "constraint_mode") return bindMethod(b, n, nullptr, s); err(l, "class '%s' has no member '%s'", t->cls->specName.c_str(), n->c_str()); throw CompileError{}; }
-      if (y->isLocalAcc || y->isProt) { bool ok = false; ClassType* own = y->k == Symbol::Func ? y->fn->cls : y->cls; for (Scope* c = s; c; c = c->lex) if (c->k == Scope::Class && (c->cls == own || (own && c->cls->sym == own->sym) || (y->isProt && own && isSub(c->cls, own)))) ok = true; if (!ok && own) err(l, "'%s' is %s in class '%s'", n->c_str(), y->isLocalAcc ? "local" : "protected", own->name->c_str()); }
+      checkAccess(y->isLocalAcc, y->isProt, y->k == Symbol::Func ? y->fn->cls : y->cls, *n, s, l);
       if (y->k == Symbol::Prop) { resolve(y); if (y->sig) return symRef(y, l, s); BX* r = mk(BO::Prop, y->ty, l, {b}); r->n = y->idx; r->sym = y; return r; }
       if (y->k == Symbol::Func) { BX* r = mk(BO::Func, tyVoid, l); r->fn = y->fn; r->sym = y; if (!y->fn->isStatic) r->k = {b}; r->flag2 = b->flag2 && b->op == BO::This; return r; }
       if (y->k == Symbol::CoverG) { err(l, "covergroup type '%s' is not a value", n->c_str()); throw CompileError{}; }
@@ -430,6 +434,7 @@ BX* Elab::bindNew(Expr* e, Scope* s, Type* want) {
   if (!want || want->k != Type::Class) { err(l, "'new' needs a class handle target"); throw CompileError{}; }
   ClassType* c = want->cls; if (c->layout == 0) layout(c); if (c->isVirtual) { err(l, "cannot create an object of virtual class '%s'", c->name->c_str()); throw CompileError{}; }
   BX* b = mk(BO::New, want, l); b->flag2 = true; Expr* call = new Expr; call->k = EK::Call; call->loc = l; call->a.push_back(nullptr); call->a.insert(call->a.end(), e->a.begin(), e->a.end()); call->argNames = e->argNames;
+  if (c->ctor) checkAccess(c->ctor->decl->isLocal, c->ctor->decl->isProt, c->ctor->cls, "new", s, l);
   if (c->ctor) { BX* k = callFunc(c->ctor, nullptr, call, s, true, l); b->k = k->k; b->fn = c->ctor; } else if (!e->a.empty()) { err(l, "constructor of '%s' takes no arguments", c->name->c_str()); }
   return b;
 }
@@ -528,9 +533,9 @@ BX* Elab::callFunc(FuncInfo* f, BX* self, Expr* call, Scope* s, bool isSuper, Sr
   for (size_t i = 0; i < given.size(); i++) {
     ArgInfo& a = f->args[i]; Expr* x = given[i]; Scope* xs = s; if (!x) { x = a.init; xs = f->scope; if (a.sym && a.sym->sc) xs = a.sym->sc->lex; if (!x) { err(l, "argument '%s' of '%s' is missing", a.name->c_str(), f->name->c_str()); throw CompileError{}; } }
     BX* v = bind(x, xs, a.ty); if (a.dir == Dir::Ref || a.dir == Dir::ConstRef) { BX* q = v; while (q->op == BO::Elem || q->op == BO::Field) q = q->k[0]; bool net = q->op == BO::Sig && q->sym && q->sym->k == Symbol::Net; if (net || q->op == BO::Sel || !isLv(v)) { err(x->loc, "argument '%s' is passed by reference and needs a variable%s", a.name->c_str(), net ? ", not a net" : q->op == BO::Sel ? ", not a part of a vector" : ""); throw CompileError{}; } }
-    if (a.dir == Dir::In || a.dir == Dir::None) { b->k.push_back(assignConv(v, a.ty, x->loc, "argument")); continue; }
+    if (a.dir == Dir::In || a.dir == Dir::None) { b->k.push_back(a.ty->k == Type::Untyped && v->ty->k != Type::Untyped ? mk(BO::Conv, a.ty, x->loc, {v->isConst && v->isLit && isStrLit(v) ? conv(v, tyString, x->loc) : v}) : assignConv(v, a.ty, x->loc, "argument")); continue; }
     if (!isLv(v) || (v->sym && v->op == BO::Sig && v->sym->isConst && a.dir != Dir::ConstRef)) { if (a.dir == Dir::ConstRef) { v = assignConv(v, a.ty, x->loc, "argument"); b->k.push_back(v); continue; } err(x->loc, "argument '%s' of '%s' must be a variable", a.name->c_str(), f->name->c_str()); throw CompileError{}; }
-    if (a.dir == Dir::Ref || a.dir == Dir::ConstRef) { if (!tyEquiv(v->ty, a.ty) && !(v->ty->bits() && a.ty->bits() && v->ty->w == a.ty->w)) { if (!(arrLike(v->ty) && arrLike(a.ty) && tyEquiv(v->ty->el, a.ty->el)) && !(v->ty->k == Type::Class && a.ty->k == Type::Class && isSub(v->ty->cls, a.ty->cls))) { if (a.dir == Dir::ConstRef) { b->k.push_back(assignConv(v, a.ty, x->loc, "argument")); continue; } err(x->loc, "ref argument '%s' needs type %s but got %s", a.name->c_str(), tyName(a.ty).c_str(), tyName(v->ty).c_str()); throw CompileError{}; } } }
+    if (a.dir == Dir::Ref || a.dir == Dir::ConstRef) { if (a.ty->k != Type::Untyped && !tyEquiv(v->ty, a.ty) && !(v->ty->bits() && a.ty->bits() && v->ty->w == a.ty->w)) { if (!(arrLike(v->ty) && arrLike(a.ty) && tyEquiv(v->ty->el, a.ty->el)) && !(v->ty->k == Type::Class && a.ty->k == Type::Class && isSub(v->ty->cls, a.ty->cls))) { if (a.dir == Dir::ConstRef) { b->k.push_back(assignConv(v, a.ty, x->loc, "argument")); continue; } err(x->loc, "ref argument '%s' needs type %s but got %s", a.name->c_str(), tyName(a.ty).c_str(), tyName(v->ty).c_str()); throw CompileError{}; } } }
     else { bool strict = v->ty->k == Type::Enum && a.ty != v->ty; if (!strict) { BX* dummy = mk(BO::LhsVal, a.ty, x->loc); if (a.ty != v->ty) assignConv(dummy, v->ty, x->loc, "output argument"); } }
     b->k.push_back(v); }
   if (constOnly && !f->isTask) { bool c = true; for (BX* k : b->k) if (!k->isConst) c = false; if (c && !self) { bool ro = true; for (auto& a : f->args) if (a.dir != Dir::In && a.dir != Dir::None) ro = false; if (ro) { compileFn(f); if (f->hier) { err(l, "function '%s' calls a function by a hierarchical name (%s) and cannot be a constant function", f->name->c_str(), locStr(f->hier->loc).c_str()); throw CompileError{}; } if (f->code) { std::function<void(Scope*)> ini = [&](Scope* q) { for (Symbol* y : q->order) if (y->k == Symbol::Var && y->sig && y->vd && y->vd->init) { BX* i = assignConv(bindC(y->vd->init, q, y->ty), y->ty, y->loc); if (i->isConst) y->sig->v = i->cv; } for (Scope* c : q->kids) ini(c); }; if (f->body) ini(f->body); Value v; lower(b)->evv(nullptr, v); b->cv = std::move(v); b->isConst = true; std::function<void(Scope*)> rst = [&](Scope* q) { for (Symbol* y : q->order) if (y->k == Symbol::Var && y->sig && y->ty) y->sig->v = defVal(y->ty); for (Scope* c : q->kids) rst(c); }; if (f->body) rst(f->body); } } } }

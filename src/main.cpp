@@ -91,15 +91,15 @@ int main(int argc, char** argv) {
   if (opt.files.empty()) { fputs(kUsage, stderr); return 2; }
   try {
     if (opt.sepUnits && !opt.preprocOnly) {   // 파일마다 매크로와 $unit을 새로 시작한다
-      ParseResult res{};
-      for (auto& f : opt.files) { PreOut po = preprocess({f}, true); if (diag.errors) return 2; res.unit = nullptr; parseTokens(lex(po), res, false); if (diag.errors) return 2; }
+      ParseResult res{}; bool std = false;
+      for (auto& f : opt.files) { PreOut po = preprocess({f}, true); if (diag.errors) return 2; res.unit = nullptr; if (!std && opt.gen >= 2009 && usesStd(po.text)) { std = true; parseStd(res); } parseTokens(lex(po), res, false); if (diag.errors) return 2; }
       if (opt.parseOnly) return 0;
       return simulate(res);
     }
     PreOut po = preprocess(opt.files);
     if (opt.preprocOnly) { fwrite(po.text.data(), 1, po.text.size(), stdout); return diag.errors ? 2 : 0; }
     if (diag.errors) return 2;
-    ParseResult res{};
+    ParseResult res{}; if (opt.gen >= 2009 && usesStd(po.text)) parseStd(res);
     parseTokens(lex(po), res, false);
     if (diag.errors) return 2;
     if (opt.parseOnly) return 0;

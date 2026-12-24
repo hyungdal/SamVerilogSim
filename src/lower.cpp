@@ -18,7 +18,7 @@ static void rootSig(Signal*& s, u32& leaf, i64& lsb, bool& part) { while (s->ali
 bool IdxEv::get(Frame* f, i64& o) const {   // x나 z가 있으면 false. 너무 큰 값은 뒤의 계산이 넘치지 않게 자른다
   static constexpr i64 BIG = 1ll << 36;
   if (w <= 64) { V2 v = e->ev(f); if (v.b) return false; o = sg ? sext(v.a, w) : v.a >> 63 ? BIG : (i64)v.a; o = std::clamp(o, -BIG, BIG); return true; }
-  u64* t = WTMP(w); e->evw(f, t); if (wv::hasX(t, w)) return false; u32 n = nW(w); bool neg = sg && (t[(w - 1) / 64] >> ((w - 1) % 64) & 1); u64 fill = neg ? ~0ull : 0; bool big = (i64)t[0] < 0 != neg; for (u32 i = 1; i < n; i++) if (t[i] != (i == n - 1 ? fill & topMask(w) : fill)) big = true; o = big ? (neg ? -BIG : BIG) : std::clamp((i64)t[0], -BIG, BIG); return true;
+  u64* t = WTMP(w); e->evw(f, t); if (wv::hasX(t, w)) return false; u32 n = nW(w); bool neg = sg && (t[(w - 1) / 64] >> ((w - 1) % 64) & 1); u64 fill = neg ? ~0ull : 0; bool big = ((i64)t[0] < 0) != neg; for (u32 i = 1; i < n; i++) if (t[i] != (i == n - 1 ? fill & topMask(w) : fill)) big = true; o = big ? (neg ? -BIG : BIG) : std::clamp((i64)t[0], -BIG, BIG); return true;
 }
 IdxEv Elab::idxEv(BX* b) { IdxEv i; i.e = lower(b); i.sg = b->ty->sg; i.w = b->ty->w; return i; }
 AKey mkKey(const Value& v, bool sg) { AKey k; if (v.k == VK::Str) { k.isStr = true; k.s = v.str(); return k; } if (v.k == VK::Obj) { k.v = (u64)v.o; return k; } if (v.k == VK::Real) { memcpy(&k.v, &v.r, 8); return k; } if (v.w > 64) { k.isStr = true; const u64* w = v.words(); for (int i = nW(v.w) - 1; i >= 0; i--) for (int j = 7; j >= 0; j--) k.s += (char)(w[i] >> (j * 8)); return k; } k.v = sg ? (u64)sext(v.a, v.w) ^ (1ull << 63) : v.a; return k; }   // 부호 있는 키도 순서가 맞게
@@ -128,7 +128,7 @@ Ex* Elab::lowerSelf(BX* b) {
       if (w <= 64) { auto* c = new Concat64; u32 off = w; bool two = true; for (BX* k : b->k) { off -= k->ty->w; Ex* x = lower(k); two &= x->two; c->k.push_back({x, off}); } c->w = w; c->two = two; if (c->k.size() == 2) { Ex* q = new Concat2(c->k[0].e, c->k[1].e, c->k[0].sh); q->w = w; q->two = two; return q; } return c; }
       auto* c = new WConcatEx; u32 off = w; bool two = true; for (BX* k : b->k) { off -= k->ty->w; Ex* x = lower(k); two &= x->two; c->k.push_back({x, off, k->ty->w}); } c->w = w; c->two = two; return c; }
     case BO::Repl: { Ex* x = lower(b->k[0]); u32 kw = b->k[0]->ty->w; if (w <= 64) { auto* c = new Repl64(x, kw, (u32)b->n); c->w = w; c->two = x->two; return c; } auto* c = new WConcatEx; c->rep = (u32)b->n; c->k.push_back({x, 0, kw}); c->w = w; c->two = x->two; return c; }
-    case BO::Conv: {
+    case BO::Conv: { if (t->k == Type::Untyped) return mkBox(lower(b->k[0]), b->k[0]->ty);
       BX* a = b->k[0]; Type* f = a->ty; Ex* e;
       if (a->op == BO::Stream) { e = new BitsToInt(lowerV(a), a->ty); e->w = w; }
       else if (f->bits()) { if (b->flag) { e = extend(lower(a), f->w, w, f->sg); } else { u32 W = std::max(w, f->w); e = extend(lowerCtx(a, W, f->sg), W, w, false); } }
@@ -147,8 +147,8 @@ Ex* Elab::lowerSelf(BX* b) {
 }
 Ex* Elab::lowerCall(BX* b) {
   auto* c = new CallEx; c->fn = b->fn; c->loc = b->loc; size_t i = 0; if (b->flag) c->self = lower(b->k[i++]); c->virt = b->flag && !b->flag2 && !b->aux && b->fn->isVirtual; if (b->aux) c->vifName = b->fn->name; sig(b->fn);
-  if (!b->aux && b->fn->cls == nullptr) c->self = nullptr;
-  for (size_t j = 0; j < b->fn->args.size(); j++, i++) { ArgInfo& a = b->fn->args[j]; BX* v = b->k[i]; CallArg x; x.dir = a.dir; x.ty = a.ty; x.slot = (u32)j; x.sig = a.sym ? a.sym->sig : nullptr;
+  if (!b->aux && b->fn->cls == nullptr) c->self = nullptr; static const u32 stdF = fileId("<std>"); c->nn = b->fn->cls && !b->fn->isStatic && b->fn->decl->loc.file == stdF;
+  for (size_t j = 0; j < b->fn->args.size(); j++, i++) { ArgInfo& a = b->fn->args[j]; BX* v = b->k[i]; CallArg x; x.dir = a.dir; x.ty = a.ty; x.slot = (u32)j; x.sig = a.sym ? a.sym->sig : nullptr; x.aty = v->ty;
     if (a.dir == ast::Dir::In || a.dir == ast::Dir::None) x.in = lower(v);
     else if (a.dir == ast::Dir::Ref || a.dir == ast::Dir::ConstRef) { if (isLv(v) && (v->ty == a.ty || !v->ty->bits() || tyEquiv(v->ty, a.ty) || true)) { if (isLv(v)) x.out = lowerL(v); } else x.in = lower(v); }
     else { x.targets = outTargets(v, a.ty, x.outConv); if (a.dir == ast::Dir::InOut) x.in = lower(v->ty == a.ty ? v : assignConv(v, a.ty, v->loc)); }
@@ -177,7 +177,7 @@ Ex* Elab::lowerV(BX* b) {   // 정수 외의 종류, 또는 공통 접근 노드
       return W(new ElemEx(x, idxEv(b->k[1]), at, dv)); }
     case BO::Field: return W(new FieldEx(lower(b->k[0]), (u32)b->n));
     case BO::Null: return constEx(Value::mkObj(nullptr));
-    case BO::Conv: {
+    case BO::Conv: { if (t->k == Type::Untyped) return mkBox(lower(b->k[0]), b->k[0]->ty);
       BX* a = b->k[0]; Type* f = a->ty;
       if (t->isReal()) { if (f->isReal()) return t->k == Type::ShortReal ? (Ex*)new ToFloatEx(lower(a)) : lower(a); if (f->bits()) { Ex* e = new IToREx(lower(a), f->w, f->sg); return t->k == Type::ShortReal ? new ToFloatEx(e) : e; } if (f->k == Type::Str) { Ex* q = new StrToRealEx(lower(a)); return q; } }
       if (t->k == Type::Str) { if (f->k == Type::Str) return lower(a); if (f->bits()) return new IToStrEx(lower(a)); if (f->aggr()) return new BitsToAgg(lower(a), f, t); }

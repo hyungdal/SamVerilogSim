@@ -81,3 +81,4 @@ struct PreOut { string text; vector<Seg> segs; };
 PreOut preprocess(const vector<string>& files, bool fresh = false);
 // 라이브러리 파일을 나중에 추가로 전처리할 때 매크로 상태를 이어서 쓴다.
 vector<Token> lex(const PreOut& in);
+bool usesStd(const string& text);   // 내장 package std의 이름을 쓰는지

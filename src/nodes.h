@@ -177,9 +177,10 @@ struct NewCopyEx : ValEx { Ex* e; NewCopyEx(Ex* x) : e(x) {} void evv(Frame* f, 
 
 // ---- 호출과 대입 식 ----
 struct OutT { Lx* l; u32 off, w; HoldEx* hold; Ex* ev = nullptr; bool two = false; };   // ev: 문자열의 글자처럼 자리가 없는 대상에 쓰는 식(값은 hold에서 읽는다)
-struct CallArg { ast::Dir dir; Type* ty; u32 slot; Signal* sig; Ex* in = nullptr; Lx* out = nullptr; vector<OutT>* targets = nullptr; Ex* outConv = nullptr; };
+Ex* mkBox(Ex* e, const Type* t);
+struct CallArg { ast::Dir dir; Type* ty; u32 slot; Signal* sig; Ex* in = nullptr; Lx* out = nullptr; vector<OutT>* targets = nullptr; Ex* outConv = nullptr; const Type* aty = nullptr; };   // aty: 준 인자의 타입
 struct CallEx : ValEx {
-  bool nest = false;   // 인자 식 안에 함수 호출이 있다
+  bool nest = false, nn = false;   // nest: 인자 식 안에 함수 호출이 있다. nn: 내장 클래스라서 null이면 바로 오류
   FuncInfo* fn; Ex* self = nullptr; bool virt = false; Atom vifName = nullptr; vector<CallArg> args; Type* ret = nullptr; SrcLoc loc;
   Frame* enter(Frame* f, FuncInfo*& tgt, ClassObj* obj = nullptr); void leave(Frame* f, Frame* c, FuncInfo* tgt);
   V2 ev(Frame* f) override; void evv(Frame* f, Value& o) override; void evw(Frame* f, u64* d) override { Value t; evv(f, t); wv::copy(d, t.words(), t.w); }

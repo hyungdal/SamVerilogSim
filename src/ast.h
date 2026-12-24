@@ -172,3 +172,4 @@ struct ModuleDecl {
 
 struct ParseResult { ast::ModuleDecl* unit; vector<ast::ModuleDecl*> modules, units; };   // unit: $unit 범위
 void parseTokens(vector<Token> toks, ParseResult& res, bool fromLib);
+void parseStd(ParseResult& res);   // 내장 package std
