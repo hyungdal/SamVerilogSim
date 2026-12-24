@@ -473,7 +473,7 @@ void Elab::run() {
   for (Scope* s : tops) scanDrives(s);
   for (Scope* s : tops) connect(s);
   if (diag.errors) return;
-  minPrec = unit->mod->hasTimescale ? unit->precExp : 100; for (Scope* s : insts) minPrec = std::min(minPrec, s->precExp); for (Scope* s : pkgOrder) if (s->mod->hasTimescale) minPrec = std::min(minPrec, s->precExp); if (minPrec == 100) minPrec = -9; sim.prec = minPrec;
+  minPrec = unit->mod->hasTimescale ? unit->precExp : 100; for (Scope* s : insts) minPrec = std::min(minPrec, s->precExp); for (Scope* s : pkgOrder) if (s->mod->hasTimescale) minPrec = std::min(minPrec, s->precExp); if (minPrec == 100) minPrec = 0; sim.prec = minPrec;
   for (auto& c : pendCA) contAssign(c.s, c.l, c.r, nullptr, T::Eof, T::Eof, c.loc);
   for (auto& c : pendTran) tran(c.s, c.l, c.r, nullptr, T::kw_tran, c.loc);
   for (Scope* s : pkgOrder) bindBodies(s); bindBodies(unit); for (Scope* s : tops) bindBodies(s);

@@ -2,12 +2,12 @@
 #pragma once
 #include "elab.h"
 
-struct DelaySpec { Ex* d[3] = {nullptr, nullptr, nullptr}; int n = 0; Scope* sc = nullptr; bool sg[3] = {false, false, false}; };
+struct DelaySpec { Ex* d[3] = {nullptr, nullptr, nullptr}; int n = 0; Scope* sc = nullptr; bool sg[3] = {false, false, false}; DelaySpec* add = nullptr; };
 struct CaTarget { Loc l; u32 off, w; Driver* drv = nullptr; Lx* lx = nullptr; };   // rhs의 [off+:w]를 l에 넣는다. lx: 위치가 바뀌는 좌변
 struct CaNode : Waiter, Runnable {   // 연속 대입 하나
-  Ex* rhs = nullptr; u32 w = 0; bool isInt = true, queued = false; vector<CaTarget> t; DelaySpec* dly = nullptr; Value last, pend; bool havePend = false; u64 pendId = 0; bool lvDyn = false; bool never = true;
-  void fire() override { if (!queued) { queued = true; sim.active.push_back(this); } }
-  void run() override; virtual void eval(); void drive(const u64* v); void delayed(const Value& nv);
+  Ex* rhs = nullptr; u32 w = 0; bool isInt = true, queued = false; vector<CaTarget> t; DelaySpec* dly = nullptr; Value last, pend; bool havePend = false; u64 pendId = 0; bool never = true, isIv = false, init = false; Signal* fast = nullptr; vector<Dep> deps;
+  void fire() override { if (!queued) { queued = true; sim.push(this); } }
+  void run() override; void drive(const u64* v); void delayed(const Value& nv);
 };
 struct Resolver : Waiter {   // 드라이버가 여럿인 net 한 leaf
   Signal* sig; u32 leaf; u32 w; Value* v; T kind; vector<Driver*> d; vector<Value> val; vector<u8> str;   // str: 비트별 결과 강도 (s0<<4|s1)

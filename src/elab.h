@@ -51,7 +51,7 @@ struct BX {
 };
 
 struct NetLeaf { vector<struct Driver*> drv; Resolver* res = nullptr; };
-struct Driver { Signal* sig; u32 leaf; i64 lsb; u32 w; struct CaNode* ca = nullptr; u8 s0 = 6, s1 = 6; int idx = -1; Resolver* res = nullptr; };
+struct Driver { Signal* sig; u32 leaf; i64 lsb; u32 w; struct CaNode* ca = nullptr; u8 s0 = 6, s1 = 6; int idx = -1; Resolver* res = nullptr; bool isIv = false; SrcLoc loc; };
 
 struct LoopCtx { vector<int> brk, cont; size_t depth; int fork; };
 struct ProcDef { Code* c; Scope* sc; T kind; SrcLoc loc; };
@@ -78,7 +78,7 @@ struct Elab {
   void instantiate(Scope* parent, ast::Item* it); Scope* makeInst(ast::ModuleDecl* m, Atom name, Scope* parent, const vector<ast::ParamArg>* params, SrcLoc l, bool top); void declPorts(Scope* s, ast::ModuleDecl* m); void ifacePort(Scope* s, PortInfo& p, ast::VarDecl* d, size_t idx); ast::Expr* actualFor(Scope* s, size_t idx, bool& given); void blockScopes(Scope* s, ast::Stmt* st, bool aut, FrameInfo* fi); void declLocal(Scope* s, ast::VarDecl* v, bool aut, FrameInfo* fi); void procScopes(Scope* s, const vector<ast::Item*>& items);
   void applyDefparams(Scope* inst); ast::ModuleDecl* findModule(Atom name, SrcLoc l); bool loadLib(Atom n);
   void resolveAll(Scope* s); void connect(Scope* s); void connectPort(Scope* inst, PortInfo& port, ast::Expr* e, bool given); void implicitNets(ast::Expr* e, Scope* s); bool sigRef(BX* b, Signal*& s, u32& leaf, i64& lsb, u32& w, bool& part); void bindBodies(Scope* s); void link(Signal* s, Signal* to, u32 leaf, i64 lsb, u32 w, bool part);
-  void scanDrives(Scope* s); void noteDrive(Scope* s, ast::Expr* e); void finishNets(); vector<Signal*> netSigs; void runBinds();
+  void scanDrives(Scope* s); void noteDrive(Scope* s, ast::Expr* e); void finishNets(); vector<Signal*> netSigs, caSigs; vector<struct CaNode*> cas; vector<Resolver*> resolvers; void runBinds();
   void portNonAnsi(Scope* s, ast::ModuleDecl* m);
 
   // 이름과 타입
@@ -116,7 +116,7 @@ struct Elab {
   BX* clkEvent(BX* b); BX* seqEvent(BX* b, Scope* s); void clkDrive(CodeGen& g, BX* l, BX* r, SrcLoc loc); void streamUnpack(CodeGen& g, Ex* e, Type* t, struct MultiAsg* m, vector<Type*>* tys, u32 n, SrcLoc l); BX* bindLvPattern(ast::Expr* e, Scope* s, Type* t); void deps_log(CodeGen& g, BX* l); void waitCtl(CodeGen& g, ast::Stmt* st, SrcLoc l); void cycleDelay(CodeGen& g, ast::Expr* e, SrcLoc l); void waitOrder(CodeGen& g, ast::Stmt* st); void forceStmt(CodeGen& g, ast::Stmt* st);
   void bindDpi(FuncInfo* f); void ctorPrologue(CodeGen& g, FuncInfo* f); bool isSuperNew(ast::Stmt* st);
   void checkLhs(BX* l, bool nb, CodeGen& g, SrcLoc loc); vector<Symbol*> combWrites;
-  Code* initCode();
+  Code* initCode(); void qTask(CodeGen& g, ast::Expr* e); Ex* lowerSampled(BX* b); Ex* lowerSys2(BX* b);
   void contAssign(Scope* s, BX* l, BX* r, vector<ast::Expr*>* delay, T s0, T s1, SrcLoc loc); void gate(Scope* s, ast::Item* it); void udpInst(Scope* s, ast::ModuleDecl* u, ast::Item* it, const ast::InstDecl& d); void lvTargets(BX* l, vector<BX*>& out); struct DelaySpec* delaySpec(vector<ast::Expr*>* d, Scope* s);
   void driveNet(BX* target, struct CaNode* ca, u32 off, T s0, T s1, SrcLoc loc);
   void bindAssert(Scope* s, ast::Item* it, CodeGen* g = nullptr); void bindClocking(Symbol* y); void bindSpecify(Scope* s, ast::Item* it);
@@ -126,10 +126,5 @@ struct Elab {
 extern Elab* gElab;
 Type* tyPA(Type* el, i64 l, i64 r, bool sg);
 Value* leafValue(Signal* s, u32 leaf);
+string precStr(int e); void programExit(Scope* s); u64* curRng();
 inline ast::Expr* mkIdent(Atom n, SrcLoc l) { ast::Expr* e = new ast::Expr; e->k = ast::EK::Ident; e->name = n; e->loc = l; return e; }
-
-// 형식 문자열 출력
-struct FmtArg { BX* b; Ex* e; };
-struct SysCallEx;
-string formatValue(const Value& v, const Type* t, char conv, int width, bool zeroPad, bool left);
-string fmtP(const Value& v, const Type* t, bool nested = false);

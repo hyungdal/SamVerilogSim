@@ -52,7 +52,7 @@ struct Signal {
   Value v; vector<Sens> sens; u32 flags = 0; u32 holes = 0;
   const Type* ty = nullptr; Symbol* sym = nullptr;
   ForceInfo* force = nullptr; Value* pre = nullptr; u64 preTime = ~0ull;   // pre: 이 시각 시작 시점의 값
-  struct VcdVar* vcd = nullptr; vector<struct NetLeaf*>* net = nullptr; T netKind = T::Eof;
+  struct VcdVar* vcd = nullptr; vector<struct NetLeaf>* net = nullptr; T netKind = T::Eof;
   struct DriveRec { u32 leaf; i64 lsb; u32 w; }; 
   // 포트 연결로 다른 신호의 일부가 된 경우
   Signal* alias = nullptr; u32 aLeaf = 0; i64 aLsb = 0; bool aPart = false;
@@ -87,7 +87,7 @@ struct Loc {   // cw != 0이면 [clo +: cw] 밖의 비트는 버린다
   i64 clo = 0; u32 cw = 0;
   Value* v = nullptr; i64 lsb = 0; u32 w = 0; bool part = false;   // v가 null이면 쓰기는 버려진다
   Signal* sig = nullptr; u32 leaf = 0; WaitList** wl = nullptr; Obj* hold = nullptr;
-  struct ClassObj* randOwner = nullptr;
+  bool dyn = false;   // 동적 배열/큐/연관 배열의 원소: 부분 감도를 따질 수 없다
 };
 void storeInt(const Loc& l, const u64* words, u32 w);       // Int 값(워드 배열)
 void storeV2(const Loc& l, V2 v, u32 w);
@@ -142,14 +142,13 @@ struct Code { vector<Instr> i; vector<BlockRange> blocks; FrameInfo* fi = nullpt
 struct CallRec { Code* c; u32 pc; Frame* f; FuncInfo* fn; };
 struct Exec { Code* c = nullptr; u32 pc = 0; Frame* f = nullptr; vector<CallRec> calls; Frame* ret = nullptr; };
 enum class TS : u8 { Ready, Running, Waiting, Suspended, Finished, Killed };
-struct ForkRec { int left; struct Thread* parent; u32 gen; };
-struct Thread : Runnable {
+struct ForkRec { int left; struct Thread* parent; u32 gen; int refs; };
+struct Thread {
   Exec x; u32 gen = 0; TS st = TS::Ready; u8 region = 0; bool isFinal = false;
   Thread* parent = nullptr; Thread *firstChild = nullptr, *nextSib = nullptr, *prevSib = nullptr; int nChild = 0;
   ForkRec* fork = nullptr; bool waitFork = false; struct ProcObj* proc = nullptr;
   Thread *allNext = nullptr, *allPrev = nullptr; struct DynWait* dyn = nullptr; Scope* scope = nullptr; bool adopted = false; u32 startPc = 0; Code* startCode = nullptr;
-  u64 rng = 0; bool rngInit = false; bool pendingWake = false; void* intra = nullptr; u32 evIdx = 0;
-  void run() override;
+  u64 rng = 0; bool rngInit = false, susp = false, pendingWake = false; u32 waitPc = 0;
 };
 struct ThreadRef { Thread* t = nullptr; u32 gen = 0; bool ok() const { return t->gen == gen; } };
 
@@ -175,7 +174,6 @@ struct EventObj : Obj { vector<ThreadRef> waiting; u64 trigTime = ~0ull, count =
 struct ProcObj : Obj { Thread* t = nullptr; u32 done = 0; vector<ThreadRef> waiting; TS last = TS::Running; u64 rng = 0; };
 struct SemObj : Obj { i64 count = 0; struct W { ThreadRef t; i64 n; }; std::deque<W> q; };
 struct MboxObj : Obj { std::deque<Value> q; i64 bound = 0; std::deque<ThreadRef> getters, putters; };
-struct FileRec { FILE* f = nullptr; string name; bool ungot = false; };
 
 struct ArgInfo { Atom name; Type* ty; ast::Dir dir; Symbol* sym; ast::Expr* init; };
 struct FuncInfo {
@@ -185,23 +183,27 @@ struct FuncInfo {
 };
 
 // ---------------------------------------------------------------- 스케줄러
-struct NbaRec { Loc l; Value v; };
-struct Slot { u64 t = 0; vector<Runnable*> active, inactive; vector<NbaRec> nba; vector<std::function<void()>> fns, nbaFns; };
+struct QItem { void* p; u32 gen; bool isT; };   // isT: Thread(gen이 같을 때만 실행), 아니면 Runnable
+struct Queue { vector<QItem> v; size_t h = 0; bool empty() const { return h == v.size(); } void push(QItem q) { v.push_back(q); } QItem pop() { QItem q = v[h++]; if (h == v.size()) { v.clear(); h = 0; } return q; } void take(Queue& o) { if (empty()) { v.clear(); h = 0; v.swap(o.v); std::swap(h, o.h); } else { v.insert(v.end(), o.v.begin() + (long)o.h, o.v.end()); o.v.clear(); o.h = 0; } } };
+struct NbaBig { Loc l; Value v; };
+struct NbaRec { Signal* s; V2 v; NbaBig* big; };   // big이 없으면 64비트 이하 신호 전체
+struct Slot { u64 t = 0; Queue active, inactive, react; vector<NbaRec> nba, renba; vector<std::function<void()>> fns, nbaFns; };
 struct Sim {
-  u64 now = 0; int prec = 0; bool finished = false, stopReq = false; int exitCode = 0; bool started = false; u64 deltas = 0;
-  std::deque<Runnable*> active, inactive, react, reinact; vector<NbaRec> nba, nbaRun, renba; vector<std::function<void()>> nbaFns, observed, postponed, reNbaFns; vector<std::function<void()>> strobes;
-  std::map<u64, Slot*> wheel; vector<Slot*> slotPool; Thread* cur = nullptr; Thread* all = nullptr;
+  u64 now = 0; int prec = 0; bool finished = false, stopReq = false, started = false; int exitCode = 0, errors = 0; u64 deltas = 0;
+  Queue active, inactive, react, reinact; vector<NbaRec> nba, renba, nbaRun; vector<std::function<void()>> nbaFns, observed, postponed, reNbaFns, stepEnd;   // stepEnd: 매 시각 끝에 도는 일
+  std::map<u64, Slot*> wheel; Slot* lastSlot = nullptr; vector<Slot*> slotPool; Thread* cur = nullptr; Thread* all = nullptr;
   int region = 0;      // 0: active 계열, 1: reactive 계열
-  Slot* at(u64 t); void schedule(Runnable* r, u64 delay); void runAll(); bool runSlot(); void finish(int code);
-  vector<Thread*> threadPool; u64 stInstr = 0, stEvents = 0;
-  void push(Runnable* r) { (region ? react : active).push_back(r); }
+  Slot* at(u64 t); void runAll(); void runSlot(); void drain(Queue& q); void applyNba(vector<NbaRec>& q); void finish(int code);
+  vector<Thread*> threadPool; vector<NbaBig*> bigPool; u64 stInstr = 0, stEvents = 0, stNba = 0; int depth = 0;
+  void push(Runnable* r) { active.push({r, 0, false}); } void later(Runnable* r, u64 delay); NbaBig* big();
 };
 extern Sim sim;
-Thread* newThread(Code* c, u32 pc, Frame* f, Thread* parent); void killThread(Thread* t); void threadDone(Thread* t); void wake(ThreadRef r); void killTree(Thread* t, bool self);
+Thread* newThread(Code* c, u32 pc, Frame* f, Thread* parent); void killThread(Thread* t); void threadDone(Thread* t, TS how); bool wake(ThreadRef r); void killTree(Thread* t, bool self); void startThread(Thread* t);
 void callFunction(FuncInfo* fn, Frame* f);     // 함수 본문을 끝까지 실행
-void execUntil(Thread& t);
+void waitRef(vector<ThreadRef>& v, Thread* t);
 void triggerEvent(EventObj* e);
-void addSens(Signal* s, const Sens& e);
+void addSens(Signal* s, const Sens& e); void addDep(const Dep& d, Waiter* w, u8 edge = 0); void delSens(Signal* s, Waiter* w); void notifyAny(Signal* s, u32 leaf); void sigPre(Signal* s); void vcdMark(Signal* s); const Value& sampledVal(Signal* s);
+struct NullSoft {}; extern bool gSoft;   // gSoft: null 접근을 예외로 알린다
 [[noreturn]] void rtFatal(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void rtError(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 void rtWarn(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
