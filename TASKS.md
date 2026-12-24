@@ -52,7 +52,8 @@ system task
 - [x] `-g2005`에서도 `logic` 키워드 (br_gh1178b/c), 부호 없는 문맥의 상수식 (pr1823732), x가 든 부분 선택 (undef_lval_select*), VCD에 parameter
 
 타이밍 체크 (vlg는 pr1520314 하나, vvp 목록은 `-gspecify`를 쓰는 450개 중 331개)
-- [ ] `$setup $hold $setuphold $recovery $removal $recrem $skew $width $period $nochange`와 notifier, 지연 신호, SDF 갱신, INTERCONNECT, PATHPULSE$
+- [ ] `$setup $hold $setuphold $recovery $removal $recrem $skew $width $period $nochange`와 notifier, 지연 신호
+- [ ] SDF TIMINGCHECK, INTERCONNECT, COND, PATHPULSE$
 
 거부해야 할 코드
 - [x] vlg의 NOERR. 남은 것은 event_array(HANDOFF의 차이 참고)와 pr1520314
@@ -66,13 +67,20 @@ system task
 - [x] 변수의 혼합 구동 검사(6.5), modport·const·ref 검사, 이어 붙인 포트의 방향별 연결
 - [ ] vvp에 남은 작은 것: HANDOFF의 차이가 아닌 것은 vlog95_*, sv_type_identifier_dim_unpacked_fail, always4A
 
-## M4 SV 검증 기능 (sv-tests 866/1028)
+## M4 SV 검증 기능 (sv-tests 897/1028)
 - [x] class: 특수화, 상속, 가상·pure·interface class, static, 얕은 복사, 범위 밖 정의
 - [x] virtual interface
 - [x] mailbox, semaphore, process (내장 `package std`, src/std.cpp), local·protected 생성자 검사
-- [ ] tagged union과 `matches`, 형 비교(6.23), unpacked union, randsequence, `$coverage_control`, `$ungetc` 반환값, 배열 slice, sequence event
+- [x] tagged union과 `matches`, unpacked union (src/pattern.cpp)
+- [x] randsequence (src/randseq.cpp). production의 인수는 input만 된다
+- [x] 형 비교(6.23), 배열 slice 대입, `$ungetc` 반환값, 커버리지 함수(SV_COV_NOCOV 반환), 8.25.1·8.26.6·6.18 검사
+- [ ] sequence event (9.4.2.4, SVA와 함께)
 
 ## 이후 단계
-- [ ] M5 randomize/constraint, covergroup, clocking, SVA (sv-tests 14, 16, 18, 19장)
+- [ ] M5-1 randomize 뼈대: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·randstate, `std::randomize`
+- [ ] M5-2 제약 풀이기: inside, dist, ->, if, foreach, unique, solve before, soft, `with`
+- [ ] M5-3 clocking, `##` 지연
+- [ ] M5-4 SVA: sampled 함수, sequence, property, sequence event (16장, 9.4.2.4)
+- [ ] M5-5 covergroup (19장)
 - [ ] M6 UVM 구동 (ext/uvm-core, UVM_NO_DPI)
 - [ ] M7 성능: Icarus 대비 실측, 병목 개선 (Verilator는 2-state 속도 참고용)

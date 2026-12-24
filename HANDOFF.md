@@ -1,37 +1,38 @@
 # HANDOFF (덮어쓰기, 60줄 이내)
 
-갱신: 2026-12-24 (UTC), 세션 4. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
+갱신: 2026-12-24 (UTC), 세션 5. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-지금까지의 작업은 모두 **`main`**에 있다. `main`의 최신 커밋에서 시작한다. 이전 작업 브랜치(`claude/m2-verilog2005`, `claude/funny-hawking-5xjxsg`)는 모두 합쳐져 쓰지 않는다.
-1. `command -v iverilog || apt-get install -y iverilog` (기준 버전 12.0), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
+최신 작업은 **`claude/peaceful-brahmagupta-450zno`**에 있다. `git log origin/main..origin/claude/peaceful-brahmagupta-450zno`에 커밋이 남아 있으면 아직 `main`에 없는 것이니 이 브랜치를 합친 자리에서 시작한다.
+1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
 2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초)
-3. 실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim)
+3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
 
-src/는 줄이 매우 길다. 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다. 세션을 마칠 때는 `/ship`.
+실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim). src/는 줄이 매우 길어 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다.
 
 ## 현재 상태
-M0~M2 완료(타이밍 체크 제외). M3(SV 설계 기능) 거의 끝. M4는 class, virtual interface, mailbox·semaphore·process까지 끝. 작업 트리에 하다 만 코드는 없다.
+M0~M2 완료(타이밍 체크 제외). M3 거의 끝. M4는 sequence event만 남았다. 작업 트리에 하다 만 코드는 없다.
 
-| 채점 | 세션 3 | 지금 | Icarus 12 |
+| 채점 | 세션 4 | 지금 | Icarus 12 |
 |---|---|---|---|
-| ivtest vlg / sv | 1758/1776, 723/918 | **1756/1776, 897/918** | 1731/1775, 808/918 |
-| ivtest vvp | 안 돌림 | **1295/1565** | 491/1565 |
-| sv-tests | 안 돌림 | **866/1028** | 609/1028 |
-| verify.sh | 43/43 | **85/85** | |
+| ivtest vlg / sv | 1756/1776, 897/918 | **1756/1776, 897/918** | 1731/1775, 808/918 |
+| ivtest vvp | 1295/1565 | **1292/1565** | 491/1565 |
+| sv-tests | 866/1028 | **897/1028** | 609/1028 |
+| verify.sh | 85/85 | **106/106** | |
 
-vlg가 2개 준 것은 br_gh1497a/b(`-g2005`의 `input reg`)를 표준대로 거부해서다. Icarus 12도 거부한다. vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다.
+vvp가 3개 준 것은 8.25.1 검사 때문이다(아래 "일부러 다르게 한 것"). vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다.
 
-## 다음 할 일
-1. tagged union과 `matches`(sv-tests 11.9, 12.6, 7 unions/tagged). parser는 끝났다: `Parser::pattern()`이 `.*`는 EK::Star, `.v`는 이름 있는 EK::Empty, `tagged X p`는 EK::Tagged, `'{…}`는 `post`가 켜진 EK::Pattern(키, 패턴 쌍)으로 만든다.
-   할 일: lower.cpp에 BO::TaggedE가 없다. bind_expr.cpp의 EK::Matches와 bind_stmt.cpp `caseStmt`의 matches는 오류만 낸다. 패턴 변수의 범위도 만들어야 한다. packed는 멤버 최대 폭 위에 태그 비트가 있고(types.cpp, `Type::l`이 태그의 시작), unpacked는 멤버별 칸만 있고 태그를 둘 곳이 없다.
-   작은 것: `$ungetc`는 성공하면 0이어야 하는데 글자를 돌려준다(sys.cpp, 21.3.4.1). `$coverage_control` 묶음, 6.23 형 비교, unpacked 배열 slice, unpacked union, 8.25.1, 8.26.6.2/3, typedef_test_28은 원인 미확인.
-2. 타이밍 체크와 notifier, 지연 신호, SDF TIMINGCHECK·INTERCONNECT·COND 메시지 (vvp 실패의 약 130개).
-3. randsequence(12개), M5: randomize/constraint, covergroup, clocking, SVA. M6 UVM(sv-tests의 약 100개가 UVM을 쓴다).
+## 다음 할 일 (한 세션에 하나씩, 위에서부터)
+1. **타이밍 체크와 notifier**: `$setup $hold $setuphold $recovery $removal $recrem $skew $width $period $nochange`(31장), 위반 메시지, notifier 토글, `&&&` 조건, `edge [01,..]`. 지금은 src/specify.cpp의 `IK::TimingCheck`에서 경고만 하고 무시한다. parser는 끝났다: `it->name`이 이름, `it->list`가 인수(빈 인수는 null, 에지·조건은 EK::EdgeE의 op, a[1], name). vvp에서 실패하는 약 112개가 이름상 여기에 든다(`why.py -n 5 vvp '^(setup|hold|width|period|rec|removal)'`). 크면 $setuphold·$recrem의 음수 한계와 지연 신호(`timing_*` 23개)를 다음 세션으로 나눈다.
+2. **SDF 나머지**: TIMINGCHECK, INTERCONNECT, COND(vvp의 sdf_* 41개). src/specify.cpp의 SDF 읽기 부분. TIMINGCHECK는 1번이 먼저다.
+3. **randomize 뼈대**: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·get/set_randstate, `std::randomize`. stub은 `bindRandomize`, `randMethod`, `lowerRandomize`(src/stubs.cpp). 난수는 `rtRandom() curRng() seedRng rngText rngFrom`이 이미 있고, `ClassObj::rs`, `ClassType::randInfo`는 자리만 있다.
+4. **제약 풀이기**: AST(`ConsItem`)는 끝났고 `ClassType::cons`는 비어 있다. 18장 실패 약 70개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 거의 오르지 않는다. UVM의 전제다.
+5. **clocking과 `##` 지연**, 6. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 7. **covergroup**, 8. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개).
 
 ## 아직 stub인 기능 (src/stubs.cpp, 쓰면 컴파일 오류를 낸다)
-randomize(std::randomize 포함), covergroup, clocking, concurrent assertion, randsequence, `case matches`, DPI, wait_order, `##` 지연, sampled value 함수.
-경고만 내는 것: 타이밍 체크, PATHPULSE$, pulsestyle/showcancelled, SDF의 INTERCONNECT 등, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다).
+randomize(std::randomize 포함), covergroup, clocking, concurrent assertion, DPI, wait_order, `##` 지연, sampled value 함수.
+경고만 내는 것: 타이밍 체크, PATHPULSE$, pulsestyle/showcancelled, SDF의 INTERCONNECT 등, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환).
+작은 제한: randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다.
 
 ## 실패한 접근과 이유
 - `connect()` 전에 컴파일한 함수를 그대로 쓰면 alias가 바뀐 신호를 가리킨다. connect 뒤에 다시 컴파일해야 한다.
@@ -54,4 +55,6 @@ SystemVerilog
 - 부호 없는 문맥 안의 `>>>`는 0으로 채운다(11.8.2, array_query_invalid_signedness). 자동 변수는 deferred assert의 인자로 값이 전달된다(16.4, sv_deferred_*).
 - 함수 안의 fork-join_none, 배열 인자 동등(7.5.1), 6.24.1의 캐스트 등 표준이 허용하는 것은 Icarus가 거부해도 받는다: sv 목록의 always_latch_no_sens, br_gh840*, program3b, vvp 목록의 automatic_static_block_*, sv_vif_*_fail, sv_class_cast_*, sv_ref_arg_fail8~10 등.
 - virtual interface를 `@(vif.x)`로 기다리는 중에 핸들이 바뀌면 다시 계산한다(9.4.2, sv_vif_event). 이름은 선언 뒤에만 보이고(6.21), 파일별 컴파일 단위는 `-u`로 나눈다.
+- 매개변수가 있는 클래스를 `C::x`처럼 이름만으로 밖에서 쓰면 거부한다. `C#()::x`로 써야 한다(8.25.1, sv_class_param_scope_res, _static_call, _static_inherit). 정의되지 않은 forward typedef도 거부한다(6.18).
+- `type(a) == type(b)`는 동등이 아니라 일치로 본다(6.23, 6.22.1). `$ungetc`는 성공하면 0이다(21.3.4.1).
 - Verilog-AMS(약 15개), `$vpi_tree`, 새 버전 문구(eofmt_percent, br_gh1242 등)는 지원하지 않는다.

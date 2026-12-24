@@ -3,7 +3,7 @@
 코드만 봐서는 알기 어려운 약속과 Icarus에서 실측한 동작을 적는다.
 
 ## 흐름과 파일
-전처리·lexer(`preproc` `lexer`) → parser(`parser` `parser_items`, AST는 `ast.h`) → elaboration(`elab` `types`) → 바인딩(`bind_expr` `bind_sys` `bind_stmt`, 결과는 `BX`) → 실행 노드(`lower`, `nodes.h`의 `Ex`/`Lx`)와 명령 목록 `Instr` → 이벤트 커널(`sched` `net` `sim`). 출력·파일·난수는 `sys` `format`, 배열·문자열 메서드는 `methods`, 파형은 `vcd`, 모듈 경로 지연과 SDF는 `specify`, 클래스는 `class`, 내장 package std는 `std`, 미구현 기능은 `stubs`.
+전처리·lexer(`preproc` `lexer`) → parser(`parser` `parser_items`, AST는 `ast.h`) → elaboration(`elab` `types`) → 바인딩(`bind_expr` `bind_sys` `bind_stmt`, 결과는 `BX`) → 실행 노드(`lower`, `nodes.h`의 `Ex`/`Lx`)와 명령 목록 `Instr` → 이벤트 커널(`sched` `net` `sim`). 출력·파일·난수는 `sys` `format`, 배열·문자열 메서드는 `methods`, 파형은 `vcd`, 모듈 경로 지연과 SDF는 `specify`, 클래스는 `class`, 내장 package std는 `std`, union과 패턴 매칭은 `pattern`, randsequence는 `randseq`, 미구현 기능은 `stubs`.
 
 ## 값과 식
 - 4-state 부호화 (a,b): 0=(0,0), 1=(1,0), z=(0,1), x=(1,1). 64비트 이하는 `ev()`, 넓은 값은 `evw`, 실수는 `evr`, 일반 값은 `evv`/`evp`.
@@ -28,6 +28,13 @@
 - net 강도는 구간 `(lo+7)<<4|(hi+7)`. 모두 strong이면 단어 연산을 쓴다. gate 지연은 `CaNode::delayed`의 관성 지연.
 - `SysTask::run` 반환값: 0 계속, 1 대기 후 다음 명령, 2 대기 후 같은 명령, 3 스레드 끝.
 - 종료 코드: 컴파일 오류 2, `$fatal` 1, `$finish` 0. 런타임 메시지는 vvp처럼 stdout에 낸다.
+
+## union, 패턴, randsequence
+- unpacked union은 멤버마다 칸이 있는 Agg::Struct이고, 마지막에 "지금 멤버의 번호" 칸이 하나 더 있다(`Agg::ut`가 타입). tagged면 그 번호가 태그다. 태그 없는 union에서 다른 멤버를 읽으면 `overlay()`가 LSB를 맞춰 옮기고, 쓰면 `Loc::utag/un`으로 저장할 때 번호를 바꾼다.
+- packed tagged union은 멤버 최대 폭(`Type::l`) 위에 태그 비트가 있다. 멤버 접근은 `BO::Sel`의 `n2`가 멤버 번호+1이고, 태그가 다르면 실행 시 오류다(읽기는 기본값, 쓰기는 무시).
+- 패턴 변수의 범위는 패턴 식의 주소를 열쇠로 `Scope::blocks`에 둔다. 문장에서는 프레임 칸에 복사하고, `?:`에서는 값의 부분을 가리키는 alias다.
+- randsequence의 생성 규칙은 같은 Code 안의 서브루틴이다(`Op::RandSeq`). 프레임의 0번 칸(`RsLink`)에 부른 프레임과 돌아갈 곳이 있고 `up`은 바깥 프레임이라, 재귀와 disable이 따로 처리 없이 된다. rand join은 항목 하나마다 `RS_NEXT`에서 `RS_JOIN`으로 돌아간다.
+- 타입 비교(`tyMatch`, 6.22.1)와 대입·인자에 쓰는 동등(`tyEquiv`, 6.22.2)은 다르다.
 
 ## 경로 지연과 포트 (`-gspecify`)
 - 경로 지연은 출력 포트 신호의 드라이버(`CaTarget::mp` → `MpDrv`)에 걸린다. 비트마다 새 값의 도착 시각을 `ModPath::at`이 정한다: 가장 최근에 바뀐 입력들의 경로 중 조건이 참인 것의 최소 지연. `ifnone`은 같은 (입력, 출력)의 조건 경로가 모두 거짓일 때만 쓴다. 지연보다 짧은 펄스는 없앤다.
