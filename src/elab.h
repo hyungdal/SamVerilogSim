@@ -43,7 +43,7 @@ struct ClassType {
 
 enum class BO : u8 {
   Const, Sig, Local, Prop, This, Elem, Field, Sel, StrIdx, VifSig, Un, Bin, Cond, Concat, Repl, Stream, Conv, Call, Sys, Method, New, NewArr, NewCopy, Inside, AssignE, IncDec,
-  Agg, Slice, TypeR, ScopeR, Dollar, Null, SuperR, ModR, StrCat, PatDefault, Func, Assoc, Clk, Sampled, Match, TaggedE, Unbased, VMember, Randomize
+  Agg, Slice, TypeR, ScopeR, Dollar, Null, SuperR, ModR, StrCat, PatDefault, Func, Assoc, Clk, Sampled, Match, TaggedE, Unbased, VMember, Randomize, LhsVal
 };
 struct BX {
   BO op; Type* ty; SrcLoc loc; T t = T::Eof; vector<BX*> k; Value cv; bool isConst = false, unsized = false, paren = false, isLit = false;
@@ -53,12 +53,13 @@ struct BX {
 struct NetLeaf { vector<struct Driver*> drv; Resolver* res = nullptr; };
 struct Driver { Signal* sig; u32 leaf; i64 lsb; u32 w; struct CaNode* ca = nullptr; u8 s0 = 6, s1 = 6; int idx = -1; Resolver* res = nullptr; };
 
-struct LoopCtx { vector<int> brk, cont; size_t frames; };
+struct LoopCtx { vector<int> brk, cont; size_t depth; int fork; };
+struct ProcDef { Code* c; Scope* sc; T kind; SrcLoc loc; };
 struct CodeGen {   // 코드 하나를 만드는 동안의 상태
-  Code* c; Scope* sc; FrameInfo* fi; vector<LoopCtx> loops; vector<FrameInfo*> frames; FuncInfo* fn = nullptr; vector<int> rets; vector<std::pair<const void*, vector<int>>> blockExits; vector<size_t> blockDepth; int forkDepth = 0; vector<int> blockFork; bool isFinal = false, isComb = false;
-  vector<std::pair<SrcLoc, int>> dummy;
+  Code* c; Scope* sc; FrameInfo* fi; vector<LoopCtx> loops; size_t depth = 0; FuncInfo* fn = nullptr; vector<int> rets; int forkDepth = 0; bool isFinal = false, isComb = false, blocks = false; vector<BX*>* log = nullptr; T kind = T::Eof;
 };
 
+struct WithInfo { Signal* it = nullptr; Signal* ix = nullptr; BX* e = nullptr; };   // 배열 메서드의 with 절
 struct Elab {
   ParseResult& pr; std::unordered_map<Atom, ast::ModuleDecl*> mods; std::unordered_map<Atom, Scope*> pkgs; std::unordered_map<Atom, ast::ModuleDecl*> pkgDecls;
   Scope* unit = nullptr; Scope* root = nullptr; vector<Scope*> tops; vector<Scope*> insts; int minPrec = 100; bool hasForce = false;
@@ -96,18 +97,26 @@ struct Elab {
   BX* sel(BX* b, BX* idx, SrcLoc l); BX* partSel(BX* b, i64 lsb, u32 w, SrcLoc l, Type* rt = nullptr); BX* dynSel(BX* b, BX* off, u32 w, SrcLoc l, Type* rt = nullptr);
   BX* conv(BX* b, Type* t, SrcLoc l, bool isCast = false); BX* mk(BO op, Type* t, SrcLoc l, vector<BX*> k = {}); BX* mkConst(Value v, Type* t, SrcLoc l); BX* fold(BX* b); BX* toBool(BX* b);
   BX* assignConv(BX* b, Type* t, SrcLoc l, const char* what = "assignment"); BX* boundInst(Symbol* y, SrcLoc l); BX* enumMethod(BX* b, Atom name, ast::Expr* call, Scope* s); bool isLv(BX* b); BX* bindRandomize(BX* obj, ast::Expr* call, Scope* s); BX* bindArrMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* bindStrMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
+  BX* bindC(ast::Expr* e, Scope* s, Type* want = nullptr); BX* nameRef(ast::Expr* e, Scope* s); BX* thisRef(Scope* s, SrcLoc l); BX* plain(BX* b, Scope* s, ast::Expr* e); Scope* ifProto(Type* t); BX* expandLet(Symbol* y, ast::Expr* call, Scope* s); BX* binop(T op, BX* l, BX* r, SrcLoc loc); bool isStrLit(BX* b); bool pure(BX* b); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
+  BX* sampledFn(ast::Expr* e, Scope* s, BX* b); Type* preludeType(const string& n, vector<BX*>& k, Scope* s); BX* randMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
   BX* bindClkVar(Symbol* y, BX* vif, SrcLoc l); BX* seqMethod(Symbol* y, Atom name, Scope* s, SrcLoc l); BX* aggSlice(BX* b, i64 lo, i64 n, bool dyn, BX* off, SrcLoc l);
   Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; bool quietBind = false; Type* withTy = nullptr;
   Ex* lower(BX* b); Ex* lowerCtx(BX* b, u32 w, bool sg); Ex* lowerBool(BX* b); Ex* lowerTo(BX* b, Type* t); Lx* lowerL(BX* b); Ex* lowerSys(BX* b); Ex* lowerMethod(BX* b); Ex* lowerCall(BX* b); Ex* lowerV(BX* b); Ex* lowerSel(BX* b);
   void deps(BX* b, vector<Dep>& d, bool lhsIdx = false); void depsAst(ast::Stmt* st, Scope* s, vector<Dep>& d);
   int vw(BX* b) { return b->ty->w; }
 
+  Ex* lowerSelf(BX* b); Ex* extend(Ex* e, u32 from, u32 to, bool sg); Ex* sigEx(Signal* s, u32 leaf, Type* t); IdxEv idxEv(BX* b); int depthOf(Symbol* y); bool depFn = false; vector<FuncInfo*> depSeen;
+
+  vector<struct OutT>* outTargets(BX* v, Type* formal, Ex*& cv); Ex* lowerClk(BX* b); Ex* lowerRandomize(BX* b); void fnDeps(FuncInfo* f, vector<Dep>& d); void clkDeps(BX* b, vector<Dep>& d);
+
   // 문장
-  Code* genProcess(Scope* s, ast::Stmt* st, const char* kind, bool comb); void stmt(CodeGen& g, ast::Stmt* st); void stmts(CodeGen& g, const vector<ast::Stmt*>& v); Instr& emit(CodeGen& g, Op op, SrcLoc l); void assign(CodeGen& g, ast::Expr* l, ast::Expr* r, T op, SrcLoc loc); void assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc); void nba(CodeGen& g, BX* l, Ex* r, SrcLoc loc, Ex* delay, EvCtl* ev, Ex* rep, Scope* sc);
-  EvCtl* evctl(const vector<ast::Expr*>& ev, Scope* s, SrcLoc l, bool isStatic); void evExpr(EvCtl* c, ast::Expr* e, Scope* s, bool isStatic, ast::Expr* extraIff = nullptr); void popTo(CodeGen& g, size_t depth); void blockDecls(CodeGen& g, Scope* s, const vector<ast::VarDecl*>& d); int newSlot(CodeGen& g, Type* t); Symbol* tempVar(CodeGen& g, Type* t); void callStmt(CodeGen& g, ast::Expr* e, bool isVoid); void sysTask(CodeGen& g, ast::Expr* e);
+  Code* genProcess(Scope* s, ast::Stmt* st, const char* kind, bool comb); void stmt(CodeGen& g, ast::Stmt* st); void stmts(CodeGen& g, const vector<ast::Stmt*>& v); Instr& emit(CodeGen& g, Op op, SrcLoc l); void assign(CodeGen& g, ast::Expr* l, ast::Expr* r, T op, SrcLoc loc); void assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc); void nba(CodeGen& g, BX* l, BX* r, SrcLoc loc, ast::Expr* delay);
+  EvCtl* evctl(const vector<ast::Expr*>& ev, Scope* s, SrcLoc l); void evExpr(EvCtl* c, ast::Expr* e, Scope* s, ast::Expr* extraIff = nullptr); EvCtl* levelCtl(const vector<BX*>& reads, SrcLoc l); bool usesFrame(BX* b); vector<EvCtl*> ctls; vector<ProcDef> procs; std::unordered_map<Scope*, Code*> blockCode; Ex* rd(CodeGen& g, BX* b); Ex* rdBool(CodeGen& g, BX* b); int here(CodeGen& g) { return (int)g.c->i.size(); } BX* holdVal(CodeGen& g, BX* r, SrcLoc l); BX* localRef(Symbol* y, SrcLoc l); void body(CodeGen& g, ast::Stmt* st); void delayInstr(CodeGen& g, ast::Expr* e, SrcLoc l); void funcReads(FuncInfo* f); void popTo(CodeGen& g, size_t depth); void blockDecls(CodeGen& g, Scope* s); Symbol* tempVar(CodeGen& g, Type* t); void callStmt(CodeGen& g, ast::Expr* e, bool isVoid); void sysTask(CodeGen& g, ast::Expr* e);
   void loopBody(CodeGen& g, ast::Stmt* body, int contTarget); void foreachStmt(CodeGen& g, ast::Stmt* st); void caseStmt(CodeGen& g, ast::Stmt* st); void forkStmt(CodeGen& g, ast::Stmt* st); void taskCall(CodeGen& g, BX* c, SrcLoc l); void assertStmt(CodeGen& g, ast::Stmt* st); void randSeq(CodeGen& g, ast::Stmt* st);
+  BX* clkEvent(BX* b); BX* seqEvent(BX* b, Scope* s); void clkDrive(CodeGen& g, BX* l, BX* r, SrcLoc loc); void streamUnpack(CodeGen& g, Ex* e, Type* t, struct MultiAsg* m, vector<Type*>* tys, u32 n, SrcLoc l); BX* bindLvPattern(ast::Expr* e, Scope* s, Type* t); void deps_log(CodeGen& g, BX* l); void waitCtl(CodeGen& g, ast::Stmt* st, SrcLoc l); void cycleDelay(CodeGen& g, ast::Expr* e, SrcLoc l); void waitOrder(CodeGen& g, ast::Stmt* st); void forceStmt(CodeGen& g, ast::Stmt* st);
+  void bindDpi(FuncInfo* f); void ctorPrologue(CodeGen& g, FuncInfo* f); bool isSuperNew(ast::Stmt* st);
   void checkLhs(BX* l, bool nb, CodeGen& g, SrcLoc loc); vector<Symbol*> combWrites;
-  void initVar(CodeGen& g, Symbol* y); Code* initCode();
+  Code* initCode();
   void contAssign(Scope* s, BX* l, BX* r, vector<ast::Expr*>* delay, T s0, T s1, SrcLoc loc); void gate(Scope* s, ast::Item* it); void udpInst(Scope* s, ast::ModuleDecl* u, ast::Item* it, const ast::InstDecl& d); void lvTargets(BX* l, vector<BX*>& out); struct DelaySpec* delaySpec(vector<ast::Expr*>* d, Scope* s);
   void driveNet(BX* target, struct CaNode* ca, u32 off, T s0, T s1, SrcLoc loc);
   void bindAssert(Scope* s, ast::Item* it, CodeGen* g = nullptr); void bindClocking(Symbol* y); void bindSpecify(Scope* s, ast::Item* it);
@@ -115,6 +124,7 @@ struct Elab {
   void err(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 };
 extern Elab* gElab;
+Type* tyPA(Type* el, i64 l, i64 r, bool sg);
 Value* leafValue(Signal* s, u32 leaf);
 inline ast::Expr* mkIdent(Atom n, SrcLoc l) { ast::Expr* e = new ast::Expr; e->k = ast::EK::Ident; e->name = n; e->loc = l; return e; }
 

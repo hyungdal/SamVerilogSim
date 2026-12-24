@@ -83,7 +83,8 @@ inline void setSig(Signal* s, V2 nv) {   // 64비트 이하 신호 전체 쓰기
 }
 
 // 값이 저장되는 위치
-struct Loc {
+struct Loc {   // cw != 0이면 [clo +: cw] 밖의 비트는 버린다
+  i64 clo = 0; u32 cw = 0;
   Value* v = nullptr; i64 lsb = 0; u32 w = 0; bool part = false;   // v가 null이면 쓰기는 버려진다
   Signal* sig = nullptr; u32 leaf = 0; WaitList** wl = nullptr; Obj* hold = nullptr;
   struct ClassObj* randOwner = nullptr;
@@ -112,18 +113,27 @@ struct Ex {   // 식
   virtual const Value* evp(Frame* f, Value& tmp) { evv(f, tmp); return &tmp; }   // 복사 없는 접근
   virtual ~Ex() {}
 };
+using Bits = vector<u8>;   // MSB 먼저, 원소는 0,1,2(z),3(x)
+void packBits(const Value& v, const Type* t, Bits& o); void unpackBits(const Bits& b, size_t& pos, const Type* t, Value& o, bool rest); void bitsToWords(const Bits& b, u32 w, u64* d);
+struct RefObj : Obj { Loc l; Value holdV; };   // ref 인자
+extern Loc* gLhs;                         // 복합 대입에서 평가 중인 좌변
+Value* subValue(Signal* s, u32 leaf, const Type* t);
+struct IdxEv { Ex* e = nullptr; bool sg = false; u32 w = 0; bool get(Frame* f, i64& o) const; };
+inline void setInt(Value& o, u32 w, V2 v) { if (o.k == VK::Int && o.w == w) { o.a = v.a; o.b = v.b; } else { o.clear(); o.k = VK::Int; o.w = w; o.a = v.a; o.b = v.b; } }
+AKey mkKey(const Value& v, bool sg); Value keyVal(const AKey& k, const Type* t);
 struct Lx { virtual void loc(Frame* f, Loc& l) = 0; virtual ~Lx() {} };   // 좌변
 
 struct Runnable { virtual void run() = 0; virtual ~Runnable() {} };
 
 // 이벤트 대기 정보. 정적 코드에서는 한 번 등록해 두고 계속 쓴다.
-struct EvItem { u8 edge = 0; Ex* e = nullptr; Ex* iff = nullptr; bool isReal = false; vector<struct Dep> *deps = nullptr; Value last; };
 struct Dep { Signal* sig = nullptr; u32 l0 = 0, l1 = 0; i32 lo = 0, hi = -1; Lx* lx = nullptr; Ex* obj = nullptr; };  // lx/obj: 실행 시점에 결정
+
+struct EvItem : Waiter { struct EvCtl* c = nullptr; u8 edge = 0; Ex* e = nullptr; Ex* iff = nullptr; bool isEvent = false, simple = false; vector<Dep> deps; Value last; void fire() override; bool hit(Frame* f, Value& last); };
 
 enum class Op : u8 {
   Nop, End, Jmp, JF, JT, AsgSig, AsgSig64, Asg, AsgOp, AsgVal, AsgMulti, NbaSig64, Nba, NbaMulti, Eval, Delay, WaitEv, WaitDeps, WaitTrig, Call, CallRet, Ret, Sys,
   Fork, ForkEnd, WaitFork, DisableFork, Disable, PushFrame, PopFrame, InitSlot, InitSlots, Case, Trigger, NbTrigger, PAssign, Deassign, Force, Release,
-  RepInit, RepTest, Func, IntraSave, AssertFail, SetRegion
+  RepInit, RepTest, Func, Hold, AsgLoc, UniqueFail
 };
 struct Instr { Op op; u8 fl = 0; u32 w = 0; i32 t = 0, t2 = 0; Ex* e = nullptr; Ex* e2 = nullptr; Lx* l = nullptr; void* p = nullptr; SrcLoc loc; };
 struct BlockRange { const void* key; u32 start, end; FrameInfo* fi; };
@@ -137,25 +147,31 @@ struct Thread : Runnable {
   Exec x; u32 gen = 0; TS st = TS::Ready; u8 region = 0; bool isFinal = false;
   Thread* parent = nullptr; Thread *firstChild = nullptr, *nextSib = nullptr, *prevSib = nullptr; int nChild = 0;
   ForkRec* fork = nullptr; bool waitFork = false; struct ProcObj* proc = nullptr;
-  Thread *allNext = nullptr, *allPrev = nullptr; struct DynWait* dyn = nullptr; Scope* scope = nullptr;
+  Thread *allNext = nullptr, *allPrev = nullptr; struct DynWait* dyn = nullptr; Scope* scope = nullptr; bool adopted = false; u32 startPc = 0; Code* startCode = nullptr;
   u64 rng = 0; bool rngInit = false; bool pendingWake = false; void* intra = nullptr; u32 evIdx = 0;
   void run() override;
 };
-struct ThreadRef { Thread* t; u32 gen; bool ok() const { return t->gen == gen; } };
+struct ThreadRef { Thread* t = nullptr; u32 gen = 0; bool ok() const { return t->gen == gen; } };
 
-struct EvCtl : Waiter {   // @(...) 하나
-  vector<EvItem> items; vector<ThreadRef> waiting; bool isStatic = false, registered = false, simple = false; SrcLoc loc;
-  void fire() override;
+struct EvCtl : Waiter {   // @(...) 하나. deps는 값이 바뀌면 무조건 깨우는 목록(@*, wait)
+  vector<EvItem*> items; vector<Dep> deps; vector<ThreadRef> waiting; bool isStatic = true, registered = false, onlyEvent = false; SrcLoc loc;
+  void fire() override; void registerStatic();
 };
+struct ForkInfo { struct Br { u32 pc; FrameInfo* fi; }; vector<Br> br; T kind; };
+struct CaseInfo { T kind; Ex* e = nullptr; u32 w = 0; struct It { Ex* e; V2 c; bool isConst; int target; }; vector<It> it; int dflt = 0; std::unordered_map<u64, int> tab; vector<int> dense; bool useTab = false; };
+struct MultiAsg { struct P { Lx* l; u32 off, w; }; vector<P> p; };
+struct SysTask { SrcLoc loc; Scope* sc = nullptr; virtual int run(Frame* f, Thread* t) = 0; virtual ~SysTask() {} };   // 0 계속, 1 대기(재개 시 다음 명령), 2 대기(재개 시 다시 실행), 3 스레드 종료
+struct ForceStmt;
+struct DisableTgt { Scope* block = nullptr; FuncInfo* fn = nullptr; };
 struct DynWait : Waiter {   // 동적 등록된 대기
-  EvCtl* ctl = nullptr; ThreadRef t; Frame* f = nullptr; vector<Signal*> sigs; vector<WaitList*> lists; vector<Value> holds; vector<Value> last; bool dead = false, queued = false;
+  EvCtl* ctl = nullptr; ThreadRef t; Frame* f = nullptr; vector<Signal*> sigs; vector<WaitList**> lists; vector<Value> holds; vector<Frame*> frames; vector<Value> last; vector<u64> cnt; bool dead = false;
   void fire() override; void detach();
 };
 
 // ---------------------------------------------------------------- 클래스 객체 등
 enum : u8 { OT_CLASS = 1, OT_EVENT, OT_MAILBOX, OT_SEMAPHORE, OT_PROCESS, OT_SCOPE, OT_COVER, OT_OTHER };
 struct ClassObj : Obj { ClassType* cls; vector<Value> p; struct RandState* rs = nullptr; void* native = nullptr; u64 id = 0; ~ClassObj(); };
-struct EventObj : Obj { vector<ThreadRef> waiting; u64 trigTime = ~0ull; vector<Waiter*> ws; };
+struct EventObj : Obj { vector<ThreadRef> waiting; u64 trigTime = ~0ull, count = 0; };
 struct ProcObj : Obj { Thread* t = nullptr; u32 done = 0; vector<ThreadRef> waiting; TS last = TS::Running; u64 rng = 0; };
 struct SemObj : Obj { i64 count = 0; struct W { ThreadRef t; i64 n; }; std::deque<W> q; };
 struct MboxObj : Obj { std::deque<Value> q; i64 bound = 0; std::deque<ThreadRef> getters, putters; };
@@ -164,7 +180,7 @@ struct FileRec { FILE* f = nullptr; string name; bool ungot = false; };
 struct ArgInfo { Atom name; Type* ty; ast::Dir dir; Symbol* sym; ast::Expr* init; };
 struct FuncInfo {
   Atom name; Scope* scope = nullptr; ast::FuncDecl* decl = nullptr; Type* ret = nullptr; vector<ArgInfo> args; bool isTask = false, automatic_ = false, isStatic = false, isVirtual = false, sigDone = false, compiling = false, compiled = false;
-  Code* code = nullptr; FrameInfo* fi = nullptr; ClassType* cls = nullptr; Symbol* retSym = nullptr; int vidx = -1; bool isCtor = false, inFlight = false; int depth = 0;
+  Code* code = nullptr; FrameInfo* fi = nullptr; ClassType* cls = nullptr; Symbol* retSym = nullptr; Scope* body = nullptr; vector<struct BX*> reads; int vidx = -1; bool isCtor = false, inFlight = false; int depth = 0;
   void (*native)(struct Thread*, Frame*, Value*) = nullptr;   // 내장/DPI 함수
 };
 
@@ -177,7 +193,7 @@ struct Sim {
   std::map<u64, Slot*> wheel; vector<Slot*> slotPool; Thread* cur = nullptr; Thread* all = nullptr;
   int region = 0;      // 0: active 계열, 1: reactive 계열
   Slot* at(u64 t); void schedule(Runnable* r, u64 delay); void runAll(); bool runSlot(); void finish(int code);
-  u64 seed = 0; vector<Thread*> threadPool; u64 stInstr = 0, stEvents = 0;
+  vector<Thread*> threadPool; u64 stInstr = 0, stEvents = 0;
   void push(Runnable* r) { (region ? react : active).push_back(r); }
 };
 extern Sim sim;

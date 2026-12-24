@@ -303,13 +303,13 @@ void Elab::genConstruct(Scope* s, Item* it, int num) {
     if (b->genIndex == -1 && b->items.size() == 1 && (b->items[0]->k == IK::GenIf || b->items[0]->k == IK::GenCase)) { genConstruct(s, b->items[0], num); return; }
     if (b->items.empty() && !b->named) { }
     Atom n = b->named ? b->name : autoName(); Scope* g = mkScope(Scope::GenBlk, n, s, s, b->loc); Symbol* y = declare(s, Symbol::ScopeS, n, b->loc); y->scope = g; y->state = 2; fill(g, b); };
-  auto boolConst = [&](Expr* e) -> int { BX* b = bind(e, s); if (!b->isConst) { err(e->loc, "generate condition must be constant"); return 0; } return b->cv.isTrue(); };
+  auto boolConst = [&](Expr* e) -> int { BX* b = bindC(e, s); if (!b->isConst) { err(e->loc, "generate condition must be constant"); return 0; } return b->cv.isTrue(); };
   switch (it->k) {
     case IK::GenBlock: body(it); break;
     case IK::GenIf: body(boolConst(it->cond) ? it->then_ : it->else_); break;
     case IK::GenCase: {
-      BX* c = bind(it->cond, s); Item* def = nullptr; bool hasDef = false;
-      for (auto& ci : it->cases) { if (ci.labels.empty()) { def = ci.body; hasDef = true; continue; } for (Expr* l : ci.labels) { BX* b = bind(l, s); u32 w = std::max(c->ty->w, b->ty->w); bool sg = c->ty->sg && b->ty->sg; if (!b->isConst || !c->isConst) { err(l->loc, "generate case item must be constant"); return; }
+      BX* c = bindC(it->cond, s); Item* def = nullptr; bool hasDef = false;
+      for (auto& ci : it->cases) { if (ci.labels.empty()) { def = ci.body; hasDef = true; continue; } for (Expr* l : ci.labels) { BX* b = bindC(l, s); u32 w = std::max(c->ty->w, b->ty->w); bool sg = c->ty->sg && b->ty->sg; if (!b->isConst || !c->isConst) { err(l->loc, "generate case item must be constant"); return; }
         bool eq; if (c->ty->k == Type::Str || b->ty->k == Type::Str) eq = evalConst(conv(c, tyString, l->loc)).str() == evalConst(conv(b, tyString, l->loc)).str(); else { u64 *x = WTMP(w), *y = WTMP(w); wv::resize(x, w, c->cv.words(), c->cv.w, sg); wv::resize(y, w, b->cv.words(), b->cv.w, sg); eq = wv::same(x, y, w); }
         if (eq) { body(ci.body); return; } } }
       if (hasDef) body(def); break; }
@@ -319,7 +319,7 @@ void Elab::genConstruct(Scope* s, Item* it, int num) {
       Value iv = constVal(it->init, s); if (iv.k != VK::Int || iv.hasX()) { err(it->loc, "genvar initial value must be a constant without x/z"); return; } v->val = Value::mkInt(32, iv.words()[0]);
       Item* b = it->then_; Atom n = b->named ? b->name : autoName(); Symbol* y = declare(s, Symbol::ScopeArr, n, b->loc); y->state = 2; y->al = 0; y->ar = -1; auto* idxs = new vector<i64>; y->aux = idxs; y->isRef = true; std::unordered_set<i64> seen; size_t cnt = 0;
       for (;;) {
-        BX* c = bind(it->cond, tmp); if (!c->isConst) { err(it->loc, "generate loop condition must be constant"); return; } if (!c->cv.isTrue()) break;
+        BX* c = bindC(it->cond, tmp); if (!c->isConst) { err(it->loc, "generate loop condition must be constant"); return; } if (!c->cv.isTrue()) break;
         i64 val = (i32)v->val.a; if (!seen.insert(val).second) { err(it->loc, "generate loop repeats genvar value %ld", (long)val); return; }
         if (++cnt > 1000000) { err(it->loc, "generate loop does not terminate"); return; }
         Scope* g = mkScope(Scope::GenBlk, intern(*n + "[" + std::to_string(val) + "]"), s, s, b->loc); g->isArr = true; g->arrIdx = val; Symbol* lv = new Symbol(*v); lv->sc = g; g->syms[it->name] = lv; g->order.push_back(lv); y->arr.push_back(g); idxs->push_back(val); fill(g, b);

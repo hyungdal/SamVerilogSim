@@ -8,10 +8,10 @@ Type *tyInt = mkTy(Type::Int, 32, true, false, T::kw_int, true), *tyInteger = mk
   *tyEvent = mkTy(Type::Event, 0), *tyChandle = mkTy(Type::Chandle, 0), *tyNull = mkTy(Type::Null, 0), *tyBit = mkTy(Type::Int, 1, false, false, T::kw_bit), *tyLogic = mkTy(Type::Int, 1, false, true, T::kw_logic), *tyTime = mkTy(Type::Int, 64, false, true, T::kw_time, true),
   *tyByte = mkTy(Type::Int, 8, true, false, T::kw_byte, true), *tyUntyped = mkTy(Type::Untyped, 0), *tyLongint = mkTy(Type::Int, 64, true, false, T::kw_longint, true), *tyShortint = mkTy(Type::Int, 16, true, false, T::kw_shortint, true);
 
-static Type* mkPA(Type* el, i64 l, i64 r, bool sg) { Type* t = new Type; t->k = Type::PArray; t->el = el; t->l = l; t->r = r; t->four = el->four; t->sg = sg; t->w = el->w * t->count(); return t; }
+Type* tyPA(Type* el, i64 l, i64 r, bool sg) { Type* t = new Type; t->k = Type::PArray; t->el = el; t->l = l; t->r = r; t->four = el->four; t->sg = sg; t->w = el->w * t->count(); return t; }
 Type* tyBits(u32 w, bool sg, bool four) {
   static std::unordered_map<u64, Type*> m; if (w == 1 && !sg) return four ? tyLogic : tyBit;
-  Type*& t = m[(u64)w << 2 | sg << 1 | four]; if (!t) { if (w == 1) t = mkTy(Type::Int, 1, sg, four, four ? T::kw_logic : T::kw_bit); else t = mkPA(four ? tyLogic : tyBit, (i64)w - 1, 0, sg); } return t;
+  Type*& t = m[(u64)w << 2 | sg << 1 | four]; if (!t) { if (w == 1) t = mkTy(Type::Int, 1, sg, four, four ? T::kw_logic : T::kw_bit); else t = tyPA(four ? tyLogic : tyBit, (i64)w - 1, 0, sg); } return t;
 }
 Type* tyArr(Type::K k, Type* el, i64 l, i64 r, Type* key, i64 mx) {
   Type* t = new Type; t->k = k; t->el = el; t->l = l; t->r = r; t->key = key; t->maxSize = mx; t->w = 0; t->four = el->four; if (k == Type::Fixed) t->leaves = el->leaves * t->count(); return t;
@@ -85,7 +85,7 @@ Type* Elab::applyDim(Type* t, const Dim& d, Scope* s, bool packed) {
     case Dim::Range: {
       Value a = constVal(d.l, s), b = constVal(d.r, s); if (a.k != VK::Int || b.k != VK::Int || a.hasX() || b.hasX()) { err(l, "range bounds must be constant integers"); return t; }
       BX* ba = bind(d.l, s); BX* bb = bind(d.r, s); i64 x = a.toI64(ba->ty->sg), y = b.toI64(bb->ty->sg); if (!ba->ty->sg && a.w == 32) x = (i32)a.a; if (!bb->ty->sg && b.w == 32) y = (i32)b.a;
-      if (packed) { if (!t->bits()) { err(l, "packed dimension on a non-integral type"); return t; } u64 n = (x > y ? x - y : y - x) + 1; checkWidth(this, n * t->w, l); return mkPA(t, x, y, false); }
+      if (packed) { if (!t->bits()) { err(l, "packed dimension on a non-integral type"); return t; } u64 n = (x > y ? x - y : y - x) + 1; checkWidth(this, n * t->w, l); return tyPA(t, x, y, false); }
       u64 n = (x > y ? x - y : y - x) + 1; if (n * t->leaves > (1u << 28)) { err(l, "array is too large"); throw CompileError{}; }
       return tyArr(Type::Fixed, t, x, y);
     }
@@ -173,7 +173,8 @@ Type* Elab::type(TypeSpec* t, Scope* s, bool allowVoid) {
     case TypeSpec::TypeOf: { if (Type* x = typeOfExprName(t->name, s, true)) r = x; else r = bind(t->name, s)->ty; break; }
     case TypeSpec::VIntf: {
       r = new Type; r->k = Type::VIf; r->w = 0; r->modport = t->modport; Atom n = t->name->name; if (t->name->k != EK::Ident) err(t->loc, "interface name expected"); auto mi = mods.find(n);
-      if (mi == mods.end() || mi->second->kind != ModuleDecl::Interface) { err(t->loc, "'%s' is not an interface", n->c_str()); return tyChandle; } r->ifc = mi->second; break; }
+      if (mi == mods.end() || mi->second->kind != ModuleDecl::Interface) { err(t->loc, "'%s' is not an interface", n->c_str()); return tyChandle; } r->ifc = mi->second;
+      if (t->name->params) { Scope* p = makeInst(r->ifc, n, nullptr, nullptr, t->loc, false); insts.pop_back(); p->connScope = s; fillInst(p, t->name->params, t->loc); r->ifScope = p; } break; }
     case TypeSpec::Interconnect: r = tyLogic; break;
     case TypeSpec::Named: {
       if (!t->name) { err(t->loc, "generic interface is only allowed as a port type"); return tyLogic; }
