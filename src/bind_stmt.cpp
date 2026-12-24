@@ -141,7 +141,7 @@ void Elab::stmt(CodeGen& g, Stmt* st) {
 void Elab::loopBody(CodeGen& g, Stmt* b, int contTarget) {
   g.loops.push_back({{}, {}, g.depth, g.forkDepth}); stmt(g, b); int c = contTarget >= 0 ? contTarget : here(g); for (int i : g.loops.back().cont) g.c->i[i].t = c;
 }
-static bool hasFork(const Stmt* s) { if (!s) return false; if (s->k == SK::Fork) return true; if (hasFork(s->s1) || hasFork(s->s2)) return true; for (Stmt* b : s->body) if (hasFork(b)) return true; for (auto& c : s->cases) if (hasFork(c.body)) return true; return false; }
+static bool hasFork(const Stmt* s) { if (!s) return false; if (s->k == SK::Fork) return true; if (s->k == SK::RandSequence) { bool h = false; rsCodes(s, [&](Stmt* b) { h |= hasFork(b); }); return h; } if (hasFork(s->s1) || hasFork(s->s2)) return true; for (Stmt* b : s->body) if (hasFork(b)) return true; for (auto& c : s->cases) if (hasFork(c.body)) return true; return false; }
 void Elab::body(CodeGen& g, Stmt* st) {
   if (!st) return; SrcLoc l = st->loc; auto blocking = [&](const char* what) { g.blocks = true; if ((g.fn && !g.fn->isTask && !g.forkDepth) || g.isFinal) { err(l, "%s is not allowed in %s", what, g.isFinal ? "a final block" : "a function"); throw CompileError{}; } if ((g.isComb || (g.kind == T::kw_always_ff && here(g))) && !g.forkDepth) { err(l, "%s is not allowed in %s", what, tokName(g.kind)); throw CompileError{}; } };
   struct Span { CodeGen& g; bool on; size_t r, w; ~Span() { if (on && g.rw && g.log == &g.rw->r && g.rw->w.size() > w) g.rw->spans.push_back({r, g.rw->r.size(), w, g.rw->w.size()}); } } span{g, g.rw && g.log == &g.rw->r && (st->k == SK::Block || st->k == SK::For), g.rw ? g.rw->r.size() : 0, g.rw ? g.rw->w.size() : 0};
@@ -169,8 +169,8 @@ void Elab::body(CodeGen& g, Stmt* st) {
     case SK::Forever: { int top = here(g); loopBody(g, st->s1, top); jmp(top); endLoop(-1); return; }
     case SK::Repeat: { BX* c = bind(st->e, g.sc); if (c->ty->isReal()) c = conv(c, tyInteger, l); if (!c->ty->bits()) { err(l, "repeat count must be an integer"); throw CompileError{}; } Ex* e = rd(g, c); u32 slot = g.fi->n++; Instr& i = emit(g, Op::RepInit, l); i.t = (i32)slot; i.e = e; i.w = c->ty->w; i.fl = c->ty->sg; int top = here(g); emit(g, Op::RepTest, l).t = (i32)slot; loopBody(g, st->s1, top); jmp(top); g.c->i[top].t2 = here(g); endLoop(-1); return; }
     case SK::Foreach: foreachStmt(g, st); return;
-    case SK::Break: case SK::Continue: { if (g.loops.empty() || g.loops.back().fork != g.forkDepth) { err(l, "'%s' outside a loop", st->k == SK::Break ? "break" : "continue"); throw CompileError{}; } popTo(g, g.loops.back().depth); jmp(0); (st->k == SK::Break ? g.loops.back().brk : g.loops.back().cont).push_back(here(g) - 1); return; }
-    case SK::Return: {
+    case SK::Break: case SK::Continue: { if (st->k == SK::Break && (g.loops.empty() || g.loops.back().fork != g.forkDepth) && rsJump(g, st)) return; if (g.loops.empty() || g.loops.back().fork != g.forkDepth) { err(l, "'%s' outside a loop", st->k == SK::Break ? "break" : "continue"); throw CompileError{}; } popTo(g, g.loops.back().depth); jmp(0); (st->k == SK::Break ? g.loops.back().brk : g.loops.back().cont).push_back(here(g) - 1); return; }
+    case SK::Return: { if (rsJump(g, st)) return;
       if (!g.fn) { err(l, "'return' outside a function or task"); throw CompileError{}; } if (g.forkDepth) { err(l, "'return' is not allowed inside a fork"); throw CompileError{}; }
       if (st->e) { if (g.fn->isTask || g.fn->ret->k == Type::Void || g.fn->isCtor) { err(l, "'%s' does not return a value", g.fn->name->c_str()); throw CompileError{}; } asgName = g.fn->name; BX* r = assignConv(bind(st->e, g.sc, g.fn->ret), g.fn->ret, l, "return value"); assignBX(g, symRef(g.fn->retSym, l, g.sc), r, l); }
       else if (!g.fn->isTask && !g.fn->isCtor && g.fn->ret->k != Type::Void) { err(l, "'return' needs a value"); throw CompileError{}; }
@@ -213,7 +213,7 @@ void Elab::body(CodeGen& g, Stmt* st) {
     case SK::RandCase: {   // 가중치 합 안에서 하나를 고른다
       auto* e = new RandCaseEx; e->w = 32; for (auto& c : st->cases) { BX* w = bind(c.labels[0], g.sc); e->k.push_back(lower(conv(w, tyBits(64, false, false), l))); } u32 slot = g.fi->n++; Instr& i = emit(g, Op::InitSlot, l); i.t = (i32)slot; i.e = e; vector<int> ends; auto* ci = new CaseInfo; ci->kind = T::kw_case; ci->w = 32; Ex* se = new Loc0Ex(slot); se->w = 32; ci->e = se; emit(g, Op::Case, l).p = ci;
       for (size_t k = 0; k < st->cases.size(); k++) { ci->it.push_back({nullptr, {k, 0}, true, here(g)}); stmt(g, st->cases[k].body); jmp(0); ends.push_back(here(g) - 1); } for (int j : ends) g.c->i[j].t = here(g); ci->dflt = here(g); return; }
-    case SK::RandSequence: randSeq(g, st); return;
+    case SK::RandSequence: randSeq(g, st); return; case SK::RsItem: rsItem(g, st); return;
   }
 }
 void Elab::waitCtl(CodeGen& g, Stmt* st, SrcLoc l) {   // 대입 안의 지연/이벤트

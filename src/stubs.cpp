@@ -18,7 +18,6 @@ BX* Elab::coverMethod(BX* o, const string&, Expr*, Scope*) { NYI(o->loc, "coverg
 BX* Elab::newCover(Type*, Expr* e, Scope*) { NYI(e->loc, "covergroup"); }
 void Elab::bindAssert(Scope*, Item* it, CodeGen*) { NYI(it->loc, "concurrent assertion"); }
 void Elab::bindClocking(Symbol* y) { NYI(y->loc, "clocking block"); }
-void Elab::randSeq(CodeGen&, Stmt* s) { NYI(s->loc, "randsequence"); }
 Ex* Elab::lowerRandomize(BX* b) { NYI(b->loc, "randomize"); }
 Ex* Elab::lowerSampled(BX* b) { warnAt(b->loc, "$sampled is not supported yet and returns the current value"); return lower(b); }
 void Elab::bindDpi(FuncInfo* f) { NYI(f->decl->loc, "DPI import"); }

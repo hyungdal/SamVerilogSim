@@ -280,6 +280,7 @@ static void exec(Thread* t, Exec& x, bool nested) {
         if (c->onlyEvent) { Value v; const Value* p = c->items[0]->e->evp(f, v); if (p->o) waitRef(((EventObj*)p->o)->waiting, t); } else dynStart(c, t, f); SUSPEND(pc); }
       case Op::InitSlot: { Value& s = f->s[i.t]; if (i.e) { if (i.e->w && i.e->w <= 64) setInt(s, i.e->w, i.e->ev(f)); else { Value v; i.e->evv(f, v); s = std::move(v); } } else if (i.fl) s = defVal((const Type*)i.e2); else s = *(const Value*)i.p; break; }
       case Op::PushFrame: { Frame* n = newFrame((FrameInfo*)i.p, f, nullptr); release(f); f = n; break; }
+      case Op::RandSeq: pc = rsOp(i, f, pc); break;
       case Op::PopFrame: { Frame* u = f->up; retain(u); release(f); f = u; break; }
       case Op::Case: pc = (u32)doCase((CaseInfo*)i.p, f); break;
       case Op::RepInit: { Value v; i.e->evv(f, v); i64 n = v.hasX() ? 0 : v.toI64(i.fl); if (i.fl && n < 0) n = 0; setInt(f->s[i.t], 64, {(u64)n, 0}); break; }

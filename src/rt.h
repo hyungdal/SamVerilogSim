@@ -136,7 +136,7 @@ struct EvItem : Waiter { struct EvCtl* c = nullptr; u8 edge = 0; Ex* e = nullptr
 enum class Op : u8 {
   Nop, End, Jmp, JF, JT, AsgSig, AsgSig64, Asg, AsgOp, AsgVal, AsgMulti, NbaSig64, Nba, NbaMulti, Eval, Delay, WaitEv, WaitDeps, WaitTrig, Call, CallRet, Ret, Sys,
   Fork, ForkEnd, WaitFork, DisableFork, Disable, PushFrame, PopFrame, InitSlot, InitSlots, Case, Trigger, NbTrigger, PAssign, Deassign, Force, Release,
-  RepInit, RepTest, Func, Hold, AsgLoc, UniqueFail
+  RepInit, RepTest, Func, Hold, AsgLoc, UniqueFail, RandSeq
 };
 struct Instr { Op op; u8 fl = 0; u32 w = 0; i32 t = 0, t2 = 0; Ex* e = nullptr; Ex* e2 = nullptr; Lx* l = nullptr; void* p = nullptr; SrcLoc loc; };
 struct BlockRange { const void* key; u32 start, end; FrameInfo* fi; };

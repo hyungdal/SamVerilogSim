@@ -1,0 +1,27 @@
+80
+338
+1000 1
+5
+add
++ 00000001 00000010
+1
+1
+stop at 5
+stop at 8
+0.0 ABCD 1
+0.0 CDAB 1
+1.0 ACBD 1
+1.0 ACDB 1
+1.0 CABD 1
+1.0 CADB 1
+0.5 ABCD 1
+0.5 ACBD 1
+0.5 ACDB 1
+0.5 CABD 1
+0.5 CADB 1
+0.5 CDAB 1
+z o1 o2 d
+disabled 1
+fork -2
+fork -1
+end

@@ -64,7 +64,7 @@ struct VarDecl {
 enum class SK : u8 {
   Null, Block, Fork, If, Case, For, While, DoWhile, Repeat, Forever, Foreach, Break, Continue, Return,
   Assign, NbAssign, Expr, Delay, EventCtl, Wait, WaitFork, WaitOrder, Disable, DisableFork, Trigger, NbTrigger,
-  ProcAssign, Deassign, Force, Release, Decl, Assert, Assume, Cover, Expect, ConcurrentAssert, RandCase, RandSequence, CycleDelay, Timing
+  ProcAssign, Deassign, Force, Release, Decl, Assert, Assume, Cover, Expect, ConcurrentAssert, RandCase, RandSequence, CycleDelay, Timing, RsItem
 };
 struct CaseItem { vector<Expr*> labels; Stmt* body; bool isDefault = false; };
 struct Stmt {
@@ -76,7 +76,7 @@ struct Stmt {
   T qual = T::Eof;                      // unique/priority/unique0
   bool deferred = false, final_ = false, inside = false, matches = false, repeatCtl = false;
   Item* item = nullptr;                 // ConcurrentAssert
-  void* aux = nullptr;                  // RandSequence
+  void* aux = nullptr;                  // RandSequence: RandSeq. RsItem: RsProd(코드 생성 때 만든다)
 };
 // Delay: e=지연, s1=본문. EventCtl: list=이벤트 목록(EdgeE), 비어 있으면 @*, s1=본문.
 // Assign: e=좌변, e2=우변, op, 지연은 e3(Delay) 또는 list(이벤트) + repeat는 s2 없이 aux

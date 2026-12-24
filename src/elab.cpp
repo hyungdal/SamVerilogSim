@@ -140,7 +140,7 @@ void Elab::outOfBody(Scope* s, const vector<Item*>& items) {   // function C::f 
 
 // ---------------------------------------------------------------- 블록 스코프와 프레임
 static bool hasFork(const Stmt* s) {
-  if (!s) return false; if (s->k == SK::Fork) return true;
+  if (!s) return false; if (s->k == SK::Fork) return true; if (s->k == SK::RandSequence) { bool h = false; rsCodes(s, [&](Stmt* b) { h |= hasFork(b); }); return h; }
   if (hasFork(s->s1) || hasFork(s->s2)) return true; for (Stmt* b : s->body) if (hasFork(b)) return true; for (auto& c : s->cases) if (hasFork(c.body)) return true; return false;
 }
 void Elab::declLocal(Scope* s, VarDecl* v, bool aut, FrameInfo* fi) {
@@ -167,7 +167,7 @@ void Elab::blockScopes(Scope* s, Stmt* st, bool aut, FrameInfo* fi) {
       auto pat = [&](Expr* e, Stmt* b) { Scope* c = mkScope(Scope::Block, intern("unnamed$$" + std::to_string(s->genCount++)), s, s, e->loc); c->automatic_ = aut; c->fi = fi; c->fn = s->fn; c->cls = nullptr; s->blocks[(const Stmt*)e] = c; blockScopes(c, b, aut, fi); };
       if (st->k == SK::If) { pat(st->e, st->s1); blockScopes(s, st->s2, aut, fi); } else for (auto& c : st->cases) if (c.isDefault || c.labels.empty()) blockScopes(s, c.body, aut, fi); else pat(c.labels[0], c.body); return; }
       blockScopes(s, st->s1, aut, fi); blockScopes(s, st->s2, aut, fi); for (auto& c : st->cases) blockScopes(s, c.body, aut, fi); return;
-    case SK::RandSequence: return;
+    case SK::RandSequence: mk(nullptr); rsScopes(in, st, fi); return;
     case SK::ConcurrentAssert: case SK::Expect: if (st->item) { blockScopes(s, st->item->pass, aut, fi); blockScopes(s, st->item->fail, aut, fi); } return;
     default: blockScopes(s, st->s1, aut, fi); blockScopes(s, st->s2, aut, fi); for (Stmt* b : st->body) blockScopes(s, b, aut, fi); for (auto& c : st->cases) blockScopes(s, c.body, aut, fi);
   }
@@ -496,7 +496,7 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
 }
 Value* leafValue(Signal* s, u32 leaf) { Value* v = &s->v; const Type* t = s->ty; while (t->aggr() && v->k == VK::Agg && (t->k == Type::Fixed || t->k == Type::Struct)) { if (t->k == Type::Fixed) { u32 n = t->el->leaves; v = &v->g->v[leaf / n]; leaf %= n; t = t->el; } else { size_t i = 0; while (i + 1 < t->f.size() && t->f[i + 1].off <= leaf) i++; leaf -= t->f[i].off; v = &v->g->v[i]; t = t->f[i].ty; } } return v; }
 
-static bool usesForce(const Stmt* s) { if (!s) return false; if (s->k == SK::Force) return true; if (usesForce(s->s1) || usesForce(s->s2)) return true; for (Stmt* b : s->body) if (usesForce(b)) return true; for (auto& c : s->cases) if (usesForce(c.body)) return true; return false; }
+static bool usesForce(const Stmt* s) { if (!s) return false; if (s->k == SK::Force) return true; if (s->k == SK::RandSequence) { bool h = false; rsCodes(s, [&](Stmt* b) { h |= usesForce(b); }); return h; } if (usesForce(s->s1) || usesForce(s->s2)) return true; for (Stmt* b : s->body) if (usesForce(b)) return true; for (auto& c : s->cases) if (usesForce(c.body)) return true; return false; }
 static void scanItems(const vector<Item*>& v, std::unordered_set<Atom>& used, bool& force) {
   for (Item* it : v) {
     if (it->k == IK::Inst) used.insert(it->name); if (it->k == IK::Bind && it->then_) used.insert(it->then_->name);

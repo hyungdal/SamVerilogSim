@@ -64,7 +64,7 @@ struct WriteSpan { size_t r0, r1, w0, w1; };   // 읽기 로그 [r0,r1)에서 �
 struct RWLog { vector<BX*> r, w; vector<WriteSpan> spans; };
 struct CodeGen {   // 코드 하나를 만드는 동안의 상태
   vector<EnclBlock> encl; RWLog* rw = nullptr;
-  Code* c; Scope* sc; FrameInfo* fi; vector<LoopCtx> loops; size_t depth = 0; FuncInfo* fn = nullptr; vector<int> rets; int forkDepth = 0; bool isFinal = false, isComb = false, blocks = false; vector<BX*>* log = nullptr; T kind = T::Eof;
+  Code* c; Scope* sc; FrameInfo* fi; vector<LoopCtx> loops; size_t depth = 0; FuncInfo* fn = nullptr; vector<int> rets; int forkDepth = 0; bool isFinal = false, isComb = false, blocks = false; vector<BX*>* log = nullptr; T kind = T::Eof; struct RsCtx* rs = nullptr;
 };
 
 struct WithInfo { Signal* it = nullptr; Signal* ix = nullptr; BX* e = nullptr; };   // 배열 메서드의 with 절
@@ -124,7 +124,7 @@ struct Elab {
   // 문장
   Code* genProcess(Scope* s, ast::Stmt* st, const char* kind, bool comb); void stmt(CodeGen& g, ast::Stmt* st); void stmts(CodeGen& g, const vector<ast::Stmt*>& v); Instr& emit(CodeGen& g, Op op, SrcLoc l); void assign(CodeGen& g, ast::Expr* l, ast::Expr* r, T op, SrcLoc loc); void assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc); void nba(CodeGen& g, BX* l, BX* r, SrcLoc loc, ast::Expr* delay);
   EvCtl* evctl(const vector<ast::Expr*>& ev, Scope* s, SrcLoc l); void evExpr(EvCtl* c, ast::Expr* e, Scope* s, ast::Expr* extraIff = nullptr); EvCtl* levelCtl(const vector<BX*>& reads, SrcLoc l, const RWLog* rw = nullptr); void writeDeps(BX* l, vector<Dep>& d); void logWrite(CodeGen& g, BX* l); bool usesFrame(BX* b); vector<EvCtl*> ctls; vector<ProcDef> procs; std::unordered_map<Scope*, Code*> blockCode; Ex* rd(CodeGen& g, BX* b); Ex* rdBool(CodeGen& g, BX* b); int here(CodeGen& g) { return (int)g.c->i.size(); } BX* holdVal(CodeGen& g, BX* r, SrcLoc l); BX* localRef(Symbol* y, SrcLoc l); void body(CodeGen& g, ast::Stmt* st); void delayInstr(CodeGen& g, ast::Expr* e, SrcLoc l); void funcReads(FuncInfo* f); void popTo(CodeGen& g, size_t depth); void blockDecls(CodeGen& g, Scope* s); Symbol* tempVar(CodeGen& g, Type* t); void callStmt(CodeGen& g, ast::Expr* e, bool isVoid); void sysTask(CodeGen& g, ast::Expr* e);
-  void loopBody(CodeGen& g, ast::Stmt* body, int contTarget); void foreachStmt(CodeGen& g, ast::Stmt* st); void caseStmt(CodeGen& g, ast::Stmt* st); void forkStmt(CodeGen& g, ast::Stmt* st); void taskCall(CodeGen& g, BX* c, SrcLoc l); void assertStmt(CodeGen& g, ast::Stmt* st); void randSeq(CodeGen& g, ast::Stmt* st);
+  void loopBody(CodeGen& g, ast::Stmt* body, int contTarget); void foreachStmt(CodeGen& g, ast::Stmt* st); void caseStmt(CodeGen& g, ast::Stmt* st); void forkStmt(CodeGen& g, ast::Stmt* st); void taskCall(CodeGen& g, BX* c, SrcLoc l); void assertStmt(CodeGen& g, ast::Stmt* st); void randSeq(CodeGen& g, ast::Stmt* st); void rsItem(CodeGen& g, ast::Stmt* st); bool rsJump(CodeGen& g, ast::Stmt* st); void rsScopes(Scope* s, ast::Stmt* st, FrameInfo* fi);
   BX* bindTagged(ast::Expr* e, Scope* s, Type* t); BX* patCond(ast::Expr* p, BX* v, Scope* s, T kind, vector<std::pair<ast::Expr*, BX*>>& vars); Symbol* patVar(Scope* sc, ast::Expr* p, Type* t); BX* matchExpr(ast::Expr* e, Scope* s, Scope*& sc); void matchCode(CodeGen& g, ast::Expr* e, BX* v, T kind, Scope* sc, vector<int>& out); void caseMatches(CodeGen& g, ast::Stmt* st);   // pattern.cpp
   Ex* tagCheck(BX* b, Ex* e); Lx* tagCheckL(BX* b, Lx* x); Ex* unionField(BX* b); Lx* unionFieldL(BX* b); Ex* lowerMatch(BX* b);
   BX* clkEvent(BX* b); BX* seqEvent(BX* b, Scope* s); void clkDrive(CodeGen& g, BX* l, BX* r, SrcLoc loc); void streamUnpack(CodeGen& g, Ex* e, Type* t, struct MultiAsg* m, vector<Type*>* tys, u32 n, SrcLoc l); BX* bindLvPattern(ast::Expr* e, Scope* s, Type* t); void deps_log(CodeGen& g, BX* l); void waitCtl(CodeGen& g, ast::Stmt* st, SrcLoc l); void cycleDelay(CodeGen& g, ast::Expr* e, SrcLoc l); void waitOrder(CodeGen& g, ast::Stmt* st); void forceStmt(CodeGen& g, ast::Stmt* st);
@@ -138,6 +138,7 @@ struct Elab {
   Type* covergroupType(Symbol* y); BX* coverMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* newCover(Type* t, ast::Expr* e, Scope* s);
   void err(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 };
+void rsCodes(const ast::Stmt* st, const std::function<void(ast::Stmt*)>& f); u32 rsOp(const Instr& i, Frame*& f, u32 pc);   // randseq.cpp
 extern Elab* gElab; bool hasMatch(const ast::Expr* e); void unionRead(const Agg* g, u32 n, Value& o); Value unionVal(const Type* t, u32 n, Value&& v);
 Type* tyPA(Type* el, i64 l, i64 r, bool sg);
 Value* leafValue(Signal* s, u32 leaf);
