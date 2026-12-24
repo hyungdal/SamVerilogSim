@@ -95,7 +95,7 @@ struct Sdf {
   string txt, file; size_t i = 0; int line = 1; Scope* top; int mtm; char div = '.'; double unit = 1e-9; string cellType; vector<Scope*> cells; bool wild = false, incr = false; std::unordered_set<string> told;
   struct Port { string name; bool sel = false; i64 idx = 0; u8 edge = 0; bool odd = false; }; struct Val { bool ok = false; double v = 0; };
   void say(int l, const char* kind, const string& m) { outStr(1, string("SDF ") + kind + ": " + file + ":" + std::to_string(l) + ": " + m + "\n"); }
-  void once(int l, const string& m) { if (told.insert(m).second && !diag.noWarn) say(l, "WARNING", m); }
+  void once(int l, const string& m) { if (told.insert(m).second && !diag.noWarn) fprintf(stderr, "SDF WARNING: %s:%d: %s\n", file.c_str(), l, m.c_str()); }   // 지원하지 않는 항목은 컴파일 경고처럼 stderr에 낸다
   void ws() {
     for (; i < txt.size(); i++) { char c = txt[i]; if (c == '\n') line++; else if (c == '/' && i + 1 < txt.size() && txt[i + 1] == '/') { while (i < txt.size() && txt[i] != '\n') i++; i--; } else if (c == '/' && i + 1 < txt.size() && txt[i + 1] == '*') { i += 2; while (i + 1 < txt.size() && !(txt[i] == '*' && txt[i + 1] == '/')) { if (txt[i] == '\n') line++; i++; } i++; } else if (!isspace((u8)c)) break; } }
   char peek() { ws(); return i < txt.size() ? txt[i] : 0; } bool is(char c) { if (peek() != c) return false; i++; return true; } void need(char c) { if (!is(c)) throw SdfErr{}; }
@@ -110,7 +110,7 @@ struct Sdf {
   Port portSpec() {   // 에지가 붙은 포트. odd: 아직 지원하지 않는 모양
     if (!is('(')) return port(); ws(); string e; if (isdigit((u8)txt[i])) { e = txt.substr(i, 2); i += 2; } else e = kw(); if (e == "COND") { rest(); Port p; p.odd = true; return p; } for (char& c : e) c = (char)toupper(c); Port p = port(); need(')'); p.edge = e == "POSEDGE" || e == "01" ? E_POS : e == "NEGEDGE" || e == "10" ? E_NEG : E_BOTH; return p; }
   Val triple() { Val v[3]; int n = 0; for (;; n++) { if (n > 2) throw SdfErr{}; v[n].ok = num(v[n].v); if (!is(':')) break; } return n ? v[mtm] : v[0]; }
-  Val rvalue() { need('('); if (peek() == '(') { Val v = rvalue(); while (peek() == '(') rvalue(); need(')'); once(line, "Pulse rejection limits ignored"); return v; } Val v = triple(); need(')'); return v; }
+  Val rvalue() { need('('); if (peek() == '(') { Val v = rvalue(); while (peek() == '(') rvalue(); need(')'); say(line, "WARNING", "Pulse rejection limits ignored"); return v; } Val v = triple(); need(')'); return v; }
 
   // 대상 찾기
   static bool isInst(Scope* s) { return s->k == Scope::Module || s->k == Scope::Interface || s->k == Scope::Program; }

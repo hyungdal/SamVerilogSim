@@ -42,17 +42,20 @@ static void rawSet(Signal* s, u32 leaf, Value* v, Value&& nv) {   // 값을 바�
 }
 static void slowSet(Signal* s, u32 leaf, Value* v, Value&& nv) { if ((s->flags & SF_FORCE) && !forceMerge(s, leaf, *v, nv)) return; rawSet(s, leaf, v, std::move(nv)); }
 void sigSlowSet(Signal* s, V2 nv) { slowSet(s, 0, &s->v, Value::mkInt(s->v.w, nv.a, nv.b)); }
+static void forceNet(const vector<CaTarget>& t) { for (auto& x : t) if (Signal* s = x.l.sig; s->net && x.l.leaf < s->net->size()) if (Resolver* r = (*s->net)[x.l.leaf].res; r && !r->trans.empty()) r->update(); }   // force한 값은 tran과 분리된 포트를 지나간다
 void ForceStmt::apply(bool claim) {
   Value v; if (isInt) { u64* q = WTMP(w); rhs->evw(nullptr, q); v = Value::mkWide(w, q); } else rhs->evv(nullptr, v);
   for (auto& x : t) { Signal* s = x.l.sig; Value* c = x.l.v; if (!s->force) s->force = new ForceInfo; u32 n = c->k == VK::Int ? c->w : 1; auto& L = s->force->m[x.l.leaf]; if (L.f.empty()) { L.f.resize(n); L.a.resize(n); L.shadow = *c; } s->flags |= SF_FORCE;
     if (c->k != VK::Int) { auto& own = isForce ? L.f[0] : L.a[0]; if (claim) own = this; if (own == this && (isForce || !L.f[0])) rawSet(s, x.l.leaf, c, Value(v)); continue; }
     Value nv = *c; u32 lsb = x.l.part ? (u32)x.l.lsb : 0; for (u32 i = 0; i < x.w; i++) { auto& own = isForce ? L.f[lsb + i] : L.a[lsb + i]; if (claim) own = this; if (own != this || (!isForce && L.f[lsb + i])) continue; V2 b = wv::bit(v.words(), w, x.off + i); wv::setBit(nv.words(), nv.w, lsb + i, (u32)b.a, (u32)b.b); } rawSet(s, x.l.leaf, c, std::move(nv)); }
+  if (isForce) forceNet(t);
 }
 static void releaseTargets(const vector<CaTarget>& t, bool isForce) {
   for (auto& x : t) { Signal* s = x.l.sig; if (!s->force) continue; auto it = s->force->m.find(x.l.leaf); if (it == s->force->m.end()) continue; auto& L = it->second; Value* c = x.l.v; bool sh = shadowed(s); vector<ForceStmt*> again; Value nv = *c;
     u32 lsb = x.l.part ? (u32)x.l.lsb : 0, n = c->k == VK::Int ? x.w : 1; bool any = false; for (u32 i = 0; i < n; i++) { u32 b = lsb + i; if (isForce) { if (!L.f[b]) continue; L.f[b] = nullptr; if (L.a[b]) { again.push_back(L.a[b]); continue; } } else { if (!L.a[b]) continue; L.a[b] = nullptr; if (L.f[b]) continue; } any = true; if (sh) { if (c->k != VK::Int) nv = L.shadow; else { V2 q = wv::bit(L.shadow.words(), L.shadow.w, b); wv::setBit(nv.words(), nv.w, b, (u32)q.a, (u32)q.b); } } }
     bool left = false; for (auto* f : L.f) if (f) left = true; for (auto* f : L.a) if (f) left = true; if (!left) { s->force->m.erase(it); if (s->force->m.empty()) { delete s->force; s->force = nullptr; s->flags &= ~SF_FORCE; } }
     if (any && sh) rawSet(s, x.l.leaf, c, std::move(nv)); std::sort(again.begin(), again.end()); again.erase(std::unique(again.begin(), again.end()), again.end()); for (auto* f : again) f->apply(false); }
+  if (isForce) forceNet(t);
 }
 void Elab::forceStmt(CodeGen& g, ast::Stmt* st) {
   SrcLoc l = st->loc; bool isF = st->k == ast::SK::Force || st->k == ast::SK::Release, on = st->k == ast::SK::Force || st->k == ast::SK::ProcAssign; const char* what = isF ? "force" : "assign"; BX* lv = bind(st->e, g.sc); if (!isLv(lv)) { err(l, "invalid %s target", what); throw CompileError{}; }
