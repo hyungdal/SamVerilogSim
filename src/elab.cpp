@@ -426,12 +426,15 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
   Signal* t = nullptr; u32 lf = 0, w = 0; i64 ls = 0; bool part = false; bool ref = sigRef(b, t, lf, ls, w, part);
   bool same = pt->bits() && b->ty->bits() ? pt->w == b->ty->w : tyEquiv(pt, b->ty) || (pt->k == Type::Fixed && b->ty->k == Type::Fixed && pt->count() == b->ty->count() && pt->el->bits() && b->ty->el->bits() && pt->el->w == b->ty->el->w && pt->el->four == b->ty->el->four);
   bool fourOk = pt->bits() ? pt->four == b->ty->four : true; Signal* rt = t; u32 rl = lf; i64 rs = ls; bool rp = part; if (ref && !rootOf(rt, rl, rs, rp)) ref = false;
-  bool netActual = ref && (t->flags & SF_NET);
+  bool netActual = ref && (t->flags & SF_NET); auto outVal = [&]() { BX* v = symRef(y, l, c); return b->op == BO::Stream ? v : assignConv(v, b->ty, l, "port connection"); };
   if (rt == sg) return;
   if (mp) {   // 경로 지연은 모듈 안의 드라이버에만 붙으므로 바깥 net과 합치지 않는다
     if (netActual && same) { pendTran.push_back({c, symRef(y, l, c), b, l}); return; }
-    if (p.dir == Dir::Out) { if (!ref && !isLv(b)) { err(l, "output port '%s' must be connected to a net or variable", y->name->c_str()); return; } pendCA.push_back({ps, b, symRef(y, l, c), l}); return; } }
-  if (p.dir == Dir::InOut) {
+    if (p.dir == Dir::Out) { if (!ref && !isLv(b)) { err(l, "output port '%s' must be connected to a net or variable", y->name->c_str()); return; } pendCA.push_back({ps, b, outVal(), l}); return; } }
+  Dir dir = p.dir; if (y->k == Symbol::Net && pt->bits() && b->ty->bits() && (dir == Dir::In ? !sg->drives.empty() : dir == Dir::Out && sg->drives.empty() && !same)) {   // 23.3.3.1: 안에서 구동하는 input, 안에서 구동하지 않는 output은 inout으로 본다
+    bool nets = netActual; if (!ref && b->op == BO::Concat) { vector<BX*> ts; lvTargets(b, ts); nets = isLv(b); for (BX* x : ts) { Signal* q; u32 qf, qw; i64 ql; bool qp; if (!sigRef(x, q, qf, ql, qw, qp) || !(q->flags & SF_NET)) nets = false; } }
+    if (nets) { warnAt(l, "%s port '%s' is coerced to inout", dir == Dir::In ? "input" : "output", y->name->c_str()); dir = Dir::InOut; } }
+  if (dir == Dir::InOut) {
     if (sg->alias && netActual && same) { pendTran.push_back({c, symRef(y, l, c), b, l}); return; }   // module id(a, a): 같은 net에 연결이 둘
     if (!ref) {
       if (b->op == BO::Concat) { vector<BX*> ts; lvTargets(b, ts); u32 off = b->ty->w; bool ok = b->ty->w == pt->w; for (BX* x : ts) { off -= x->ty->w; Signal* q; u32 qf, qw; i64 ql; bool qp; if (ok && !mp && sigRef(x, q, qf, ql, qw, qp)) { Signal* r = q; rootOf(r, qf, ql, qp); if (!qp && r->ty->bits() && !r->alias) { link(r, sg, 0, off, x->ty->w, true); continue; } } pendTran.push_back({c, partSel(symRef(y, l, c), off, x->ty->w, l), x, l}); } return; }
@@ -440,7 +443,7 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
     if (!same) { if (pt->bits() && b->ty->bits()) { warnAt(l, "port '%s' expects %u bits but got %u", y->name->c_str(), pt->w, b->ty->w); u32 m = std::min(pt->w, b->ty->w); if (mp) pendTran.push_back({c, partSel(symRef(y, l, c), 0, m, l), partSel(b, 0, m, l), l}); else if (pt->w <= b->ty->w) link(sg, t, lf, ls, m, true); else if (!rp && !rt->alias && rt->ty->bits()) link(rt, sg, 0, 0, m, true); else pendTran.push_back({c, partSel(symRef(y, l, c), 0, m, l), partSel(b, 0, m, l), l}); return; } err(l, "inout port '%s' type mismatch", y->name->c_str()); return; }
     link(sg, t, lf, ls, w, part); return; }
   if (pt->bits() && b->ty->bits() && pt->w != b->ty->w && !(b->isConst && b->unsized) && !diag.noWarn) warnAt(l, "port '%s' expects %u bits but got %u", y->name->c_str(), pt->w, b->ty->w);
-  if (p.dir == Dir::In) {
+  if (dir == Dir::In) {
     if (y->k == Symbol::Net && sg->netKind != T::kw_wire && sg->netKind != T::kw_tri) fourOk = false;
     bool drivenInside = !sg->drives.empty();
     if (ref && same && fourOk && (netActual || (!hasForce && !drivenInside)) && !(rt->flags & SF_CONST)) { link(sg, t, lf, ls, w, part); return; }
@@ -452,7 +455,7 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
     if (y->k == Symbol::Net && netActual) { link(sg, t, lf, ls, w, part); return; }
     if (y->k == Symbol::Var && okVar && wk && !(t->ty->aggr() && netActual && !pt->bits())) { bool wasNet = rt->flags & SF_NET; if (wasNet) { u32 n = pt->leaves; if (n == 1 && pt->bits()) { Value* q = leafValue(rt, rl); Value x = defVal(pt); if (!rp) *q = x; else { u64* ww = x.words(); wv::insert(q->words(), q->w, ww, pt->w, rs); } } } link(sg, t, lf, ls, w, part); return; }
     if (y->k == Symbol::Net && !netActual && okVar && sg->netKind == T::kw_wire) { link(sg, t, lf, ls, w, part); return; } }
-  pendCA.push_back({ps, b, symRef(y, l, c), l});
+  pendCA.push_back({ps, b, outVal(), l});
 }
 Value* leafValue(Signal* s, u32 leaf) { Value* v = &s->v; const Type* t = s->ty; while (t->aggr() && v->k == VK::Agg && (t->k == Type::Fixed || t->k == Type::Struct)) { if (t->k == Type::Fixed) { u32 n = t->el->leaves; v = &v->g->v[leaf / n]; leaf %= n; t = t->el; } else { size_t i = 0; while (i + 1 < t->f.size() && t->f[i + 1].off <= leaf) i++; leaf -= t->f[i].off; v = &v->g->v[i]; t = t->f[i].ty; } } return v; }
 

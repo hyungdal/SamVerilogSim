@@ -12,9 +12,14 @@ struct CaNode : Waiter, Runnable {   // 연속 대입 하나
   void fire() override { if (queued || late) return; if (imm && !busy) { busy = true; run(); busy = false; return; } queued = true; sim.push(this); }
   void run() override; void drive(const u64* v); void delayed(const Value& nv); void early(); void start();
 };
+struct Resolver;
+struct TranLink : Waiter, Runnable {   // tran 게이트나 포트로 이어진 두 net 구간
+  Resolver *a, *b; u32 al, bl, w; Ex* ctl = nullptr; bool port = false, inv = false, res = false, queued = false; DelaySpec* dly = nullptr; int on = 2; int pend = -1; u64 pendId = 0;   // on: 0 꺼짐, 1 켜짐, 2 x
+  void fire() override { if (!queued) { queued = true; sim.push(this); } } void run() override; int want(); int state() { return !ctl ? 1 : dly ? on : want(); }
+};
 struct Resolver : Waiter {   // 드라이버가 여럿인 net 한 leaf
   Signal* sig; u32 leaf; u32 w; Value* v; T kind; vector<Driver*> d; vector<Value> val; vector<u8> str;   // str: 비트별 결과 강도 (s0<<4|s1)
-  bool plain = true; Value hold; vector<struct TranLink*> trans; bool queued = false; Value ext; vector<u8> extStr; bool hasExt = false;
+  bool plain = true; Value hold; vector<CaNode*> sdep; vector<struct TranLink*> trans; bool queued = false; Value ext; vector<u8> extStr; bool hasExt = false;
   void fire() override {} void update(); void compute(u64* out, vector<u8>* st, bool withExt = true);
 };
 void netUpdate(Driver* d, const u64* v); void countDrivers(Signal* s, u32 leaf, u32 bit, u32 cnt[3]);

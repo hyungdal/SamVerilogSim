@@ -22,7 +22,13 @@ static Iv loose(Iv x) { return iv(std::min(0, ivLo(x)), std::max(0, ivHi(x))); }
 u8 strengthOf(T t, bool one) { switch (t) { case T::kw_supply0: case T::kw_supply1: return 7; case T::kw_strong0: case T::kw_strong1: return 6; case T::kw_pull0: case T::kw_pull1: return 5; case T::kw_large: return 4; case T::kw_weak0: case T::kw_weak1: return 3; case T::kw_medium: return 2; case T::kw_small: return 1; case T::kw_highz0: case T::kw_highz1: return 0; default: (void)one; return 6; } }
 
 // ---------------------------------------------------------------- 해석기
-struct TranLink : Waiter, Runnable { Resolver *a, *b; u32 al, bl, w; Ex* ctl = nullptr; bool port = false, inv = false, res = false, queued = false; void fire() override { if (!queued) { queued = true; sim.push(this); } } void run() override { queued = false; a->update(); b->update(); } };
+static u64 delayOf(DelaySpec* s, V2 o, V2 n);
+struct TranEv : Runnable { TranLink* t; u64 id; void run() override { TranLink* l = t; bool ok = l->pend >= 0 && l->pendId == id; delete this; if (!ok) return; l->on = l->pend; l->pend = -1; l->a->update(); l->b->update(); } };
+int TranLink::want() { V2 v = ctl->ev(nullptr); return v.b ? 2 : (v.a != 0) != inv; }
+void TranLink::run() {
+  queued = false; if (!dly) { a->update(); b->update(); return; } int s = want(); if (pend >= 0) { if (pend == s) return; pend = -1; pendId++; } if (s == on) return;
+  u64 d = delayOf(dly, {0, 0}, s == 2 ? V2{1, 1} : V2{(u64)s, 0}); if (!d) { on = s; a->update(); b->update(); return; } if (sim.now + d < sim.now) return; pend = s; auto* e = new TranEv; e->t = this; e->id = ++pendId; sim.later(e, d);
+}
 static int wiredMode(T k) { return k == T::kw_wand || k == T::kw_triand ? 1 : k == T::kw_wor || k == T::kw_trior ? 2 : 0; }
 static std::unordered_map<Resolver*, vector<vector<Iv>>> drvIv;   // 구간으로 직접 주어진 드라이버 값
 static void ownIv(Resolver* r, vector<Iv>& o) {
@@ -31,8 +37,9 @@ static void ownIv(Resolver* r, vector<Iv>& o) {
   Iv p = r->kind == T::kw_tri0 ? iv(-5, -5) : r->kind == T::kw_tri1 ? iv(5, 5) : r->kind == T::kw_supply0 ? iv(-7, -7) : r->kind == T::kw_supply1 ? iv(7, 7) : IV_Z; if (p != IV_Z) for (auto& x : o) x = combine(x, p, 0);
 }
 static void storeRes(Resolver* r, const vector<Iv>& o) {
-  r->str = o; u64* t = WTMP(r->w); wv::zero(t, r->w); for (u32 i = 0; i < r->w; i++) { V2 b = ivVal(o[i]); if (r->kind == T::kw_trireg && o[i] == IV_Z) { b = wv::bit(r->hold.words(), r->w, i); r->str[i] = mkIv((u32)b.a, (u32)b.b, 2, 2); } if (b.a | b.b) wv::setBit(t, r->w, i, (u32)b.a, (u32)b.b); }
+  vector<Iv> old; if (!r->sdep.empty()) old = r->str; r->str = o; u64* t = WTMP(r->w); wv::zero(t, r->w); for (u32 i = 0; i < r->w; i++) { V2 b = ivVal(o[i]); if (r->kind == T::kw_trireg && o[i] == IV_Z) { b = wv::bit(r->hold.words(), r->w, i); r->str[i] = mkIv((u32)b.a, (u32)b.b, 2, 2); } if (b.a | b.b) wv::setBit(t, r->w, i, (u32)b.a, (u32)b.b); }
   if (r->kind == T::kw_trireg) r->hold = Value::mkWide(r->w, t); Loc l; l.sig = r->sig; l.leaf = r->leaf; l.v = r->v; l.w = r->w; storeInt(l, t, r->w);
+  if (!r->sdep.empty() && old != r->str) for (CaNode* c : r->sdep) c->fire();
 }
 void Resolver::compute(u64* o, vector<u8>*, bool) {   // 모두 strong인 경우
   u32 n = nW(w); wv::allZ(o, w); u64* t = WTMP(w); int mode = wiredMode(kind);
@@ -45,7 +52,7 @@ void Resolver::update() {
   if (trans.empty()) { vector<Iv> o; ownIv(this, o); storeRes(this, o); return; }
   vector<Resolver*> comp{this}; std::unordered_map<Resolver*, size_t> ix{{this, 0}}; vector<TranLink*> links; std::unordered_set<TranLink*> seen;
   for (size_t i = 0; i < comp.size(); i++) for (auto* t : comp[i]->trans) { if (!seen.insert(t).second) continue; links.push_back(t); for (Resolver* r : {t->a, t->b}) if (ix.emplace(r, comp.size()).second) comp.push_back(r); }
-  vector<vector<Iv>> own(comp.size()), cur; for (size_t i = 0; i < comp.size(); i++) ownIv(comp[i], own[i]); cur = own; vector<int> st; for (auto* t : links) { int s = 1; if (t->ctl) { V2 v = t->ctl->ev(nullptr); s = v.b ? 2 : (v.a != 0) != t->inv; } st.push_back(s); }
+  vector<vector<Iv>> own(comp.size()), cur; for (size_t i = 0; i < comp.size(); i++) ownIv(comp[i], own[i]); cur = own; vector<int> st; for (auto* t : links) st.push_back(t->state());
   vector<vector<char>> fx(comp.size()); for (size_t i = 0; i < comp.size(); i++) if (Signal* s = comp[i]->sig; s->force) { fx[i].assign(comp[i]->w, 0); V2 u; for (u32 k = 0; k < comp[i]->w; k++) if (isForced(s, comp[i]->leaf, k, u)) { V2 b = wv::bit(comp[i]->v->words(), comp[i]->w, k); own[i][k] = mkIv((u32)b.a, (u32)b.b, 6, 6); fx[i][k] = 1; } } cur = own;   // force한 비트는 그 값을 내는 strong 드라이버로 본다
   for (int it = 0; it < 200; it++) { auto nx = own; for (size_t k = 0; k < links.size(); k++) { auto* t = links[k]; if (!st[k]) continue; size_t a = ix[t->a], b = ix[t->b]; for (u32 i = 0; i < t->w; i++) { Iv x = cur[a][t->al + i], y = cur[b][t->bl + i]; bool f0 = !fx[a].empty() && fx[a][t->al + i], f1 = !fx[b].empty() && fx[b][t->bl + i]; if (!t->port) { x = reduceIv(x, t->res); y = reduceIv(y, t->res); } else { if (f0 && x != IV_Z) x = iv(ivLo(x) < 0 ? -7 : 7, ivHi(x) > 0 ? 7 : -7); if (f1 && y != IV_Z) y = iv(ivLo(y) < 0 ? -7 : 7, ivHi(y) > 0 ? 7 : -7); } if (st[k] == 2) { x = loose(x); y = loose(y); } Iv &p = nx[a][t->al + i], &q = nx[b][t->bl + i]; if (!f0) p = combine(p, y, wiredMode(t->a->kind)); if (!f1) q = combine(q, x, wiredMode(t->b->kind)); } } if (nx == cur) break; cur = nx; }
   for (size_t i = 0; i < comp.size(); i++) storeRes(comp[i], cur[i]);
@@ -59,7 +66,7 @@ void countDrivers(Signal* s, u32 leaf, u32 bit, u32 cnt[3]) {   // $countdrivers
   vector<std::pair<Resolver*, u32>> q{{r0, bit}}; std::set<std::pair<Resolver*, u32>> seen{q[0]};
   for (size_t i = 0; i < q.size(); i++) { auto [r, n] = q[i]; auto& di = drvIv[r];
     for (size_t k = 0; k < r->d.size(); k++) { Driver* d = r->d[k]; if ((i64)n < d->lsb || (i64)n >= d->lsb + (i64)d->w) continue; u32 p = (u32)(n - d->lsb); add(k < di.size() && !di[k].empty() ? ivVal(di[k][p]) : wv::bit(r->val[k].words(), r->val[k].w, p)); }
-    for (auto* t : r->trans) { if (t->ctl) { V2 v = t->ctl->ev(nullptr); if (!v.b && (v.a != 0) == t->inv) continue; } auto go = [&](Resolver* a, u32 al, Resolver* b, u32 bl) { if (r != a || n < al || n >= al + t->w) return; u32 m = n - al + bl; if (!t->port) add(wv::bit(b->v->words(), b->v->w, m)); else if (seen.insert({b, m}).second) q.push_back({b, m}); }; go(t->a, t->al, t->b, t->bl); go(t->b, t->bl, t->a, t->al); } }
+    for (auto* t : r->trans) { if (!t->state()) continue; auto go = [&](Resolver* a, u32 al, Resolver* b, u32 bl) { if (r != a || n < al || n >= al + t->w) return; u32 m = n - al + bl; if (!t->port) add(wv::bit(b->v->words(), b->v->w, m)); else if (seen.insert({b, m}).second) q.push_back({b, m}); }; go(t->a, t->al, t->b, t->bl); go(t->b, t->bl, t->a, t->al); } }
 }
 static Iv strengthAt(Signal* s, u32 leaf, u32 bit) {
   Value* v = leafValue(s, leaf); if (v->k != VK::Int || bit >= v->w) return IV_Z; V2 b = wv::bit(v->words(), v->w, bit); if (s->force || !(s->flags & SF_NET) || !s->net || leaf >= s->net->size()) return mkIv((u32)b.a, (u32)b.b, 6, 6);
@@ -181,7 +188,7 @@ void Elab::gate(Scope* s, Item* it) {
         case T::kw_buf: case T::kw_not: { need_(2, 100000); BX* x = in(na - 1); BX* e; if (k == T::kw_buf) e = binop(T::Xor, x, mkConst(Value::mkInt(1, 0), tyLogic, d.loc), d.loc); else { BX* u = mk(BO::Un, tyLogic, d.loc, {x}); u->t = T::Tilde; e = fold(u); } for (size_t q = 0; q + 1 < na; q++) { vector<Dep> dp; deps(e, dp); add(out(q), lower(e), false, dp, s0, s1); } break; }
         case T::kw_pullup: case T::kw_pulldown: { need_(1, 100000); bool up = k == T::kw_pullup; T x = it->str0 != T::Eof ? it->str0 : it->str1, y = it->str1 != T::Eof ? it->str1 : it->str0; T st = up ? (isOne(x) ? x : isOne(y) ? y : T::kw_pull1) : (x != T::Eof && !isOne(x) ? x : y != T::Eof && !isOne(y) ? y : T::kw_pull0); for (size_t q = 0; q < na; q++) { auto* c = new ConstEx({up, 0}); c->w = 1; add(out(q), c, false, {}, up ? T::kw_pull0 : st, up ? st : T::kw_pull1); } break; }
         case T::kw_tran: case T::kw_rtran: need_(2, 2); tran(s, out(0), out(1), nullptr, k, d.loc); break;
-        case T::kw_tranif0: case T::kw_tranif1: case T::kw_rtranif0: case T::kw_rtranif1: need_(3, 3); tran(s, out(0), out(1), in(2), k, d.loc); break;
+        case T::kw_tranif0: case T::kw_tranif1: case T::kw_rtranif0: case T::kw_rtranif1: need_(3, 3); tran(s, out(0), out(1), in(2), k, d.loc); if (dly && !trans.empty() && trans.back()->ctl) trans.back()->dly = dly; break;
         default: {
           bool cm = k == T::kw_cmos || k == T::kw_rcmos; need_(cm ? 4 : 3, cm ? 4 : 3); BX *x = in(1), *c = in(2); auto* e = new SwEx(k, lower(x), lower(c), strengthOf(s0, false), strengthOf(s1, true)); vector<Dep> dp; deps(x, dp); deps(c, dp); if (cm) { BX* c2 = in(3); e->c2 = lower(c2); deps(c2, dp); }
           Signal* g; u32 lf, w; i64 ls; bool p; if (k != T::kw_bufif0 && k != T::kw_bufif1 && k != T::kw_notif0 && k != T::kw_notif1 && sigRef(x, g, lf, ls, w, p)) { Lx* lx = lowerL(x->op == BO::Conv ? x->k[0] : x); Loc l; lx->loc(nullptr, l); if (l.v) e->src = {l.sig, l.leaf, l.part ? (u32)l.lsb : 0}; }
@@ -191,7 +198,7 @@ void Elab::tran(Scope*, BX* a, BX* b, BX* ctl, T k, SrcLoc l, bool port) {
   auto res = [&](BX* x, u32& lsb) -> Resolver* {
     Signal* s; u32 lf, w; i64 ls; bool p; if (!x || !sigRef(x, s, lf, ls, w, p) || !x->ty->bits()) { err(l, "bidirectional connection needs a net"); throw CompileError{}; } Loc q; lowerL(x)->loc(nullptr, q); Signal* r = q.sig; if (!(r->flags & SF_NET)) { err(l, "bidirectional connection needs a net"); throw CompileError{}; }
     if (!r->net) { r->net = new vector<NetLeaf>; caSigs.push_back(r); } if (r->net->size() <= q.leaf) r->net->resize(q.leaf + 1); NetLeaf& L = (*r->net)[q.leaf]; if (!L.res) { L.res = new Resolver; L.res->sig = r; L.res->leaf = q.leaf; L.res->v = q.v; L.res->w = q.v->w; L.res->plain = false; } lsb = q.part ? (u32)q.lsb : 0; return L.res; };
-  u32 al, bl; Resolver *x = res(a, al), *y = res(b, bl); u32 w = std::min(a->ty->w, b->ty->w); if (x == y && al == bl) return; auto* t = new TranLink; t->port = port; t->a = x; t->b = y; t->al = al; t->bl = bl; t->w = w; t->inv = k == T::kw_tranif0 || k == T::kw_rtranif0; t->res = k == T::kw_rtran || k == T::kw_rtranif0 || k == T::kw_rtranif1; if (ctl) { t->ctl = lower(ctl); vector<Dep> d; deps(ctl, d); for (auto& q : d) if (q.sig) addDep(q, t); } x->trans.push_back(t); if (x != y) y->trans.push_back(t);
+  u32 al, bl; Resolver *x = res(a, al), *y = res(b, bl); u32 w = std::min(a->ty->w, b->ty->w); if (x == y && al == bl) return; auto* t = new TranLink; t->port = port; t->a = x; t->b = y; t->al = al; t->bl = bl; t->w = w; t->inv = k == T::kw_tranif0 || k == T::kw_rtranif0; t->res = k == T::kw_rtran || k == T::kw_rtranif0 || k == T::kw_rtranif1; if (ctl) { t->ctl = lower(ctl); vector<Dep> d; deps(ctl, d); for (auto& q : d) if (q.sig) addDep(q, t); trans.push_back(t); } x->trans.push_back(t); if (x != y) y->trans.push_back(t);
 }
 
 // ---------------------------------------------------------------- UDP
@@ -227,6 +234,7 @@ void Elab::finishNets() {
   for (Signal* s : all) {
     if (s->alias || !done.insert(s).second) continue; bool isNet = s->flags & SF_NET; T k = s->netKind; bool special = isNet && (k == T::kw_tri0 || k == T::kw_tri1 || k == T::kw_supply0 || k == T::kw_supply1 || k == T::kw_trireg); if (!s->net) { if (!special) continue; s->net = new vector<NetLeaf>; } if (special && s->net->size() < s->ty->leaves) s->net->resize(s->ty->leaves);
     for (u32 lf = 0; lf < s->net->size(); lf++) { NetLeaf& L = (*s->net)[lf]; Value* v = leafValue(s, lf); if (v->k != VK::Int) continue; bool ov = false, hz = false, plain = true, hasIv = false; auto ds = L.drv; std::sort(ds.begin(), ds.end(), [](Driver* a, Driver* b) { return a->lsb < b->lsb; }); i64 end = 0; for (Driver* d : ds) { if (d->lsb < end) { ov = true; if (!isNet || k == T::kw_uwire) { err(d->loc, "'%s' is driven by more than one continuous assignment", s->sym ? s->sym->name->c_str() : "variable"); break; } } end = std::max(end, d->lsb + (i64)d->w); if (!d->s0 || !d->s1) hz = true; if (d->s0 != 6 || d->s1 != 6) plain = false; if (d->isIv) hasIv = true; }
-      if (!isNet || (!ov && !hz && !special && !L.res && !(hasIv && false))) continue; Resolver* r = L.res ? L.res : (L.res = new Resolver); r->sig = s; r->leaf = lf; r->w = v->w; r->v = v; r->kind = k; if (!plain || hasIv || k == T::kw_supply0 || k == T::kw_supply1 || k == T::kw_trireg) r->plain = false; r->hold = Value::mkX(v->w); for (Driver* d : L.drv) { d->res = r; d->idx = (int)r->d.size(); r->d.push_back(d); r->val.push_back(d->ca && !d->ca->dly && !late.count(d) ? Value::mkZ(d->w) : Value::mkX(d->w)); } resolvers.push_back(r); } }
+      if (!isNet || (!ov && !hz && !special && !L.res && !hasIv)) continue; Resolver* r = L.res ? L.res : (L.res = new Resolver); r->sig = s; r->leaf = lf; r->w = v->w; r->v = v; r->kind = k; if (!plain || hasIv || k == T::kw_supply0 || k == T::kw_supply1 || k == T::kw_trireg) r->plain = false; r->hold = Value::mkX(v->w); for (Driver* d : L.drv) { d->res = r; d->idx = (int)r->d.size(); r->d.push_back(d); r->val.push_back(d->ca && !d->ca->dly && !late.count(d) ? Value::mkZ(d->w) : Value::mkX(d->w)); } resolvers.push_back(r); } }
   for (CaNode* c : cas) { for (auto& d : c->deps) if (d.sig) addDep(d, c); if (c->isInt && !c->isIv && !c->dly && c->t.size() == 1 && c->w <= 64) { CaTarget& t = c->t[0]; if (t.mp || !t.l.v || t.l.part || t.l.leaf || (t.drv && t.drv->res) || t.w != c->w || !t.l.sig->ty->bits()) continue; c->fast = t.l.sig; } }
+  for (CaNode* c : cas) if (c->isIv) if (auto* e = dynamic_cast<SwEx*>(c->rhs)) if (Signal* s = e->src.s; s && s->net && e->src.leaf < s->net->size()) if (Resolver* r = (*s->net)[e->src.leaf].res; r && !r->plain) r->sdep.push_back(c);
 }

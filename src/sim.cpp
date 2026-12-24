@@ -17,7 +17,7 @@ static int runSim(ParseResult& res) {
   auto start = [](const ProcDef& p) { Thread* t = newThread(p.c, 0, procFrame(p.c), nullptr); Scope* m = p.sc->modScope(); if (m->k == Scope::Program || m->isProgram) t->region = 1; startThread(t); };
   for (Resolver* r : E.resolvers) if (!late(r)) r->update();
   startThread(newThread(init, 0, procFrame(init), nullptr)); sim.drain(sim.active);
-  for (CaNode* c : E.cas) c->early(); for (auto& p : E.procs) if (p.kind == T::kw_assign) start(p); sim.drain(sim.active); sim.started = true;
+  for (CaNode* c : E.cas) c->early(); for (TranLink* t : E.trans) if (t->dly) t->fire(); for (auto& p : E.procs) if (p.kind == T::kw_assign) start(p); sim.drain(sim.active); sim.started = true;
   for (auto& p : E.procs) if (p.push) start(p); sim.drain(sim.active); sim.drain(sim.react);
   auto rest = [&](bool comb) { for (auto& p : E.procs) { bool c = p.kind == T::kw_always_comb || p.kind == T::kw_always_latch; if (p.kind != T::kw_final && p.kind != T::kw_assign && !p.push && c == comb) start(p); } };
   rest(false); for (Resolver* r : E.resolvers) if (late(r)) r->update(); for (CaNode* c : E.cas) c->start(); rest(true);

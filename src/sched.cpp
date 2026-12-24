@@ -237,9 +237,11 @@ static int doCase(const CaseInfo* c, Frame* f) {
 NbaBig* Sim::big() { if (bigPool.empty()) return new NbaBig; NbaBig* b = bigPool.back(); bigPool.pop_back(); b->l = Loc(); return b; }
 static vector<NbaRec>& nbaQ(Ex* d, Frame* f) { bool re = sim.region && true; if (d) { double r = d->evr(f); Slot* s = sim.at(sim.now + (u64)r); return re ? s->renba : s->nba; } return re ? sim.renba : sim.nba; }
 static u64 delayTicks(Ex* e, Frame* f, Scope* sc) { return scaleDelay(Value::mkReal(e->evr(f)), true, sc); }
+static void exec(Thread* t, Exec& x, bool nested);
 static void doFork(Thread* t, Exec& x, const Instr& i, Frame* f, bool& block) {
   auto* k = (ForkInfo*)i.p; ForkRec* r = nullptr; int n = (int)k->br.size(); block = false; if (k->kind != T::kw_join_none && n) { r = new ForkRec{k->kind == T::kw_join_any ? 1 : n, t, t->gen, n}; block = true; }
-  for (auto& b : k->br) { Frame* nf = newFrame(b.fi, f, nullptr); Thread* c = newThread(x.c, b.pc, nf, t); if (!t) c->region = (u8)sim.region; c->fork = r; startThread(c); }
+  for (auto& b : k->br) { Frame* nf = newFrame(b.fi, f, nullptr); Thread* c = newThread(x.c, b.pc, nf, t); if (!t) c->region = (u8)sim.region; c->fork = r; if (!(i.fl & 2)) { startThread(c); continue; }
+    Thread* cur = sim.cur; bool ct = cutThread; sim.cur = c; c->st = TS::Running; cutThread = false; exec(c, c->x, false); cutThread = ct; sim.cur = cur; if (c->st == TS::Finished || c->st == TS::Killed) sim.threadPool.push_back(c); else c->st = TS::Waiting; }   // a <= @(ev) b: 문장이 실행될 때 바로 기다리기 시작한다
 }
 static void exec(Thread* t, Exec& x, bool nested) {
   Frame* f = x.f; const Instr* base = x.c->i.data(); u32 pc = x.pc;

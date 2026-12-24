@@ -177,7 +177,7 @@ void Elab::body(CodeGen& g, Stmt* st) {
       if (lv->op == BO::Clk) { nba(g, lv, r, l, nullptr); return; }
       // a <= @(ev) b: 값을 붙잡은 뒤 따로 도는 스레드가 기다렸다가 대입한다
       FrameInfo *nf = new FrameInfo, *sf = g.fi, *cf = curFi; nf->up = g.fi; Ex* e = rd(g, r); auto* h = new HoldEx; { Instr& i = emit(g, Op::Hold, l); i.e = e; i.p = &h->v; } auto* fk = new ForkInfo; fk->kind = T::kw_join_none; emit(g, Op::Fork, l).p = fk; int fi = here(g) - 1; fk->br.push_back({(u32)here(g), nf}); g.fi = curFi = nf; g.forkDepth++; bool sb = g.blocks;
-      Symbol* t = tempVar(g, lv->ty); { Instr& i = emit(g, Op::InitSlot, l); i.t = (i32)t->slot; i.e = h; } fk->br[0].pc = (u32)here(g) - 1; g.c->i[fi].fl = 1; waitCtl(g, st, l); nba(g, lv, localRef(t, l), l, nullptr); emit(g, Op::ForkEnd, l); g.forkDepth--; g.blocks = sb; g.fi = sf; curFi = cf; g.c->i[fi].t = here(g); return; }
+      Symbol* t = tempVar(g, lv->ty); { Instr& i = emit(g, Op::InitSlot, l); i.t = (i32)t->slot; i.e = h; } fk->br[0].pc = (u32)here(g) - 1; g.c->i[fi].fl = 3; waitCtl(g, st, l); nba(g, lv, localRef(t, l), l, nullptr); emit(g, Op::ForkEnd, l); g.forkDepth--; g.blocks = sb; g.fi = sf; curFi = cf; g.c->i[fi].t = here(g); return; }
     case SK::Expr: callStmt(g, st->e, false); return;
     case SK::Delay: blocking("a delay"); delayInstr(g, st->e, l); stmt(g, st->s1); return;
     case SK::CycleDelay: blocking("a cycle delay"); cycleDelay(g, st->e, l); stmt(g, st->s1); return;
@@ -347,7 +347,7 @@ void Elab::bindBodies(Scope* s) {   // 프로세스는 generate 블록, 하위 �
     case IK::Specify: bindSpecify(s, it); break;
     case IK::Attr: { std::function<void(Expr*)> chk = [&](Expr* e) { if (!e) return; if (e->k == EK::Ident) { Symbol* y = find(s, e->name, false); if (y && (y->k == Symbol::Var || y->k == Symbol::Net)) err(e->loc, "attribute value must be constant but uses '%s'", e->name->c_str()); } for (Expr* x : e->a) chk(x); }; for (Expr* e : it->list) chk(e); break; }
     default: break; } } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; if (!diag.errors) throw; } }
-  for (Symbol* y : s->order) if (y->k == Symbol::Net && y->vd) { VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; if (!v->init || (y->isPort && y->dir == Dir::In)) continue; try { BX* l = symRef(y, y->loc, s); contAssign(s, l, assignConv(bind(v->init, s, y->ty), y->ty, y->loc, "net initialization"), nullptr, v->str0, v->str1, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
+  for (Symbol* y : s->order) if (y->k == Symbol::Net && y->vd) { VarDecl* v = y->vd2 && y->vd2->init ? y->vd2 : y->vd; if (!v->init || (y->isPort && y->dir == Dir::In)) continue; try { BX* l = symRef(y, y->loc, s); contAssign(s, l, assignConv(bind(v->init, s, y->ty), y->ty, y->loc, "net initialization"), v->netDelay, v->str0, v->str1, y->loc); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
   vector<ProcDef> mine; mine.swap(procs); procs.swap(before); vector<Scope*> gens, sub; for (Scope* c : s->kids) if (c->k != Scope::Func && c->k != Scope::Class && c->k != Scope::Block && c->k != Scope::ClockingB) (c->k == Scope::GenBlk ? gens : sub).push_back(c);
   for (size_t i = 0, j; i < sub.size(); i = j) { for (j = i + 1; j < sub.size() && sub[j]->inst == sub[i]->inst; j++) {} std::stable_sort(sub.begin() + (long)i, sub.begin() + (long)j, [](Scope* a, Scope* b) { return a->arrIdx < b->arrIdx; }); }   // 인스턴스 배열은 번호가 작은 것부터
   for (Scope* c : gens) bindBodies(c); for (Scope* c : sub) bindBodies(c);

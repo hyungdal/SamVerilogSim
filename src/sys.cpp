@@ -23,7 +23,7 @@ void rtError(SrcLoc l, const char* fmt, ...) { char b[2048]; va_list ap; va_star
 void rtWarn(SrcLoc l, const char* fmt, ...) { if (diag.noWarn) return; char b[2048]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap); outStr(1, "WARNING: " + locStr(l) + ": " + b + "\n"); }
 u64 scaleDelay(const Value& v, bool sg, Scope* sc) {
   int u = sc ? sc->unitExp : sim.prec, p = sc ? sc->precExp : sim.prec; static const u64 P[20] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000ull, 100000000000ull, 1000000000000ull, 10000000000000ull, 100000000000000ull, 1000000000000000ull, 10000000000000000ull, 100000000000000000ull, 1000000000000000000ull, 10000000000000000000ull}; auto pw = [&](int k) { return P[k < 0 ? 0 : k > 19 ? 19 : k]; };
-  if (v.k == VK::Real) { if (!(v.r > 0)) return v.r < 0 ? ~0ull >> 1 : 0; double t = std::floor(v.r * (double)pw(u - p) + 0.5); return (u64)t * pw(p - sim.prec); } if (v.hasX()) return 0; return (u64)v.toI64(sg) * pw(u - sim.prec);
+  if (v.k == VK::Real) { if (!(v.r > 0)) return v.r < 0 ? (u64)-(i64)std::min(9e18, std::floor(-v.r * (double)pw(u - p) + 0.5)) * pw(p - sim.prec) : 0; double t = std::floor(v.r * (double)pw(u - p) + 0.5); return (u64)t * pw(p - sim.prec); } if (v.hasX()) return 0; return (u64)v.toI64(sg) * pw(u - sim.prec);
 }
 
 // ---------------------------------------------------------------- 난수
