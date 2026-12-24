@@ -3,7 +3,7 @@
 갱신: 2026-12-24 (UTC), 세션 4. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-세션 4의 작업은 브랜치 `claude/funny-hawking-5xjxsg`에 있고 아직 `main`에 합치지 않았다.
+지금까지의 작업은 모두 **`main`**에 있다. `main`의 최신 커밋에서 시작한다. 이전 작업 브랜치(`claude/m2-verilog2005`, `claude/funny-hawking-5xjxsg`)는 모두 합쳐져 쓰지 않는다.
 1. `command -v iverilog || apt-get install -y iverilog` (기준 버전 12.0), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
 2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초)
 3. 실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim)
