@@ -19,13 +19,13 @@ void Parser::directive() {
   if (n == "timescale") {
     const string& a = *t.aux; size_t s = a.find('/');
     if (s == string::npos) { errorAt(t.loc, "malformed `timescale directive"); return; }
-    unitExp = timeLit(t.loc, a.substr(0, s)); precExp = timeLit(t.loc, a.substr(s + 1)); hasTs = true;
+    unitExp = timeLit(t.loc, a.substr(0, s)); precExp = timeLit(t.loc, a.substr(s + 1)); hasTs = tsDir = true;
     if (precExp > unitExp) errorAt(t.loc, "`timescale: precision must not be coarser than the unit");
   } else if (n == "default_nettype") {
     const string& a = *t.aux; noDefNet = false;
     static const std::map<string, T> m = {{"wire", T::kw_wire}, {"tri", T::kw_tri}, {"tri0", T::kw_tri0}, {"tri1", T::kw_tri1}, {"wand", T::kw_wand}, {"triand", T::kw_triand}, {"wor", T::kw_wor}, {"trior", T::kw_trior}, {"trireg", T::kw_trireg}, {"uwire", T::kw_uwire}};
     if (a == "none") noDefNet = true; else if (m.count(a)) defNet = m.at(a); else errorAt(t.loc, "`default_nettype: invalid net type '%s'", a.c_str());
-  } else if (n == "resetall") { defNet = T::kw_wire; noDefNet = false; hasTs = false; unitExp = precExp = 0; cell = false; unconn = T::Eof; }
+  } else if (n == "resetall") { defNet = T::kw_wire; noDefNet = false; hasTs = tsDir = false; unitExp = precExp = 0; cell = false; unconn = T::Eof; }
   else if (n == "celldefine") cell = true; else if (n == "endcelldefine") cell = false;
   else if (n == "unconnected_drive") { if (*t.aux == "pull0") unconn = T::kw_pull0; else if (*t.aux == "pull1") unconn = T::kw_pull1; else errorAt(t.loc, "`unconnected_drive: pull0 or pull1 expected"); }
   else if (n == "nounconnected_drive") unconn = T::Eof;
@@ -46,7 +46,7 @@ void Parser::compilationUnit() {
       case T::kw_config: { skipTo(T::kw_endconfig); if (accept(T::Colon)) p++; warnAt(loc(), "config blocks are ignored"); break; }
       case T::kw_library: skipTo(T::Semi); break;
       case T::kw_timeunit: case T::kw_timeprecision: {
-        size_t n0 = res.unit->items.size(); moduleItem(res.unit->items, false); (void)n0; unitExp = res.unit->unitExp; precExp = res.unit->precExp; hasTs = true; break; }
+        moduleItem(res.unit->items, false); if (!tsDir) { unitExp = res.unit->unitExp; precExp = res.unit->precExp; hasTs = true; } break; }   // `timescale이 먼저 나왔으면 그쪽이 우선한다 (3.14.2.3)
       default: { bool g = false; if (is(T::kw_initial) || is(T::kw_always) || is(T::kw_assign) || is(T::kw_final) || is(T::kw_generate)) errorAt(loc(), "'%s' is not allowed outside a module", tokName(cur().k)); else if (!is(T::Semi)) reqSV(loc(), "declaration outside a module"); moduleItem(res.unit->items, g); }
     }
   }
@@ -87,6 +87,7 @@ ModuleDecl* Parser::module(bool isExtern) {
   T close = m->kind == ModuleDecl::Interface ? T::kw_endinterface : m->kind == ModuleDecl::Program ? T::kw_endprogram : m->kind == ModuleDecl::Package ? T::kw_endpackage : m->kind == ModuleDecl::Checker ? T::kw_endchecker : T::kw_endmodule;
   moduleItems(m->items, close);
   need(close); endLabel(m->name); modStack.pop_back(); attributes(p0, m->items);
+  if (m->kind == ModuleDecl::Package) for (Item* it : m->items) if (it->k == IK::Export && !it->name) { for (size_t i = p0; i < p; i++) if (toks[i].k == T::Ident) m->refs.insert(toks[i].text); break; }
   return m;
 }
 void Parser::moduleItems(vector<Item*>& items, T close) {
@@ -337,7 +338,7 @@ void Parser::moduleItem(vector<Item*>& items, bool gen) {
   switch (t) {
     case T::Semi: p++; return;
     case T::Directive: directive(); return;
-    case T::kw_module: case T::kw_macromodule: case T::kw_program: { Item* it = mkI(IK::Module, l); it->mod = module(false); it->name = it->mod->name; items.push_back(it); return; }
+    case T::kw_module: case T::kw_macromodule: case T::kw_program: { if (gen || genDepth) errorAt(l, "a %s cannot be declared in a generate block", tokName(t)); else if (!modStack.empty() && modStack.back()->kind == ModuleDecl::Program) errorAt(l, "a %s cannot be declared in a program", tokName(t)); Item* it = mkI(IK::Module, l); it->mod = module(false); it->name = it->mod->name; items.push_back(it); return; }
     case T::kw_interface: if (at(1).k == T::kw_class) { p++; items.push_back(classDecl(false)); items.back()->cls->isInterface = true; return; } { Item* it = mkI(IK::Module, l); it->mod = module(false); it->name = it->mod->name; items.push_back(it); return; }
     case T::kw_checker: { Item* it = mkI(IK::Module, l); it->mod = module(false); it->name = it->mod->name; items.push_back(it); return; }
     case T::kw_parameter: case T::kw_localparam: {
@@ -398,7 +399,7 @@ void Parser::moduleItem(vector<Item*>& items, bool gen) {
     case T::kw_bind: items.push_back(bindDecl()); return;
     case T::kw_constraint: { Item* it = mkI(IK::Constraint, l); it->cons = constraint(); it->name = it->cons->name; items.push_back(it); return; }
     case T::kw_timeunit: case T::kw_timeprecision: {
-      p++; ModuleDecl* m = modStack.empty() ? res.unit : modStack.back(); if (!is(T::Time)) unexpected("time literal");
+      if (gen || genDepth) errorAt(l, "'%s' is not allowed in a generate block", tokName(t)); p++; ModuleDecl* m = modStack.empty() ? res.unit : modStack.back(); if (!is(T::Time)) unexpected("time literal");
       int e = timeLit(l, *cur().text + *cur().aux); p++; (t == T::kw_timeunit ? m->unitExp : m->precExp) = e; if (t == T::kw_timeunit && !m->hasTimescale) m->precExp = std::min(m->precExp, e);
       if (accept(T::Slash)) { m->precExp = timeLit(l, *cur().text + *cur().aux); need(T::Time); } m->hasTimescale = true; need(T::Semi); return; }
     case T::SysIdent:

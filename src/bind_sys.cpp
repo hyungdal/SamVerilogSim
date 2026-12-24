@@ -25,9 +25,11 @@ BX* Elab::bindSys(Expr* e, Scope* s) {
   if (n == "$urandom_range") { need(1, 2); vector<BX*> k{bitsArg(0)}; if (na > 1) k.push_back(bitsArg(1)); return sys(tyBits(32, false, false), k); }
   if (n == "$bits") {
     need(1, 1); if (!e->a[0]) throw CompileError{}; int sv = constOnly; constOnly = 0; Type* t = typeOfExprName(e->a[0], s, true); BX* b = nullptr; if (!t) { b = bind(e->a[0], s); t = b->ty; } constOnly = sv; if (b && b->op == BO::ScopeR) { err(l, "$bits: invalid argument"); throw CompileError{}; }
+    if (t->isReal()) { err(l, "$bits: a real value is not a bit-stream type"); throw CompileError{}; }
     std::function<i64(Type*)> bw = [&](Type* x) -> i64 { if (x->bits()) return x->w; if (x->isReal()) return x->w; if (x->k == Type::Fixed) { i64 q = bw(x->el); return q < 0 ? -1 : q * x->count(); } if (x->k == Type::Struct) { i64 q = 0, m = 0; for (auto& f : x->f) { i64 z = bw(f.ty); if (z < 0) return -1; q += z; m = std::max(m, z); } return x->isUnion ? m : q; } return -1; };
     i64 w = bw(t); if (w >= 0) return mkConst(Value::mkInt(32, (u64)w), tyInt, l); if (!b) { err(l, "$bits: the type has no fixed size"); throw CompileError{}; } return sys(tyInt, {b}); }
   if (n == "$typename") { need(1, 1); int sv = constOnly; constOnly = 0; Type* t = typeOfExprName(e->a[0], s, true); if (!t) t = bind(e->a[0], s)->ty; constOnly = sv; return mkConst(Value::mkStr(tyName(t)), tyString, l); }
+  if (n == "$is_signed") { need(1, 1); BX* b = arg(0); return mkConst(Value::mkInt(1, b->ty->isReal() || (b->ty->bits() && b->ty->sg)), tyBit, l); }
   if (n == "$isunbounded") { need(1, 1); BX* b = arg(0); return mkConst(Value::mkInt(1, b->op == BO::Dollar || (b->sym && b->sym->k == Symbol::Param && b->sym->isConst)), tyBit, l); }
   if (n == "$clog2") { need(1, 1); return sys(tyInteger, {bitsArg(0)}, true); }
   if (n == "$countones" || n == "$onehot" || n == "$onehot0" || n == "$isunknown") { need(1, 1); BX* b = arg(0); if (!b->ty->bits()) b = conv(b, tyBits(1, false, true), l, true); return sys(n == "$countones" ? tyInt : tyBit, {b}, true); }

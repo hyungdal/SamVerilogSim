@@ -288,7 +288,7 @@ static void exec(Thread* t, Exec& x, bool nested) {
       case Op::Force: case Op::PAssign: { auto* s = (ForceStmt*)i.p; s->on = true; if (!s->reg) { s->reg = true; for (auto& d : s->deps) if (d.sig) addDep(d, s); } s->apply(true); break; }
       case Op::Release: releaseTargets(((ForceStmt*)i.p)->t, true); break;
       case Op::Deassign: releaseTargets(((ForceStmt*)i.p)->t, false); break;
-      case Op::UniqueFail: rtWarn(i.loc, "no condition matched in a unique/priority statement"); break;
+      case Op::UniqueFail: rtWarn(i.loc, "value is unhandled for priority or unique case statement\n         Time: %llu  Scope: %s", (unsigned long long)sim.now, hierName((Scope*)i.p).c_str()); break;
       case Op::Func: (*(std::function<void(Frame*)>*)i.p)(f); break;
       case Op::Nop: break;
       default: rtFatal("internal: unknown instruction %d", (int)i.op);

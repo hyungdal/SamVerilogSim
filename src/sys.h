@@ -1,5 +1,7 @@
 // 출력, 파일, 형식 문자열
 #pragma once
+#include "rt.h"
+void qWarn(SrcLoc l, const string& s); string qType(const Type* t, bool wide); string qVal(const Value& v);
 #include "elab.h"
 #include "nodes.h"
 

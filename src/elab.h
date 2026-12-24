@@ -1,5 +1,6 @@
 // Elaboration: 계층 생성, 이름/타입 결정, 식과 문장을 실행 노드로 변환
 #pragma once
+#include <set>
 #include "rt.h"
 #include "parser.h"
 
@@ -25,7 +26,7 @@ struct PendDefparam { vector<std::pair<Atom, vector<i64>>> path; ast::Expr* val;
 struct Scope : Obj {
   enum K : u8 { Root, Unit, Package, Module, Interface, Program, GenBlk, Block, Func, Class, Checker, ClockingB } k = Module;
   Atom name = nullptr; Scope* parent = nullptr; Scope* lex = nullptr; ast::ModuleDecl* mod = nullptr; SrcLoc loc;
-  std::unordered_map<Atom, Symbol*> syms; vector<Symbol*> order; vector<Import> stars; vector<Scope*> kids; std::unordered_map<Atom, Symbol*> exported;
+  std::unordered_map<Atom, Symbol*> syms; vector<Symbol*> order; vector<Import> stars; vector<Scope*> kids; std::unordered_map<Atom, Symbol*> exported; std::set<std::pair<Scope*, Atom>> imported;
   int unitExp = 0, precExp = 0; ClassType* cls = nullptr; FuncInfo* fn = nullptr; FrameInfo* fi = nullptr;  // fi: 자동 변수가 놓이는 프레임(없으면 정적)
   bool automatic_ = false; i64 arrIdx = 0; bool isArr = false; int genCount = 0; bool isProgram = false;
   std::unordered_map<const ast::Stmt*, Scope*> blocks; vector<PendDefparam> defparams;
@@ -82,7 +83,7 @@ struct Elab {
   Symbol* declare(Scope* s, Symbol::K k, Atom name, SrcLoc l); void declareVar(Scope* s, ast::VarDecl* v, ast::Item* it); void declareFunc(Scope* s, ast::Item* it); void addEnum(Scope* s, ast::TypeSpec* ts);
   void enumsIn(Scope* s, ast::TypeSpec* ts);
   void instantiate(Scope* parent, ast::Item* it); Scope* makeInst(ast::ModuleDecl* m, Atom name, Scope* parent, const vector<ast::ParamArg>* params, SrcLoc l, bool top); void declPorts(Scope* s, ast::ModuleDecl* m); void ifacePort(Scope* s, PortInfo& p, ast::VarDecl* d, size_t idx); ast::Expr* actualFor(Scope* s, size_t idx, bool& given); void blockScopes(Scope* s, ast::Stmt* st, bool aut, FrameInfo* fi); void declLocal(Scope* s, ast::VarDecl* v, bool aut, FrameInfo* fi); void procScopes(Scope* s, const vector<ast::Item*>& items);
-  void applyDefparams(Scope* inst); ast::ModuleDecl* findModule(Atom name, SrcLoc l); bool loadLib(Atom n);
+  void applyDefparams(Scope* inst); ast::ModuleDecl* findModule(Atom name, SrcLoc l, Scope* s = nullptr); std::map<std::pair<ast::ModuleDecl*, Atom>, ast::ModuleDecl*> nestMods; bool loadLib(Atom n);
   void resolveAll(Scope* s); void connect(Scope* s); void connectPort(Scope* inst, PortInfo& port, ast::Expr* e, bool given); void implicitNets(ast::Expr* e, Scope* s); bool sigRef(BX* b, Signal*& s, u32& leaf, i64& lsb, u32& w, bool& part); void bindBodies(Scope* s); void link(Signal* s, Signal* to, u32 leaf, i64 lsb, u32 w, bool part);
   void scanDrives(Scope* s); void noteDrive(Scope* s, ast::Expr* e); void finishNets(); vector<Signal*> netSigs, caSigs; vector<struct CaNode*> cas; vector<Resolver*> resolvers; void runBinds();
   void portNonAnsi(Scope* s, ast::ModuleDecl* m);

@@ -100,6 +100,7 @@ BX* Elab::nameRef(Expr* e, Scope* s) {   // 이름, 멤버, 스코프 참조. �
       if (n == "$root") { BX* b = mk(BO::ScopeR, tyVoid, e->loc); b->flag = true; return b; }
       Symbol* y = find(s, e->name, true);
       if (!y) { err(e->loc, "'%s' is not declared", n.c_str()); throw CompileError{}; }
+      if (y->sc && !y->sc->stars.empty() && y->loc.file == e->loc.file && y->loc.line > e->loc.line && !y->isPort) for (auto& i : y->sc->stars) if (i.pkg->syms.count(e->name)) { err(y->loc, "'%s' is declared after it was used as an import from package '%s' (%s)", n.c_str(), i.pkg->name->c_str(), locStr(e->loc).c_str()); break; }   // 26.3
       if (e->params) { if (y->k != Symbol::ClassS) { err(e->loc, "'%s' is not a parameterized class", n.c_str()); throw CompileError{}; } ClassType* c = specialize(y, e->params, s, e->loc); if (!c) throw CompileError{}; return mk(BO::TypeR, c->ty, e->loc); }
       if (y->k == Symbol::Let) return expandLet(y, nullptr, s);
       return symRef(y, e->loc, s); }
@@ -130,7 +131,7 @@ BX* Elab::memberOf(BX* b, Atom n, Expr* e, Scope* s) {
   if (b->op == BO::ScopeR) {
     if (b->flag) { for (Scope* t : tops) if (t->name == n) { BX* r = mk(BO::ScopeR, tyVoid, l); r->sc = t; return r; } err(l, "'%s' not found in $root", n->c_str()); throw CompileError{}; }
     if (!b->sc) { err(l, "instance array '%s' needs an index", b->sym->name->c_str()); throw CompileError{}; }
-    Symbol* y = findIn(b->sc, n); if (!y) for (auto& i : b->sc->stars) if (b->sc->k == Scope::Package) (void)i;
+    Symbol* y = findIn(b->sc, n); if (y && y->sc && y->sc != b->sc && y->sc->k == Scope::Package && b->sc->k != Scope::Package && b->sc->k != Scope::Unit) { err(l, "'%s' is imported into '%s' and cannot be accessed by a hierarchical name", n->c_str(), hierName(b->sc).c_str()); throw CompileError{}; }
     if (!y) { err(l, "'%s' not found in '%s'", n->c_str(), hierName(b->sc).c_str()); throw CompileError{}; }
     if (y->k == Symbol::Modport) { BX* r = mk(BO::ScopeR, tyVoid, l); r->sc = b->sc; r->name = n; return r; }
     if (b->name) {   // modport를 거친 접근
@@ -264,7 +265,7 @@ BX* Elab::assignConv(BX* b, Type* t, SrcLoc l, const char* what) {
     if (f->isReal()) return t->k == Type::Enum ? bad(" without a cast") : conv(b, t, l);
     if (f->k == Type::Str) { if (b->op == BO::Const && b->name) return conv(strConst(this, *b->name, l), t, l); return bad(); }
     if (!f->bits()) { if (b->op == BO::Stream) return conv(b, t, l); return bad(); }
-    if (t->k == Type::Enum && !(b->op == BO::Conv && b->ty == t)) { if (b->op == BO::Unbased || f->k != Type::Enum || f->en.size() != t->en.size() || f->en[0].name != t->en[0].name || f->w != t->w) return bad(" without a cast"); }
+    if (t->k == Type::Enum && !(b->op == BO::Conv && b->ty == t)) return bad(" without a cast");
     return conv(b, t, l); }
   if (t->isReal()) { if (f->bits() || f->isReal()) return conv(b, t, l); return bad(); }
   switch (t->k) {
@@ -276,7 +277,7 @@ BX* Elab::assignConv(BX* b, Type* t, SrcLoc l, const char* what) {
       if (b->op == BO::Stream) return conv(b, t, l);
       if (f->k != Type::Fixed && f->k != Type::Dyn && f->k != Type::Queue) return bad();
       if (t->k == Type::Fixed && f->k == Type::Fixed && t->count() != f->count()) return bad(" (array sizes differ)");
-      if (!tyEquiv(t->el, f->el)) { if (!(t->el->bits() && f->el->bits() && t->el->w == f->el->w && t->el->k != Type::Enum)) { if (!(t->el->k == Type::Class && f->el->k == Type::Class && isSub(f->el->cls, t->el->cls))) return bad(); } }
+      if (!tyEquiv(t->el, f->el)) { { if (!(t->el->k == Type::Class && f->el->k == Type::Class && isSub(f->el->cls, t->el->cls))) return bad(); } }
       if (t->k == f->k && t->k != Type::Queue) return tyEquiv(t, f) ? b : conv(b, t, l); return conv(b, t, l);
     case Type::Assoc: if (tyEquiv(t, f)) return b; return bad();
     case Type::Struct: if (b->op == BO::Stream) return conv(b, t, l); if (f->k == Type::Struct && f->name && f->name == t->name && f->f.size() == t->f.size()) return b; return bad();
@@ -354,7 +355,7 @@ BX* Elab::bindCast(Expr* e, Scope* s) {
     Expr* c = e->a[1]; if (c->k == EK::Ident || c->k == EK::Scope || c->k == EK::Index || c->k == EK::PartSel || c->k == EK::Member) { BX* x = bindC(c, s); if (x->op == BO::TypeR) t = x->ty; }
     if (!t) { i64 n = constInt(c, s); if (n <= 0) { err(l, "cast size must be positive"); throw CompileError{}; } if (n > 1 << 24) { err(l, "cast size is too large"); throw CompileError{}; } BX* b = bind(e->a[0], s); if (b->ty->k == Type::Str && b->op == BO::Const) b = strConst(this, *b->name, l); if (!b->ty->bits()) { err(l, "size cast needs an integral operand"); throw CompileError{}; } if (b->op == BO::Unbased) return conv(b, tyBits((u32)n, false, true), l); return conv(b, tyBits((u32)n, b->ty->sg, b->ty->four), l, true); } }
   BX* b = bind(e->a[0], s, t);
-  if (t->k == Type::Void) return b;
+  if (t->k == Type::Void) { if (b->ty->k == Type::Void) { err(l, "a void cast needs a function that returns a value"); throw CompileError{}; } return b; }
   if (b->ty == t) return b;
   Type* f = b->ty; auto packable = [](const Type* q) { std::function<bool(const Type*)> g = [&](const Type* x) -> bool { if (x->bits() || x->k == Type::Str) return true; if (x->array()) return g(x->el); if (x->k == Type::Struct) { for (auto& m : x->f) if (!g(m.ty)) return false; return true; } return false; }; return g(q); };
   if (b->op == BO::Null && t->handle()) return conv(b, t, l);
@@ -395,7 +396,7 @@ BX* Elab::bindPattern(Expr* e, Scope* s, Type* want) {
     if (t->k == Type::PStruct) { BX* c = mk(BO::Concat, t, l, v); return fold(c); }
     return fold(mk(BO::Agg, t, l, v)); }
   if (t->k == Type::PArray || t->k == Type::Fixed || t->k == Type::Enum || t->k == Type::Int) {
-    if (t->k == Type::Int && !t->atom && t->w == 1 && pos.size() == 1) return assignConv(bind(pos[0], s, t), t, l);
+    if (t->k == Type::Int && !t->atom && t->w == 1) { err(l, "an assignment pattern cannot be used for a scalar"); throw CompileError{}; }
     Type* q = t; if (t->k == Type::Enum || t->k == Type::Int) q = tyBits(t->w, t->sg, t->four); u32 n = q->count(); vector<BX*> v(n, nullptr);
     if (kv.empty()) { if (pos.size() != n) { err(l, "assignment pattern has %zu items but the array has %u elements", pos.size(), n); throw CompileError{}; } BX* prev = nullptr; for (u32 i = 0; i < n; i++) v[i] = i && pos[i] == pos[i - 1] ? prev : (prev = item(pos[i], q->el, false)); }
     else { Expr* def = nullptr; vector<std::pair<Type*, Expr*>> tk; for (auto& [k, x] : kv) { if (k->k == EK::Default) { def = x; continue; } if (Type* z = typeOfExprName(k, s, true)) { tk.push_back({z, x}); continue; } i64 i = constInt(k, s), p = q->l <= q->r ? i - q->l : q->l - i; if (p < 0 || p >= n) { err(k->loc, "array index %ld is out of range", (long)i); throw CompileError{}; } if (v[p]) err(k->loc, "index %ld is set twice", (long)i); v[p] = item(x, q->el, false); }
@@ -519,7 +520,7 @@ BX* Elab::callFunc(FuncInfo* f, BX* self, Expr* call, Scope* s, bool isSuper, Sr
     if (a.dir == Dir::Ref || a.dir == Dir::ConstRef) { if (!tyEquiv(v->ty, a.ty) && !(v->ty->bits() && a.ty->bits() && v->ty->w == a.ty->w)) { if (!(arrLike(v->ty) && arrLike(a.ty) && tyEquiv(v->ty->el, a.ty->el)) && !(v->ty->k == Type::Class && a.ty->k == Type::Class && isSub(v->ty->cls, a.ty->cls))) { if (a.dir == Dir::ConstRef) { b->k.push_back(assignConv(v, a.ty, x->loc, "argument")); continue; } err(x->loc, "ref argument '%s' needs type %s but got %s", a.name->c_str(), tyName(a.ty).c_str(), tyName(v->ty).c_str()); throw CompileError{}; } } }
     else { bool strict = v->ty->k == Type::Enum && a.ty != v->ty; if (!strict) { BX* dummy = mk(BO::LhsVal, a.ty, x->loc); if (a.ty != v->ty) assignConv(dummy, v->ty, x->loc, "output argument"); } }
     b->k.push_back(v); }
-  if (constOnly && !f->isTask) { bool c = true; for (BX* k : b->k) if (!k->isConst) c = false; if (c && !self) { bool ro = true; for (auto& a : f->args) if (a.dir != Dir::In && a.dir != Dir::None) ro = false; if (ro) { compileFn(f); if (f->code) { Value v; lower(b)->evv(nullptr, v); b->cv = std::move(v); b->isConst = true; std::function<void(Scope*)> rst = [&](Scope* q) { for (Symbol* y : q->order) if (y->k == Symbol::Var && y->sig && y->ty) y->sig->v = defVal(y->ty); for (Scope* c : q->kids) rst(c); }; if (!f->automatic_ && f->retSym && f->retSym->sc) rst(f->retSym->sc); } } } }
+  if (constOnly && !f->isTask) { bool c = true; for (BX* k : b->k) if (!k->isConst) c = false; if (c && !self) { bool ro = true; for (auto& a : f->args) if (a.dir != Dir::In && a.dir != Dir::None) ro = false; if (ro) { compileFn(f); if (f->code) { std::function<void(Scope*)> ini = [&](Scope* q) { for (Symbol* y : q->order) if (y->k == Symbol::Var && y->sig && y->vd && y->vd->init) { BX* i = assignConv(bindC(y->vd->init, q, y->ty), y->ty, y->loc); if (i->isConst) y->sig->v = i->cv; } for (Scope* c : q->kids) ini(c); }; if (f->body) ini(f->body); Value v; lower(b)->evv(nullptr, v); b->cv = std::move(v); b->isConst = true; std::function<void(Scope*)> rst = [&](Scope* q) { for (Symbol* y : q->order) if (y->k == Symbol::Var && y->sig && y->ty) y->sig->v = defVal(y->ty); for (Scope* c : q->kids) rst(c); }; if (f->body) rst(f->body); } } } }
   return b;
 }
 BX* Elab::bindCall(Expr* e, Scope* s, Type* want) {

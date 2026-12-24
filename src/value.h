@@ -58,7 +58,8 @@ struct Value {
   static Value mkWide(u32 w, const u64* s) { Value v; v.k = VK::Int; v.w = w; if (w <= 64) { v.a = s[0]; v.b = s[1]; } else { v.p = (u64*)malloc(nW(w) * 16); memcpy(v.p, s, nW(w) * 16); } return v; }
   static Value mkX(u32 w); static Value mkZ(u32 w);
   static Value mkReal(double d) { Value v; v.k = VK::Real; v.r = d; return v; }
-  static Value mkStr(string s) { Value v; v.k = VK::Str; v.s = s.empty() ? nullptr : new StrRep{1, std::move(s)}; return v; }
+  static Value mkStr(string s) { if (memchr(s.data(), 0, s.size())) std::erase(s, '\0'); Value v; v.k = VK::Str;   // string에는 0 문자가 들어가지 않는다 (6.16)
+    v.s = s.empty() ? nullptr : new StrRep{1, std::move(s)}; return v; }
   static Value mkObj(::Obj* o) { Value v; v.k = VK::Obj; v.o = o; if (o) o->ref++; return v; }
   static Value mkAgg(Agg* g) { Value v; v.k = VK::Agg; v.g = g; return v; }
 

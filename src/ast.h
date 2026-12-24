@@ -164,7 +164,7 @@ struct ModuleDecl {
   int unitExp = 0, precExp = 0; bool hasTimescale = false; T defaultNet = T::kw_wire; bool noDefaultNet = false; T unconnDrive = T::Eof;
   // UDP
   bool udpSeq = false; vector<UdpRow> rows; int udpInit = -1; bool udpHasInit = false;
-  bool isTop = false; int instCount = 0; ModuleDecl* outer = nullptr; bool fromLib = false;
+  bool isTop = false; int instCount = 0; ModuleDecl* outer = nullptr; bool fromLib = false; std::unordered_set<Atom> refs;   // refs: 패키지 안에 나온 이름(export *::* 용)
 };
 }  // namespace ast
 

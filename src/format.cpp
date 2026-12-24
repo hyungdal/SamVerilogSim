@@ -63,7 +63,7 @@ static string defFmt(const FmtArg& a, char def, Frame* f, Scope* sc) {
 }
 string formatArgs(const vector<FmtArg>& a, size_t i0, char def, Frame* f, Scope* sc, SrcLoc l, const char* name, bool firstIsFmt) {
   string o; for (size_t i = i0; i < a.size(); i++) {
-    bool isF = (firstIsFmt && i == i0) || (a[i].b && a[i].b->isConst && a[i].b->cv.k != VK::None && a[i].b->isLit && gElab->isStrLit(a[i].b)); if (!isF) { o += defFmt(a[i], def, f, sc); continue; }
+    bool isF = (firstIsFmt && i == i0) || (a[i].b && a[i].b->isConst && a[i].b->cv.k != VK::None && a[i].b->isLit && gElab->isStrLit(a[i].b)) || (a[i].t && a[i].t->k == Type::Str && !(a[i].b && a[i].b->isConst)); if (!isF) { o += defFmt(a[i], def, f, sc); continue; }
     string fs; { Value v; if (a[i].e) { const Value* p = a[i].e->evp(f, v); fs = p->k == VK::Str ? p->str() : p->k == VK::Int ? bytesOf(*p, true) : ""; } } size_t n = fs.size(); if (fs.find('%') == string::npos) { o += fs; continue; }
     for (size_t p = 0; p < n; p++) {
       if (fs[p] != '%') { o += fs[p]; continue; } size_t st = p++; bool left = false, zero = false, plus = false; int width = -1, prec = -1; while (p < n && (fs[p] == '-' || fs[p] == '+')) { (fs[p] == '-' ? left : plus) = true; p++; } if (p < n && fs[p] == '0') { zero = true; p++; } while (p < n && isdigit((u8)fs[p])) { width = (width < 0 ? 0 : width) * 10 + fs[p++] - '0'; } if (p < n && fs[p] == '.') { p++; prec = 0; while (p < n && isdigit((u8)fs[p])) prec = prec * 10 + fs[p++] - '0'; }

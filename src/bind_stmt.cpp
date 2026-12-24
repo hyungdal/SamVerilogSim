@@ -136,7 +136,7 @@ void Elab::loopBody(CodeGen& g, Stmt* b, int contTarget) {
 }
 static bool hasFork(const Stmt* s) { if (!s) return false; if (s->k == SK::Fork) return true; if (hasFork(s->s1) || hasFork(s->s2)) return true; for (Stmt* b : s->body) if (hasFork(b)) return true; for (auto& c : s->cases) if (hasFork(c.body)) return true; return false; }
 void Elab::body(CodeGen& g, Stmt* st) {
-  if (!st) return; SrcLoc l = st->loc; auto blocking = [&](const char* what) { g.blocks = true; if ((g.fn && !g.fn->isTask && !g.forkDepth) || g.isFinal) { err(l, "%s is not allowed in %s", what, g.isFinal ? "a final block" : "a function"); throw CompileError{}; } if (g.isComb && !g.forkDepth) { err(l, "%s is not allowed in %s", what, tokName(g.kind)); throw CompileError{}; } };
+  if (!st) return; SrcLoc l = st->loc; auto blocking = [&](const char* what) { g.blocks = true; if ((g.fn && !g.fn->isTask && !g.forkDepth) || g.isFinal) { err(l, "%s is not allowed in %s", what, g.isFinal ? "a final block" : "a function"); throw CompileError{}; } if ((g.isComb || (g.kind == T::kw_always_ff && here(g))) && !g.forkDepth) { err(l, "%s is not allowed in %s", what, tokName(g.kind)); throw CompileError{}; } };
   struct Span { CodeGen& g; bool on; size_t r, w; ~Span() { if (on && g.rw && g.log == &g.rw->r && g.rw->w.size() > w) g.rw->spans.push_back({r, g.rw->r.size(), w, g.rw->w.size()}); } } span{g, g.rw && g.log == &g.rw->r && (st->k == SK::Block || st->k == SK::For), g.rw ? g.rw->r.size() : 0, g.rw ? g.rw->w.size() : 0};
   Scope* save = g.sc; auto it = g.sc->blocks.find(st); if (it != g.sc->blocks.end()) g.sc = it->second; struct R { CodeGen& g; Scope* s; ~R() { g.sc = s; } } restore{g, save};
   auto jmp = [&](int t) { emit(g, Op::Jmp, l).t = t; }; auto jf = [&](BX* c) { Ex* e = rdBool(g, c); emit(g, Op::JF, l).e = e; return here(g) - 1; };
@@ -249,7 +249,8 @@ void Elab::forkStmt(CodeGen& g, Stmt* st) {
 void Elab::foreachStmt(CodeGen& g, Stmt* st) {
   SrcLoc l = st->loc; Scope* s = g.sc; bool fr = s->fi && s->fi != g.fi; FrameInfo *sf = g.fi, *cf = curFi; BX* arr = bind(st->e, s->lex); vector<LoopCtx> lc; struct D { int top, ex; int step; }; if (fr) { emit(g, Op::PushFrame, l).p = s->fi; g.fi = curFi = s->fi; g.depth++; }
   if (!pure(arr)) { Symbol* t = tempVar(g, arr->ty); Ex* e = rd(g, arr); Instr& i = emit(g, Op::InitSlot, l); i.t = (i32)t->slot; i.e = e; arr = localRef(t, l); }
-  size_t n = st->list.size(); BX* cur = arr; g.loops.push_back({{}, {}, g.depth, g.forkDepth}); vector<std::pair<int, int>> ends;   // (조건 실패 점프, 증가 위치)
+  size_t n = st->list.size(); bool any = false; for (Expr* v : st->list) any |= v != nullptr; if (!any) { if (fr) { emit(g, Op::PopFrame, l); g.fi = sf; curFi = cf; g.depth--; } return; }   // 변수가 하나도 없으면 돌지 않는다
+  BX* cur = arr; g.loops.push_back({{}, {}, g.depth, g.forkDepth}); vector<std::pair<int, int>> ends;   // (조건 실패 점프, 증가 위치)
   std::function<void(size_t, BX*)> dim = [&](size_t k, BX* a) {
     if (k == n) { size_t lp = g.loops.size() - 1; stmt(g, st->s1); int c = here(g); for (int i : g.loops[lp].cont) g.c->i[i].t = c; g.loops[lp].cont.clear(); return; }
     Type* t = a->ty; Expr* v = st->list[k]; if (!v) { if (!t->array() && t->k != Type::PArray) { err(l, "too many loop variables in foreach"); throw CompileError{}; } if (k + 1 < n) { bool more = false; for (size_t q = k + 1; q < n; q++) if (st->list[q]) more = true; if (more) { Type* et = t->el; BX* z = mk(BO::LhsVal, et, l); if (et->k == Type::Fixed || et->k == Type::PArray) { dim(k + 1, z); return; } err(l, "a skipped foreach dimension must be followed by fixed-size dimensions"); throw CompileError{}; } } dim(n, a); return; }
@@ -276,9 +277,10 @@ void Elab::callStmt(CodeGen& g, Expr* e, bool isVoid) {
   BX* b = e->k == EK::Call ? bind(e, g.sc) : plain(nameRef(e, g.sc), g.sc, e);
   if (b->op == BO::Null && b->ty->k == Type::Void) return;   // 기반 생성자가 없는 super.new
   if (b->op == BO::ModR && b->sym && (b->sym->k == Symbol::Property || b->sym->k == Symbol::Sequence)) { err(l, "'%s' cannot be called", b->sym->name->c_str()); throw CompileError{}; }
-  if (b->op == BO::Call && b->fn->isTask) { taskCall(g, b, l); return; }
+  if (b->op == BO::Call && b->fn->isTask) { if (isVoid) { err(l, "a void cast cannot be used with task '%s'", b->fn->name->c_str()); throw CompileError{}; } taskCall(g, b, l); return; }
   if (b->op != BO::Call && b->op != BO::Method && b->op != BO::Sys && b->op != BO::Randomize && b->op != BO::AssignE) { err(l, "expression is not a statement"); throw CompileError{}; }
   if (b->op == BO::Call && !isVoid && b->ty->k != Type::Void && !b->fn->isCtor && opt.gen < 2006) { err(l, "function '%s' cannot be called as a statement", b->fn->name->c_str()); throw CompileError{}; }
+  if (isVoid && b->ty->k == Type::Void) { err(l, "a void cast needs a function that returns a value"); throw CompileError{}; }
   if (g.log) for (size_t i = b->flag ? 1 : 0; i < b->k.size(); i++) if (b->op != BO::Call || b->fn->args[i - (b->flag ? 1 : 0)].dir != Dir::Out) g.log->push_back(b->k[i]);
   if (g.log && b->op == BO::Call) g.log->push_back(b);
   emit(g, Op::Eval, l).e = lower(b);
@@ -340,7 +342,7 @@ void Elab::bindBodies(Scope* s) {   // 프로세스는 generate 블록, 하위 �
     case IK::Always: { bool comb = it->kw == T::kw_always_comb || it->kw == T::kw_always_latch; if (s->k == Scope::Program || s->isProgram) err(it->loc, "always blocks are not allowed in a program"); Code* c = genProcess(s, it->body, tokName(it->kw), comb); procs.push_back({c, s, it->kw, it->loc, !comb && waitsFirst(c)}); break; }
     case IK::ContAssign: for (auto& [l, r] : it->assigns) { implicitNets(l, s); BX* lb = l->k == EK::Pattern ? bindLvPattern(l, s, bind(r, s)->ty) : bind(l, s); if (!isLv(lb)) { err(it->loc, "invalid target of a continuous assignment"); continue; } BX* rb = bind(r, s, lb->ty); if (lb->op != BO::Stream) rb = assignConv(rb, lb->ty, it->loc, "continuous assignment"); contAssign(s, lb, rb, it->delay, it->str0, it->str1, it->loc); } break;
     case IK::Gate: gate(s, it); break;
-    case IK::Inst: { ModuleDecl* m = findModule(it->name, it->loc); if (m && m->kind == ModuleDecl::Primitive) for (auto& d : it->insts) udpInst(s, m, it, d); break; }
+    case IK::Inst: { ModuleDecl* m = findModule(it->name, it->loc, s); if (m && m->kind == ModuleDecl::Primitive) for (auto& d : it->insts) udpInst(s, m, it, d); break; }
     case IK::Alias: { BX* a = bind(it->list[0], s); for (size_t k = 1; k < it->list.size(); k++) tran(s, a, bind(it->list[k], s), nullptr, T::kw_tran, it->loc); break; }
     case IK::Assert: bindAssert(s, it); break;
     case IK::Clocking: break;

@@ -22,7 +22,7 @@ static int runSim(ParseResult& res) {
   auto rest = [&](bool comb) { for (auto& p : E.procs) { bool c = p.kind == T::kw_always_comb || p.kind == T::kw_always_latch; if (p.kind != T::kw_final && p.kind != T::kw_assign && !p.push && c == comb) start(p); } };
   rest(false); for (Resolver* r : E.resolvers) if (late(r)) r->update(); for (CaNode* c : E.cas) c->start(); rest(true);
   sim.runAll();
-  int code = sim.exitCode; sim.finished = sim.halt = false; sim.region = 0; for (auto& p : E.procs) if (p.kind == T::kw_final) { Thread* t = newThread(p.c, 0, procFrame(p.c), nullptr); t->isFinal = true; startThread(t); sim.drain(sim.active); }
+  int code = sim.exitCode; sim.finished = sim.halt = false; sim.region = 0; for (auto& p : E.procs) if (p.kind == T::kw_final) { Thread* t = newThread(p.c, 0, procFrame(p.c), nullptr); t->isFinal = true; startThread(t); sim.drain(sim.active); if (sim.finished) break; }
   vcdClose(); if (opt.stats) fprintf(stderr, "시각 %llu, 명령 %llu, 이벤트 %llu, NBA %llu, delta %llu\n", (unsigned long long)sim.now, (unsigned long long)sim.stInstr, (unsigned long long)sim.stEvents, (unsigned long long)sim.stNba, (unsigned long long)sim.deltas); flushAll(); return std::max(code, sim.exitCode);
 }
 struct Arg { ParseResult* r; int code; };

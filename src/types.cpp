@@ -38,7 +38,7 @@ string tyName(const Type* t) {
     case Type::PStruct: case Type::Struct: { string s = t->isUnion ? "union" : "struct"; if (t->k == Type::PStruct) s += " packed"; s += "{"; for (auto& f : t->f) s += tyName(f.ty) + " " + *f.name + ";"; return s + "}"; }
     case Type::PArray: { const Type* e = t; string d; while (e->k == Type::PArray && !(e != t && e->name)) { d += "[" + std::to_string(e->l) + ":" + std::to_string(e->r) + "]"; e = e->el; } string s = tyName(e); if (t->sg) s += " signed"; return s + d; }
     case Type::Real: return "real"; case Type::ShortReal: return "shortreal"; case Type::Str: return "string"; case Type::Chandle: return "chandle"; case Type::Event: return "event"; case Type::Void: return "void"; case Type::Null: return "null"; case Type::Untyped: return "untyped";
-    case Type::Fixed: case Type::Dyn: case Type::Queue: case Type::Assoc: { const Type* e = t; string d; for (; e->array() && !(e != t && e->name); e = e->el) d += e->k == Type::Fixed ? "[" + std::to_string(e->l) + ":" + std::to_string(e->r) + "]" : e->k == Type::Dyn ? "[]" : e->k == Type::Queue ? "[$" + (e->maxSize >= 0 ? ":" + std::to_string(e->maxSize) : "") + "]" : "[" + (e->key ? tyName(e->key) : "*") + "]"; return tyName(e) + "$" + d; }
+    case Type::Fixed: case Type::Dyn: case Type::Queue: case Type::Assoc: { const Type* e = t; string d; for (; e->array() && !(e != t && e->name); e = e->el) d += e->k == Type::Fixed ? "[" + std::to_string(e->l) + ":" + std::to_string(e->r) + "]" : e->k == Type::Dyn ? "[]" : e->k == Type::Queue ? "[$" + (e->maxSize > 0 ? ":" + std::to_string(e->maxSize - 1) : "") + "]" : "[" + (e->key ? tyName(e->key) : "*") + "]"; return tyName(e) + "$" + d; }
     case Type::Class: return t->cls ? "class " + t->cls->specName : "class"; case Type::VIf: return "virtual " + *t->ifc->name; case Type::CoverG: return "covergroup"; case Type::IfInst: return *t->ifc->name;
   }
   (void)rng; return "?";
@@ -98,7 +98,7 @@ Type* Elab::applyDim(Type* t, const Dim& d, Scope* s, bool packed) {
       return tyArr(Type::Fixed, t, 0, n - 1);
     }
     case Dim::Unsized: if (packed) { err(l, "packed dimension must have a range"); return t; } return tyArr(Type::Dyn, t);
-    case Dim::Queue: { i64 mx = -1; if (d.l) { mx = constInt(d.l, s); if (mx < 0) err(l, "queue bound must not be negative"); } return tyArr(Type::Queue, t, 0, 0, nullptr, mx); }
+    case Dim::Queue: { if (packed) { err(l, "packed dimension must have a range"); return t; } i64 mx = -1; if (d.l) { mx = constInt(d.l, s); if (mx < 0) err(l, "queue bound must not be negative"); mx++; } return tyArr(Type::Queue, t, 0, 0, nullptr, mx); }
     case Dim::AssocStar: return tyArr(Type::Assoc, t);
     case Dim::AssocType: return tyArr(Type::Assoc, t, 0, 0, type(d.t, s));
   }
@@ -109,7 +109,8 @@ Type* Elab::typeDims(Type* t, const vector<Dim>& d, Scope* s, bool packed) { for
 Type* Elab::enumType(TypeSpec* t, Scope* s) {
   Type* e = new Type; typeCache[{t, s}] = e; e->k = Type::Enum; e->el = t->base ? type(t->base, s) : tyInt;
   if (t->base && t->base->k == TypeSpec::Implicit && t->base->packed.empty() && !t->base->sign) e->el = tyInt;
-  if (!e->el->bits()) { err(t->loc, "enum base type must be integral"); e->el = tyInt; }
+  if (!e->el->bits() || e->el->k == Type::PStruct || e->el->k == Type::Enum) { err(t->loc, "enum base type must be an integer type"); e->el = tyInt; }
+  if (e->el->k == Type::PArray && e->el->el->w > 1) err(t->loc, "enum base type can have only one packed dimension");
   if (e->el->k == Type::Enum) e->el = e->el->el;
   e->w = e->el->w; e->sg = e->el->sg; e->four = e->el->four; e->l = e->w - 1;
   Value cur = Value::mkInt(e->w, 0); bool first = true, prevX = false; std::unordered_map<Atom, int> seen; vector<Value> used;
@@ -121,7 +122,7 @@ Type* Elab::enumType(TypeSpec* t, Scope* s) {
         Value v = evalConst(conv(b, tyBits(std::max<u32>(b->ty->w, e->w), b->ty->sg, true), it.loc));
         // 넘치는 값 검사: 크기가 정해진 리터럴은 폭이 같아야 한다
         if (b->ty->w > e->w || (b->isLit && !b->unsized && b->ty->w != e->w)) { bool bad = b->isLit && !b->unsized && b->ty->w != e->w; for (u32 k = e->w; k < v.w && !bad; k++) { V2 x = wv::bit(v.words(), v.w, k); V2 sb = e->sg ? wv::bit(v.words(), v.w, e->w - 1) : V2{0, 0}; if (x.a != sb.a || x.b) bad = true; } if (bad) err(it.loc, "enum value for '%s' does not fit in %u bits", it.name->c_str(), e->w); }
-        if (b->ty->sg && !e->sg && !v.hasX() && b->cv.toI64(true) < 0) err(it.loc, "negative value for unsigned enum '%s'", it.name->c_str());
+        if (b->ty->sg && (b->ty->w != e->w || b->unsized) && !e->sg && !v.hasX() && b->cv.toI64(true) < 0) err(it.loc, "negative value for unsigned enum '%s'", it.name->c_str());
         u64* t2 = WTMP(e->w); wv::resize(t2, e->w, v.words(), v.w, b->ty->sg); cur = Value::mkWide(e->w, t2); prevX = cur.hasX(); if (prevX && !e->four) err(it.loc, "x/z enum value requires a 4-state base type");
       } else if (!first) {
         if (prevX) { err(it.loc, "enum name '%s' after an x/z value needs an explicit value", it.name->c_str()); }

@@ -77,12 +77,13 @@ struct Preproc {
     if (in.p < in.s.size() && isId0(in.s[in.p])) while (in.p < in.s.size() && isId(in.s[in.p])) r += in.s[in.p++];
     return r;
   }
+  string pasted(In& in) { string r = ident(in); while (in.mac && in.p < in.s.size() && in.s[in.p] == '\x03') { in.p++; while (in.p < in.s.size() && isId(in.s[in.p])) r += in.s[in.p++]; } return r; }   // 매크로 안에서 ``로 이어 붙인 이름
 
   void doDefine(In& in) {
     SrcLoc l = loc();
     skipSp(in);
     bool esc = in.p < in.s.size() && in.s[in.p] == '\\';
-    string name = ident(in);
+    string name = pasted(in);
     if (name.empty()) { errorAt(l, "`define: macro name expected"); restOfLine(in); return; }
     if (esc && in.p + 1 < in.s.size() && in.s[in.p + 1] == '(') in.p++;   // 이스케이프된 이름은 공백으로 끝난다
     static const std::unordered_set<string> reserved = {"define", "undef", "undefineall", "ifdef", "ifndef", "else", "elsif", "endif", "include", "timescale", "resetall",
@@ -118,6 +119,7 @@ struct Preproc {
       }
       if (!str && c == '/' && n == '*') { skipBlock(in); b += ' '; continue; }
       if (!str && c == '`' && n == '"') { b += "`\""; in.p += 2; continue; }
+      if (c == '\x01' || c == '\x02' || c == '\x03') { b += c == '\x01' ? "`\"" : c == '\x02' ? "`\\`\"" : "``"; in.p++; continue; }
       if (!str && c == '`' && n == '\\' && in.p + 3 < in.s.size() && in.s[in.p + 2] == '`' && in.s[in.p + 3] == '"') { b += "`\\`\""; in.p += 4; continue; }
       if (str && c == '\\' && n) { b += c; b += n; in.p += 2; continue; }
       if (c == '"') str = !str;
@@ -246,7 +248,7 @@ struct Preproc {
         else return v; } };
       return un();
     }
-    string n = ident(in);
+    string n = pasted(in);
     if (n.empty()) { errorAt(loc(), "`ifdef: macro name expected"); return false; }
     return defined(n);
   }

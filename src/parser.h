@@ -13,7 +13,7 @@ struct Parser {
   vector<Token> toks; size_t p = 0; ParseResult& res; bool fromLib = false;
   bool noLe = false, noArrow = false, noIndex = false, noParam = false, noWith = false, allowMtm = false;
   // 지시어 상태
-  int unitExp = 0, precExp = 0; bool hasTs = false; T defNet = T::kw_wire; bool noDefNet = false, cell = false; T unconn = T::Eof;
+  int unitExp = 0, precExp = 0; bool hasTs = false, tsDir = false; T defNet = T::kw_wire; bool noDefNet = false, cell = false; T unconn = T::Eof;
   vector<ast::ModuleDecl*> modStack; int genDepth = 0;   // genDepth: 몇 겹의 generate 블록 안인지
   static bool sv() { return opt.gen > 2005; }
   static void reqSV(SrcLoc l, const char* what) { if (!sv()) errorAt(l, "%s requires SystemVerilog", what); }

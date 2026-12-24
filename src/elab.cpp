@@ -13,10 +13,10 @@ Scope* Elab::mkScope(Scope::K k, Atom name, Scope* parent, Scope* lex, SrcLoc l)
 }
 string hierName(const Scope* s) {
   if (!s) return "";
-  if (s->k == Scope::Unit) return "$unit"; if (s->k == Scope::Package) return *s->name; if (s->k == Scope::Class) return (s->lex && s->lex->k != Scope::Unit ? hierName(s->lex) + (s->lex->k == Scope::Package ? "::" : ".") : "") + s->cls->specName;
+  if (s->k == Scope::Unit) return "$unit::"; if (s->k == Scope::Package) return *s->name; if (s->k == Scope::Class) return (s->lex && s->lex->k != Scope::Unit ? hierName(s->lex) + (s->lex->k == Scope::Package ? "::" : ".") : "") + s->cls->specName;
   string p = s->parent ? hierName(s->parent) : ""; string n = s->name ? *s->name : ""; bool bad = n.empty() || !(isalpha((u8)n[0]) || n[0] == '_'); for (char c : n) if (!isalnum((u8)c) && c != '_' && c != '$' && c != '[' && c != ']') bad = true;
   if (bad && !n.empty() && n[0] != '$') n = "\\" + n + " ";
-  if (p.empty() || p == "$unit") return n; return p + (s->parent->k == Scope::Class || s->parent->k == Scope::Package ? "::" : ".") + n;
+  if (p.empty() || p == "$unit::") return n; return p + (s->parent->k == Scope::Class || s->parent->k == Scope::Package ? "::" : ".") + n;
 }
 Symbol* Elab::declare(Scope* s, Symbol::K k, Atom name, SrcLoc l) {
   auto it = s->syms.find(name);
@@ -80,22 +80,25 @@ void Elab::declareItem(Scope* s, Item* it) {
     case IK::DisableIff: s->defDisable = it->cond; break;
     case IK::Import: {
       Scope* p = package(it->pkg, it->loc); if (!p) { err(it->loc, "package '%s' not found", it->pkg->c_str()); break; }
-      if (!it->name) { bool dup = false; for (auto& x : s->stars) if (x.pkg == p) dup = true; if (!dup) s->stars.push_back({p}); break; }
+      if (it->name) s->imported.insert({p, it->name}); if (!it->name) { bool dup = false; for (auto& x : s->stars) if (x.pkg == p) dup = true; if (!dup) s->stars.push_back({p}); break; }
       Symbol* y = findIn(p, it->name); if (!y) { auto x = p->exported.find(it->name); if (x != p->exported.end()) y = x->second; }
       if (!y) { err(it->loc, "'%s' not found in package '%s'", it->name->c_str(), it->pkg->c_str()); break; }
       auto f = s->syms.find(it->name); if (f != s->syms.end() && f->second != y) err(it->loc, "import of '%s' conflicts with an existing declaration", it->name->c_str()); s->syms[it->name] = y;
       if (y->k == Symbol::TypeS && y->ts && y->ts->k == TypeSpec::Enum && false) {} break; }
     case IK::Export: {
-      if (!it->pkg) { for (auto& i : s->stars) for (auto& kv : i.pkg->syms) s->exported.insert(kv); for (auto& kv : s->syms) s->exported.insert(kv); break; }
+      if (!it->pkg) { for (auto& i : s->stars) for (auto* m : {&i.pkg->syms, &i.pkg->exported}) for (auto& kv : *m) if (s->mod->refs.count(kv.first) && !s->syms.count(kv.first)) s->exported.insert(kv); for (auto& kv : s->syms) s->exported.insert(kv); break; }
       Scope* p = package(it->pkg, it->loc); if (!p) { err(it->loc, "package '%s' not found", it->pkg->c_str()); break; }
-      if (it->name) { Symbol* y = findIn(p, it->name); if (y) s->exported[it->name] = y; else err(it->loc, "'%s' not found in package '%s'", it->name->c_str(), it->pkg->c_str()); } else for (auto& kv : p->syms) s->exported.insert(kv); break; }
+      bool star = false; for (auto& i : s->stars) star |= i.pkg == p; auto got = [&](Atom n) { return star || s->imported.count({p, n}); };
+      if (it->name) { Symbol* y = nullptr; auto a = p->syms.find(it->name); if (a != p->syms.end() && a->second->sc == p) y = a->second; else if (auto x = p->exported.find(it->name); x != p->exported.end()) y = x->second; if (!y) { err(it->loc, "'%s' not found in package '%s'", it->name->c_str(), it->pkg->c_str()); break; } if (!got(it->name)) { err(it->loc, "'%s' is exported but was not imported from package '%s'", it->name->c_str(), it->pkg->c_str()); break; }
+        for (Item* q : s->mod->items) if (q->k == IK::Var && q->var->name == it->name) { err(it->loc, "'%s' cannot be exported: the package declares the same name (%s)", it->name->c_str(), locStr(q->loc).c_str()); break; } s->exported[it->name] = y; }
+      else for (auto& kv : p->syms) if (kv.second->sc == p && (s->imported.count({p, kv.first}) || (star && s->mod->refs.count(kv.first) && !s->syms.count(kv.first)))) s->exported.insert(kv); break; }
     case IK::Defparam: for (auto& [l, r] : it->assigns) {
       PendDefparam d; d.val = r; d.sc = s; d.loc = it->loc; d.used = new bool(false); d.found = new bool(false); Expr* e = l; bool ok = true; vector<i64> ix;
       while (ok) { if (e->k == EK::Index) { ix.insert(ix.begin(), constInt(e->a[1], s)); e = e->a[0]; } else if (e->k == EK::Member) { d.path.insert(d.path.begin(), {e->name, ix}); ix.clear(); e = e->a[0]; } else if (e->k == EK::Ident) { d.path.insert(d.path.begin(), {e->name, ix}); break; } else ok = false; }
       if (!ok || d.path.empty()) { err(it->loc, "invalid defparam target"); break; }
       if (d.path.size() == 1) { auto f = s->syms.find(d.path[0].first); if (f != s->syms.end() && f->second->k == Symbol::Param) { f->second->hasOvr = true; f->second->ovrE = r; f->second->ovrSc = s; *d.used = true; } }
       s->defparams.push_back(d); } break;
-    case IK::Module: { mods[it->mod->name] = it->mod; it->mod->outer = s->mod; nested[it->mod] = s; break; }
+    case IK::Module: { ModuleDecl*& m = nestMods[{s->mod, it->mod->name}]; if (m && m != it->mod) err(it->loc, "'%s' is already defined (%s)", it->mod->name->c_str(), locStr(m->loc).c_str()); m = it->mod; it->mod->outer = s->mod; nested[it->mod] = s; break; }
     case IK::ElabTask: {
       const string& n = *it->target->name; string msg; size_t i0 = 0; if (n == "$fatal" && !it->target->a.empty()) i0 = 1; for (size_t i = i0; i < it->target->a.size(); i++) if (it->target->a[i] && it->target->a[i]->k == EK::String) msg += *it->target->a[i]->name;
       elabTasks.push_back({s, it}); (void)msg; break; }
@@ -106,7 +109,7 @@ void Elab::declareItem(Scope* s, Item* it) {
     default: s->work.push_back(it);
   }
 }
-void Elab::declareItems(Scope* s, const vector<Item*>& items) { for (Item* it : items) if (it->k == IK::Import) declareItem(s, it); for (Item* it : items) if (it->k != IK::Import) declareItem(s, it); }
+void Elab::declareItems(Scope* s, const vector<Item*>& items) { for (Item* it : items) if (it->k == IK::Import) declareItem(s, it); for (Item* it : items) if (it->k != IK::Import && it->k != IK::Export) declareItem(s, it); for (Item* it : items) if (it->k == IK::Export) declareItem(s, it); }
 
 Scope* Elab::package(Atom n, SrcLoc l) {
   auto it = pkgs.find(n); if (it != pkgs.end()) return it->second;
@@ -173,14 +176,14 @@ bool Elab::loadLib(Atom n) {
     ParseResult r{}; r.unit = pr.unit; parseTokens(lex(preprocess({fn})), r, true); for (ModuleDecl* m : r.modules) { if (m->kind == ModuleDecl::Package) pkgDecls.emplace(m->name, m); else mods.emplace(m->name, m); } if (mods.count(n)) return true; }
   return false;
 }
-ModuleDecl* Elab::findModule(Atom n, SrcLoc) { auto it = mods.find(n); if (it != mods.end()) return it->second; if (loadLib(n)) return mods[n]; return nullptr; }
+ModuleDecl* Elab::findModule(Atom n, SrcLoc, Scope* s) { for (ModuleDecl* o = s ? s->mod : nullptr; o; o = o->outer) { auto k = nestMods.find({o, n}); if (k != nestMods.end()) return k->second; } auto it = mods.find(n); if (it != mods.end()) return it->second; if (loadLib(n)) return mods[n]; return nullptr; }
 
 Expr* Elab::actualFor(Scope* s, size_t i, bool& given) {   // 포트 i에 연결된 식
   given = false; if (!s->inst) return nullptr; const auto& cs = s->inst->conns; PortInfo& p = s->ports[i];
   if (cs.empty()) return nullptr;
   if (!cs[0].name && !cs[0].star) { if (i < cs.size()) { given = cs[i].e != nullptr; return cs[i].e; } return nullptr; }
   for (auto& c : cs) if (c.name && c.name == p.name) { given = true; if (c.implicit && !find(s->connScope, c.name, true)) err(c.loc, "implicit connection .%s: no such name in the instantiating scope", c.name->c_str()); return c.e; }
-  for (auto& c : cs) if (c.star) { if (p.name && find(s->connScope, p.name)) { given = true; return mkIdent(p.name, c.loc); } }
+  for (auto& c : cs) if (c.star && p.name) { if (find(s->connScope, p.name)) { given = true; return mkIdent(p.name, c.loc); } if (!p.vd || !p.vd->init) err(c.loc, "port '%s' of '%s' has no matching name for .*", p.name->c_str(), s->mod->name->c_str()); }
   return nullptr;
 }
 void Elab::ifacePort(Scope* s, PortInfo& p, VarDecl* d, size_t idx) {   // 인터페이스 포트를 실제 인스턴스에 연결
@@ -225,6 +228,8 @@ void Elab::portNonAnsi(Scope* s, ModuleDecl* m) {
     s->ports.push_back(pi); }
   for (Symbol* y : s->order) if (y->isPort && !y->idx && (y->k == Symbol::Var || y->k == Symbol::Net) && !m->portStar) { if (m->ports.empty()) warnAt(y->loc, "'%s' is declared as a port but the module has no port list", y->name->c_str()); else err(y->loc, "'%s' is declared as a port but is not in the port list", y->name->c_str()); }
 }
+static void scanItems(const vector<Item*>& v, std::unordered_set<Atom>& used, bool& force);
+static string noDefault(ModuleDecl* m) { for (VarDecl* v : m->params) if (!v->isLocalParam && !v->init && !v->typeInit) return *v->name; return ""; }   // 기본값 없는 파라미터
 Scope* Elab::makeInst(ModuleDecl* m, Atom name, Scope* parent, const vector<ParamArg>* params, SrcLoc l, bool top) {
   int depth = 0; for (Scope* p = parent; p; p = p->parent) if (p->mod == m && p->k != Scope::GenBlk) depth++;
   if (depth > 200) { err(l, "instantiation of '%s' is recursive without end", m->name->c_str()); throw CompileError{}; }
@@ -252,8 +257,9 @@ void Elab::fillInst(Scope* s, const vector<ParamArg>* params, SrcLoc l) {
   topOvr(); applyDefparams(s);
   declPorts(s, m); declareItems(s, m->items); apply(); topOvr(); applyDefparams(s);
   portNonAnsi(s, m); procScopes(s, m->items); outOfBody(s, m->items);
-  if (m->unconnDrive != T::Eof) {}
   doGenerate(s, s->work); (void)l;
+  std::unordered_set<Atom> used; bool f = false; for (Item* it : m->items) if (it->k == IK::Module) { if (used.empty()) { used.insert(nullptr); scanItems(m->items, used, f); }   // 인스턴스로 만들지 않은, 포트 없는 안쪽 모듈은 스스로 하나 생긴다 (23.4)
+    ModuleDecl* n = it->mod; if (used.count(n->name) || !n->ports.empty() || n->portStar || n->kind == ModuleDecl::Interface || n->kind == ModuleDecl::Checker || !noDefault(n).empty()) continue; Item* i = new Item(*it); i->k = IK::Inst; i->mod = nullptr; InstDecl d{}; d.name = n->name; d.loc = it->loc; i->insts = {d}; instantiate(s, i); }
 }
 void Elab::applyDefparams(Scope* s) {   // 부모들의 defparam 중 이 스코프를 가리키는 것 적용
   vector<std::pair<Atom, i64>> rel;
@@ -267,7 +273,7 @@ void Elab::applyDefparams(Scope* s) {   // 부모들의 defparam 중 이 스코�
       for (size_t i = 0; i < rel.size() && ok; i++) { auto& [n, ix] = d.path[off + i]; if (n != rel[rel.size() - 1 - i].first) ok = false; i64 want = rel[rel.size() - 1 - i].second; if (ok && (ix.empty() ? want != INT64_MIN : ix[0] != want)) ok = false; }
       if (!ok || rel.empty()) continue;
       auto it = s->syms.find(d.path.back().first); if (it == s->syms.end() || it->second->k != Symbol::Param) continue; Symbol* y = it->second;
-      if (y->vd->isLocalParam) { err(d.loc, "defparam cannot change localparam '%s'", y->name->c_str()); *d.used = true; continue; }
+      if (y->vd->isLocalParam || y->vd->isTypeParam) { err(d.loc, "defparam cannot change %s '%s'", y->vd->isTypeParam ? "type parameter" : "localparam", y->name->c_str()); *d.used = true; continue; }
       if (y->state == 2 && !*d.used) { err(d.loc, "defparam for '%s' comes too late", y->name->c_str()); }
       y->hasOvr = true; y->ovrE = d.val; y->ovrSc = d.sc; *d.used = true; }
     string bn = c->name ? *c->name : ""; i64 ix = INT64_MIN; if (c->isArr) { bn = bn.substr(0, bn.rfind('[')); ix = c->arrIdx; } rel.push_back({intern(bn), ix});
@@ -285,7 +291,7 @@ void Elab::lateDefparam(PendDefparam& d) {   // 이름 있는 블록이나 task 
   if (y->state == 2) { err(d.loc, "defparam for '%s' comes too late", y->name->c_str()); return; } y->hasOvr = true; y->ovrE = d.val; y->ovrSc = d.sc;
 }
 void Elab::instantiate(Scope* p, Item* it) {
-  ModuleDecl* m = findModule(it->name, it->loc);
+  ModuleDecl* m = findModule(it->name, it->loc, p); if (m && p->isProgram && m->kind != ModuleDecl::Checker) { err(it->loc, "'%s' cannot be instantiated in a program", it->name->c_str()); return; }
   if (!m) { Symbol* y = find(p, it->name); if (y && y->k == Symbol::Property) return; err(it->loc, "unknown module type '%s'", it->name->c_str()); return; }
   if (m->kind == ModuleDecl::Primitive) return;   // bindBodies에서 처리
   if (m->kind == ModuleDecl::Package || m->kind == ModuleDecl::Checker) { err(it->loc, m->kind == ModuleDecl::Checker ? "checkers are not supported ('%s')" : "'%s' is not a module", it->name->c_str()); return; }
@@ -303,10 +309,10 @@ void Elab::instantiate(Scope* p, Item* it) {
 }
 void Elab::doGenerate(Scope* s, const vector<Item*>& items) {
   vector<Item*> v = items;   // instantiate 중 work가 바뀔 수 있어 복사
-  for (Item* it : v) if (it->k == IK::Inst) { ModuleDecl* m = findModule(it->name, it->loc); if (m && m->kind == ModuleDecl::Interface) instantiate(s, it); }
+  for (Item* it : v) if (it->k == IK::Inst) { ModuleDecl* m = findModule(it->name, it->loc, s); if (m && m->kind == ModuleDecl::Interface) instantiate(s, it); }
   int num = 0;
   for (Item* it : v) switch (it->k) {
-    case IK::Inst: { ModuleDecl* m = findModule(it->name, it->loc); if (!m || m->kind != ModuleDecl::Interface) instantiate(s, it); break; }
+    case IK::Inst: { ModuleDecl* m = findModule(it->name, it->loc, s); if (!m || m->kind != ModuleDecl::Interface) instantiate(s, it); break; }
     case IK::GenIf: case IK::GenFor: case IK::GenCase: case IK::GenBlock: genConstruct(s, it, ++num); break;
     default: break; }
 }
@@ -380,7 +386,7 @@ void Elab::scanDrives(Scope* s) {
   for (Item* it : s->work) {
     if (it->k == IK::ContAssign) for (auto& [l, r] : it->assigns) { if (opt.gen < 2001 && l->k == EK::Ident && !find(s, l->name, false)) { err(l->loc, "'%s' must be declared before it is assigned in Verilog-1995", l->name->c_str()); continue; } noteDrive(s, l); }
     else if (it->k == IK::Gate) for (auto& d : it->insts) { int n = gateOutputs(it->kw, d.conns.size()); for (size_t i = 0; i < d.conns.size(); i++) { if ((int)i < n) noteDrive(s, d.conns[i].e); else implicitNets(d.conns[i].e, s); } }
-    else if (it->k == IK::Inst) { ModuleDecl* m = findModule(it->name, it->loc); if (m && m->kind == ModuleDecl::Primitive) for (auto& d : it->insts) for (size_t i = 0; i < d.conns.size(); i++) { if (!i) noteDrive(s, d.conns[i].e); else implicitNets(d.conns[i].e, s); } } }
+    else if (it->k == IK::Inst) { ModuleDecl* m = findModule(it->name, it->loc, s); if (m && m->kind == ModuleDecl::Primitive) for (auto& d : it->insts) for (size_t i = 0; i < d.conns.size(); i++) { if (!i) noteDrive(s, d.conns[i].e); else implicitNets(d.conns[i].e, s); } } }
   for (Symbol* y : s->order) if (y->k == Symbol::Net && y->sig) { VarDecl* v = y->vd2 ? y->vd2 : y->vd; if (v && v->init && !(y->isPort && y->dir == Dir::In)) for (u32 i = 0; i < y->ty->leaves; i++) y->sig->drives.push_back({i, 0, ~0u}); }
   for (Scope* c : s->kids) {
     if (c->inst) for (size_t i = 0; i < c->ports.size(); i++) { bool g; if (c->ports[i].isIf) continue; Expr* e = actualFor(c, i, g); if (!e) continue; Dir d = c->ports[i].dir; if (d == Dir::Out || d == Dir::InOut) noteDrive(s, e); else implicitNets(e, s); }
@@ -414,7 +420,7 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
   if (mp && y->k == Symbol::Var) {   // 변수 출력의 경로 지연: 변수는 그대로 두고 지연된 net을 하나 끼워 부모에 연결한다
     Symbol* d = new Symbol(*y); d->k = Symbol::Net; d->vd2 = nullptr; Signal* g = new Signal; g->ty = pt; g->sym = d; g->flags |= SF_NET; g->netKind = T::kw_wire; g->v = defValZ(pt); d->sig = g; netSigs.push_back(g); pendCA.push_back({c, symRef(d, l, c), symRef(y, l, c), l, mp}); y = d; sg = g; mp = nullptr; }
   if (!e) {
-    if (p.dir == Dir::In) { VarDecl* v = y->vd; if (v && v->init) { pendCA.push_back({c, symRef(y, l, c), assignConv(bind(v->init, c, pt), pt, l), l}); } else if (c->mod->unconnDrive != T::Eof && pt->bits()) { sg->netKind = c->mod->unconnDrive == T::kw_pull1 ? T::kw_tri1 : T::kw_tri0; } if (y->k == Symbol::Var && pt->bits() && (!v || !v->init)) sg->v = defValZ(pt); }
+    if (p.dir == Dir::In) { VarDecl* v = y->vd; if (v && v->init) { pendCA.push_back({c, symRef(y, l, c), assignConv(bind(v->init, c, pt), pt, l), l}); } else if (c->mod->unconnDrive != T::Eof && pt->bits()) { sg->netKind = c->mod->unconnDrive == T::kw_pull1 ? T::kw_tri1 : T::kw_tri0; } }
     return; }
   if (p.dir == Dir::Ref || p.dir == Dir::ConstRef) { BX* b = bind(e, ps, pt); Signal* t; u32 lf, w; i64 ls; bool part; if (!sigRef(b, t, lf, ls, w, part)) { err(l, "ref port '%s' must be connected to a variable", y->name->c_str()); return; } if (!tyEquiv(b->ty, pt)) err(l, "ref port '%s' type mismatch", y->name->c_str()); link(sg, t, lf, ls, w, part); return; }
   BX* b = bind(e, ps, pt); if (p.dir == Dir::Out && opt.gen <= 2005 && regDriven(b, l)) return;
@@ -483,7 +489,7 @@ void Elab::run() {
   if (Scope* sp = package(intern("std"), {})) unit->stars.push_back({sp});
   declareItems(unit, pr.unit->items); outOfBody(unit, pr.unit->items);
   vector<ModuleDecl*> tp; if (!opt.tops.empty()) for (auto& n : opt.tops) { ModuleDecl* m = findModule(intern(n), {}); if (!m) { err({}, "top module '%s' not found", n.c_str()); return; } tp.push_back(m); }
-  else for (ModuleDecl* m : pr.modules) if ((m->kind == ModuleDecl::Module || m->kind == ModuleDecl::Program) && !used.count(m->name) && !m->fromLib) tp.push_back(m);
+  else for (ModuleDecl* m : pr.modules) if ((m->kind == ModuleDecl::Module || m->kind == ModuleDecl::Program) && !used.count(m->name) && !m->fromLib) { string np = noDefault(m); for (auto& [k, v] : opt.params) if (k == np || k == *m->name + "." + np) np.clear(); if (np.empty()) tp.push_back(m); else warnAt(m->loc, "'%s' is not a top level module: parameter '%s' has no default value", m->name->c_str(), np.c_str()); }
   bool anyMod = false; for (ModuleDecl* m : pr.modules) if (m->kind == ModuleDecl::Module || m->kind == ModuleDecl::Program) anyMod = true;
   if (tp.empty() && anyMod) { err({}, "no top level module found"); return; }
   for (ModuleDecl* m : tp) { m->isTop = true; Scope* s = makeInst(m, m->name, nullptr, nullptr, m->loc, true); tops.push_back(s); }
