@@ -15,7 +15,7 @@ static string valStr(const VcdVar* v, int mode) {   // mode 1: x로
 static void stamp() { if (lastTime != sim.now) { fprintf(vf, "#%llu\n", (unsigned long long)sim.now); lastTime = sim.now; } }
 static void addVar(Signal* s, Value* v, const Type* t, const string& name, const char* kind) {
   if (t->k == Type::Fixed) { for (u32 i = 0; i < t->count() && t->count() <= 4096; i++) addVar(s, &v->g->v[i], t->el, name + "[" + std::to_string(t->l <= t->r ? t->l + i : t->l - (i64)i) + "]", kind); return; }
-  if (t->k == Type::Struct) { for (size_t i = 0; i < t->f.size(); i++) addVar(s, &v->g->v[i], t->f[i].ty, name + "." + *t->f[i].name, kind); return; } if (!t->bits() && !t->isReal()) return;
+  if (t->k == Type::Struct && t->isUnion) return; if (t->k == Type::Struct) { for (size_t i = 0; i < t->f.size(); i++) addVar(s, &v->g->v[i], t->f[i].ty, name + "." + *t->f[i].name, kind); return; } if (!t->bits() && !t->isReal()) return;
   string id; bool fresh = false; auto it = ids.find(v); if (it == ids.end()) { id = nextId(); ids[v] = id; fresh = true; } else id = it->second; string rng; if (t->k == Type::PArray) rng = " [" + std::to_string(t->el->w == 1 ? t->l : (i64)t->w - 1) + ":" + std::to_string(t->el->w == 1 ? t->r : 0) + "]"; else if (t->w > 1 && t->k != Type::Int && !t->isReal()) rng = " [" + std::to_string(t->w - 1) + ":0]";
   fprintf(vf, "$var %s %u %s %s%s%s $end\n", t->isReal() ? "real" : kind, t->isReal() ? 1 : t->w, id.c_str(), name.find('[') != string::npos ? "\\" : "", name.c_str(), rng.c_str()); if (fresh) { auto* q = new VcdVar{id, v, t, t->isReal(), ""}; allVars.push_back(q); sigs[s].vars.push_back(q); s->flags |= SF_VCD; }
 }

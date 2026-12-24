@@ -158,7 +158,7 @@ void Value::drop() {
   }
   k = VK::None;
 }
-Agg::Agg(const Agg& o) : k(o.k) {
+Agg::Agg(const Agg& o) : k(o.k), ut(o.ut) {
   if (o.m) m = new std::map<AKey, Value>(*o.m);
   if (o.dflt) dflt = new Value(*o.dflt);
   v.assign(o.v.begin() + o.head, o.v.end());

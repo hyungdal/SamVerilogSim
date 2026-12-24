@@ -81,6 +81,7 @@ struct Agg {
   enum K : u8 { Fixed, Struct, Dyn, Queue, Assoc } k; WaitList* waiters = nullptr;
   vector<Value> v; size_t head = 0;             // Queue: v[head..]
   std::map<AKey, Value>* m = nullptr; Value* dflt = nullptr;
+  const struct Type* ut = nullptr;              // unpacked union의 타입. v의 마지막 칸이 지금 멤버의 번호다
   explicit Agg(K kk) : k(kk) {}
   Agg(const Agg& o); ~Agg();
   size_t size() const { return k == Assoc ? m->size() : v.size() - head; }

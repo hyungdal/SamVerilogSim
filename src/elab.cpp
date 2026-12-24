@@ -163,6 +163,10 @@ void Elab::blockScopes(Scope* s, Stmt* st, bool aut, FrameInfo* fi) {
       for (Stmt* b : st->body) blockScopes(in, b, aut, fi); return; }
     case SK::For: if (!st->decls.empty()) { if (st->inLabel && !hasFork(st)) { in = s; s->blocks[st] = s; } else mk(nullptr); if (hasFork(st)) { FrameInfo* nf = new FrameInfo; nf->up = fi; fi = nf; in->fi = nf; s->fis[st] = nf; } for (VarDecl* v : st->decls) declLocal(in, v, true, fi); } blockScopes(in, st->s1, aut, fi); return;
     case SK::Foreach: { if (st->inLabel && !hasFork(st)) { in = s; s->blocks[st] = s; } else mk(nullptr); if (hasFork(st)) { FrameInfo* nf = new FrameInfo; nf->up = fi; fi = nf; in->fi = nf; s->fis[st] = nf; } for (Expr* e : st->list) if (e) { Symbol* y = declare(in, Symbol::Local, e->name, e->loc); y->fi = fi; y->slot = fi->n++; y->isConst = false; } blockScopes(in, st->s1, aut, fi); return; }
+    case SK::If: case SK::Case: if (hasMatch(st->e) || st->matches) {   // 패턴 변수의 범위는 패턴 식을 열쇠로 찾는다
+      auto pat = [&](Expr* e, Stmt* b) { Scope* c = mkScope(Scope::Block, intern("unnamed$$" + std::to_string(s->genCount++)), s, s, e->loc); c->automatic_ = aut; c->fi = fi; c->fn = s->fn; c->cls = nullptr; s->blocks[(const Stmt*)e] = c; blockScopes(c, b, aut, fi); };
+      if (st->k == SK::If) { pat(st->e, st->s1); blockScopes(s, st->s2, aut, fi); } else for (auto& c : st->cases) if (c.isDefault || c.labels.empty()) blockScopes(s, c.body, aut, fi); else pat(c.labels[0], c.body); return; }
+      blockScopes(s, st->s1, aut, fi); blockScopes(s, st->s2, aut, fi); for (auto& c : st->cases) blockScopes(s, c.body, aut, fi); return;
     case SK::RandSequence: return;
     case SK::ConcurrentAssert: case SK::Expect: if (st->item) { blockScopes(s, st->item->pass, aut, fi); blockScopes(s, st->item->fail, aut, fi); } return;
     default: blockScopes(s, st->s1, aut, fi); blockScopes(s, st->s2, aut, fi); for (Stmt* b : st->body) blockScopes(s, b, aut, fi); for (auto& c : st->cases) blockScopes(s, c.body, aut, fi);
@@ -377,7 +381,7 @@ bool Elab::sigRef(BX* b, Signal*& s, u32& leaf, i64& lsb, u32& w, bool& part) { 
   if (b->op == BO::Sig) { s = b->sig; leaf = (u32)b->n; lsb = 0; w = b->ty->w; part = false; return true; }
   if (b->op == BO::Sel && b->k.size() == 1) { i64 l0; u32 w0; bool p0; if (!sigRef(b->k[0], s, leaf, l0, w0, p0)) return false; if (b->n < 0 || b->n + b->sw > w0) return false; lsb = l0 + b->n; w = b->sw; part = true; return true; }
   if (b->op == BO::Elem && b->k[1]->isConst && b->k[0]->ty->k == Type::Fixed) { i64 l0; u32 w0; bool p0; if (!sigRef(b->k[0], s, leaf, l0, w0, p0)) return false; if (b->k[1]->cv.hasX()) return false; i64 i = b->k[0]->ty->pos(b->k[1]->cv.toI64(b->k[1]->ty->sg)); if (i < 0 || i >= (i64)b->k[0]->ty->count()) return false; leaf += (u32)i * b->k[0]->ty->el->leaves; lsb = 0; w = b->ty->w; part = false; return true; }
-  if (b->op == BO::Field && !b->k[0]->ty->bits()) { i64 l0; u32 w0; bool p0; if (!sigRef(b->k[0], s, leaf, l0, w0, p0)) return false; leaf += b->k[0]->ty->f[b->n].off; lsb = 0; w = b->ty->w; part = false; return true; }
+  if (b->op == BO::Field && !b->k[0]->ty->bits() && !b->k[0]->ty->isUnion) { i64 l0; u32 w0; bool p0; if (!sigRef(b->k[0], s, leaf, l0, w0, p0)) return false; leaf += b->k[0]->ty->f[b->n].off; lsb = 0; w = b->ty->w; part = false; return true; }
   return false;
 }
 void Elab::lvTargets(BX* l, vector<BX*>& out) { if (l->op == BO::Concat || l->op == BO::Agg) for (BX* k : l->k) lvTargets(k, out); else if (l->op == BO::Stream) for (BX* k : l->k) lvTargets(k, out); else if (l->op == BO::Conv) lvTargets(l->k[0], out); else out.push_back(l); }

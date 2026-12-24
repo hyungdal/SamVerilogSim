@@ -125,6 +125,8 @@ struct Elab {
   Code* genProcess(Scope* s, ast::Stmt* st, const char* kind, bool comb); void stmt(CodeGen& g, ast::Stmt* st); void stmts(CodeGen& g, const vector<ast::Stmt*>& v); Instr& emit(CodeGen& g, Op op, SrcLoc l); void assign(CodeGen& g, ast::Expr* l, ast::Expr* r, T op, SrcLoc loc); void assignBX(CodeGen& g, BX* l, BX* r, SrcLoc loc); void nba(CodeGen& g, BX* l, BX* r, SrcLoc loc, ast::Expr* delay);
   EvCtl* evctl(const vector<ast::Expr*>& ev, Scope* s, SrcLoc l); void evExpr(EvCtl* c, ast::Expr* e, Scope* s, ast::Expr* extraIff = nullptr); EvCtl* levelCtl(const vector<BX*>& reads, SrcLoc l, const RWLog* rw = nullptr); void writeDeps(BX* l, vector<Dep>& d); void logWrite(CodeGen& g, BX* l); bool usesFrame(BX* b); vector<EvCtl*> ctls; vector<ProcDef> procs; std::unordered_map<Scope*, Code*> blockCode; Ex* rd(CodeGen& g, BX* b); Ex* rdBool(CodeGen& g, BX* b); int here(CodeGen& g) { return (int)g.c->i.size(); } BX* holdVal(CodeGen& g, BX* r, SrcLoc l); BX* localRef(Symbol* y, SrcLoc l); void body(CodeGen& g, ast::Stmt* st); void delayInstr(CodeGen& g, ast::Expr* e, SrcLoc l); void funcReads(FuncInfo* f); void popTo(CodeGen& g, size_t depth); void blockDecls(CodeGen& g, Scope* s); Symbol* tempVar(CodeGen& g, Type* t); void callStmt(CodeGen& g, ast::Expr* e, bool isVoid); void sysTask(CodeGen& g, ast::Expr* e);
   void loopBody(CodeGen& g, ast::Stmt* body, int contTarget); void foreachStmt(CodeGen& g, ast::Stmt* st); void caseStmt(CodeGen& g, ast::Stmt* st); void forkStmt(CodeGen& g, ast::Stmt* st); void taskCall(CodeGen& g, BX* c, SrcLoc l); void assertStmt(CodeGen& g, ast::Stmt* st); void randSeq(CodeGen& g, ast::Stmt* st);
+  BX* bindTagged(ast::Expr* e, Scope* s, Type* t); BX* patCond(ast::Expr* p, BX* v, Scope* s, T kind, vector<std::pair<ast::Expr*, BX*>>& vars); Symbol* patVar(Scope* sc, ast::Expr* p, Type* t); BX* matchExpr(ast::Expr* e, Scope* s, Scope*& sc); void matchCode(CodeGen& g, ast::Expr* e, BX* v, T kind, Scope* sc, vector<int>& out); void caseMatches(CodeGen& g, ast::Stmt* st);   // pattern.cpp
+  Ex* tagCheck(BX* b, Ex* e); Lx* tagCheckL(BX* b, Lx* x); Ex* unionField(BX* b); Lx* unionFieldL(BX* b); Ex* lowerMatch(BX* b);
   BX* clkEvent(BX* b); BX* seqEvent(BX* b, Scope* s); void clkDrive(CodeGen& g, BX* l, BX* r, SrcLoc loc); void streamUnpack(CodeGen& g, Ex* e, Type* t, struct MultiAsg* m, vector<Type*>* tys, u32 n, SrcLoc l); BX* bindLvPattern(ast::Expr* e, Scope* s, Type* t); void deps_log(CodeGen& g, BX* l); void waitCtl(CodeGen& g, ast::Stmt* st, SrcLoc l); void cycleDelay(CodeGen& g, ast::Expr* e, SrcLoc l); void waitOrder(CodeGen& g, ast::Stmt* st); void forceStmt(CodeGen& g, ast::Stmt* st);
   void bindDpi(FuncInfo* f); void ctorPrologue(CodeGen& g, FuncInfo* f); bool isSuperNew(ast::Stmt* st);
   void checkLhs(BX* l, bool nb, CodeGen& g, SrcLoc loc); vector<Symbol*> combWrites;
@@ -136,7 +138,7 @@ struct Elab {
   Type* covergroupType(Symbol* y); BX* coverMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* newCover(Type* t, ast::Expr* e, Scope* s);
   void err(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 };
-extern Elab* gElab;
+extern Elab* gElab; bool hasMatch(const ast::Expr* e); void unionRead(const Agg* g, u32 n, Value& o); Value unionVal(const Type* t, u32 n, Value&& v);
 Type* tyPA(Type* el, i64 l, i64 r, bool sg);
 Value* leafValue(Signal* s, u32 leaf);
 string precStr(int e); void programExit(Scope* s); u64* curRng();

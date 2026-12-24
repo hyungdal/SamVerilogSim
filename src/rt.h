@@ -89,6 +89,7 @@ struct Loc {   // cw != 0이면 [clo +: cw] 밖의 비트는 버린다
   Signal* sig = nullptr; u32 leaf = 0; WaitList** wl = nullptr; Obj* hold = nullptr;
   bool dyn = false;   // 동적 배열/큐/연관 배열의 원소: 부분 감도를 따질 수 없다
   const struct QMiss* miss = nullptr;   // 큐의 범위 밖 색인: 쓰는 쪽이 버린 값을 담아 경고한다
+  Value* utag = nullptr; u32 un = 0;    // unpacked union의 멤버: 저장할 때 지금 멤버의 번호를 un으로 바꾼다
 };
 void storeInt(const Loc& l, const u64* words, u32 w);       // Int 값(워드 배열)
 void storeV2(const Loc& l, V2 v, u32 w);

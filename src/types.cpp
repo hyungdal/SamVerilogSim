@@ -58,7 +58,7 @@ Value defVal(const Type* t) {
     case Type::Event: return Value::mkObj(new EventObj);
     case Type::Class: case Type::VIf: case Type::Null: case Type::Chandle: case Type::CoverG: return Value::mkObj(nullptr);
     case Type::Fixed: { Agg* g = new Agg(Agg::Fixed); u32 n = t->count(); g->v.reserve(n); if (t->el->k == Type::Event || t->el->aggr()) for (u32 i = 0; i < n; i++) g->v.push_back(defVal(t->el)); else g->v.assign(n, defVal(t->el)); return Value::mkAgg(g); }
-    case Type::Struct: { Agg* g = new Agg(Agg::Struct); for (auto& f : t->f) { g->v.push_back(defVal(f.ty)); if (f.init && gElab) { Value v = gElab->constVal(f.init, f.scope, f.ty); if (v.k != VK::None) g->v.back() = std::move(v); } } return Value::mkAgg(g); }
+    case Type::Struct: { Agg* g = new Agg(Agg::Struct); for (auto& f : t->f) { g->v.push_back(defVal(f.ty)); if (f.init && gElab) { Value v = gElab->constVal(f.init, f.scope, f.ty); if (v.k != VK::None) g->v.back() = std::move(v); } } if (t->isUnion) { g->v.push_back(Value::mkInt(32, 0)); g->ut = t; } return Value::mkAgg(g); }
     case Type::Dyn: return Value::mkAgg(new Agg(Agg::Dyn)); case Type::Queue: return Value::mkAgg(new Agg(Agg::Queue));
     case Type::Assoc: { Agg* g = new Agg(Agg::Assoc); g->m = new std::map<AKey, Value>; return Value::mkAgg(g); }
     default: return Value();
@@ -67,7 +67,7 @@ Value defVal(const Type* t) {
 Value defValZ(const Type* t) {
   if (t->bits()) return Value::mkZ(t->w);
   if (t->k == Type::Fixed) { Agg* g = new Agg(Agg::Fixed); g->v.assign(t->count(), defValZ(t->el)); return Value::mkAgg(g); }
-  if (t->k == Type::Struct) { Agg* g = new Agg(Agg::Struct); for (auto& f : t->f) g->v.push_back(defValZ(f.ty)); return Value::mkAgg(g); }
+  if (t->k == Type::Struct) { Agg* g = new Agg(Agg::Struct); for (auto& f : t->f) g->v.push_back(defValZ(f.ty)); if (t->isUnion) { g->v.push_back(Value::mkInt(32, 0)); g->ut = t; } return Value::mkAgg(g); }
   return defVal(t);
 }
 
@@ -141,7 +141,7 @@ Type* Elab::structType(TypeSpec* t, Scope* s) {
   Type* e = new Type; typeCache[{t, s}] = e; e->k = t->isPacked ? Type::PStruct : Type::Struct; e->isUnion = t->isUnion; e->tagged = t->tagged; e->four = false; e->w = 0; e->sg = t->sign == 1; std::unordered_set<Atom> names;
   if (t->isPacked && !t->isUnion && false) {}
   for (VarDecl* m : t->members) {
-    Field f; f.name = m->name; f.loc = m->loc; f.ty = typeDims(type(m->type, s), m->dims, s, false); f.init = m->init; f.scope = s; f.rand = m->rand; f.randc = m->randc; if (!names.insert(m->name).second) err(m->loc, "duplicate member '%s'", m->name->c_str());
+    Field f; f.name = m->name; f.loc = m->loc; f.ty = typeDims(type(m->type, s, true), m->dims, s, false); f.init = m->init; f.scope = s; f.rand = m->rand; f.randc = m->randc; if (!names.insert(m->name).second) err(m->loc, "duplicate member '%s'", m->name->c_str());
     if (f.ty->k == Type::Void && !t->tagged) err(m->loc, "member '%s' has void type", m->name->c_str());
     if (t->isPacked) { if (!f.ty->bits() && f.ty->k != Type::Void) { err(m->loc, "member '%s' of a packed struct must be a packed type", m->name->c_str()); f.ty = tyLogic; } if (m->init) err(m->loc, "packed struct member '%s' cannot have a default value", m->name->c_str());
       e->four |= f.ty->four && f.ty->k != Type::Void; }
@@ -152,7 +152,7 @@ Type* Elab::structType(TypeSpec* t, Scope* s) {
     u32 w = 0; if (t->isUnion) { for (auto& f : e->f) { u32 fw = f.ty->k == Type::Void ? 0 : f.ty->w; if (w && fw != w && !t->tagged && !t->soft) err(f.loc, "packed union members must have the same width"); w = std::max(w, fw); } if (t->tagged) { u32 tb = 0; while ((1u << tb) < e->f.size()) tb++; e->l = w; w += tb; } }
     else { u64 tw = 0; for (auto& f : e->f) tw += f.ty->w; checkWidth(this, tw, t->loc); w = (u32)tw; u32 off = w; for (auto& f : e->f) { off -= f.ty->w; f.off = off; } }
     e->w = w ? w : 1; if (!t->tagged) { e->l = e->w - 1; e->r = 0; }
-  } else { u32 off = 0; for (auto& f : e->f) { f.off = off; off += f.ty->leaves; } e->leaves = std::max(1u, off); }
+  } else { u32 off = 0; for (auto& f : e->f) { f.off = off; off += f.ty->leaves; } if (e->isUnion) off++; e->leaves = std::max(1u, off); }
   return e;
 }
 

@@ -156,7 +156,8 @@ BX* Elab::memberOf(BX* b, Atom n, Expr* e, Scope* s) {
   switch (t->k) {
     case Type::Struct: case Type::PStruct:
       for (size_t i = 0; i < t->f.size(); i++) if (t->f[i].name == n) {
-        Field& f = t->f[i]; if (t->k == Type::PStruct) { if (f.ty->k == Type::Void) { err(l, "void member '%s' has no value", n->c_str()); throw CompileError{}; } return partSel(b, t->isUnion ? 0 : f.off, f.ty->w, l, f.ty); }
+        Field& f = t->f[i]; if (t->k == Type::PStruct) { if (f.ty->k == Type::Void) { err(l, "void member '%s' has no value", n->c_str()); throw CompileError{}; } if (t->tagged && t->w > (u32)t->l) { BX* r = mk(BO::Sel, f.ty, l, {b}); r->sw = f.ty->w; r->n2 = (i64)i + 1; r->flag2 = b->flag2; return fold(r); } return partSel(b, t->isUnion ? 0 : f.off, f.ty->w, l, f.ty); }   // n2: 태그 검사
+        if (f.ty->k == Type::Void) { err(l, "void member '%s' has no value", n->c_str()); throw CompileError{}; }
         BX* r = mk(BO::Field, f.ty, l, {b}); r->n = i; return fold(r); }
       if (t->k == Type::Struct) { err(l, "struct has no member '%s'", n->c_str()); throw CompileError{}; } break;
     case Type::Class: {
@@ -184,7 +185,7 @@ BX* Elab::memberOf(BX* b, Atom n, Expr* e, Scope* s) {
 // ---------------------------------------------------------------- 선택
 BX* Elab::partSel(BX* b, i64 lsb, u32 w, SrcLoc l, Type* rt) {
   if (!rt) rt = tyBits(w, false, b->ty->four);
-  if (b->op == BO::Sel && b->k.size() == 1 && lsb >= 0 && lsb + w <= b->sw && b->n >= 0) { BX* r = mk(BO::Sel, rt, l, {b->k[0]}); r->n = b->n + lsb; r->sw = w; r->flag2 = b->flag2; return fold(r); }
+  if (b->op == BO::Sel && b->k.size() == 1 && !b->n2 && lsb >= 0 && lsb + w <= b->sw && b->n >= 0) { BX* r = mk(BO::Sel, rt, l, {b->k[0]}); r->n = b->n + lsb; r->sw = w; r->flag2 = b->flag2; return fold(r); }
   BX* r = mk(BO::Sel, rt, l, {b}); r->n = lsb; r->sw = w; r->flag2 = b->flag2; return fold(r);
 }
 BX* Elab::dynSel(BX* b, BX* off, u32 w, SrcLoc l, Type* rt) { if (!rt) rt = tyBits(w, false, b->ty->four); BX* r = mk(BO::Sel, rt, l, {b, off}); r->n = 0; r->n2 = 1; r->sw = w; r->flag2 = b->flag2; return fold(r); }
@@ -459,11 +460,11 @@ BX* Elab::bind(Expr* e, Scope* s, Type* want) {
     case EK::Super: err(l, "'super' cannot be used alone"); throw CompileError{};
     case EK::Index: case EK::PartSel: case EK::PlusSel: case EK::MinusSel: return bindIndex(e, s);
     case EK::Unary: return bindUn(e, s);
-    case EK::Binary: return bindBin(e, s, want);
+    case EK::Binary: if (hasMatch(e)) { Scope* sc; return matchExpr(e, s, sc); } return bindBin(e, s, want);
     case EK::MinTypMax: return bind(e->a[opt.mtm], s, want);
     case EK::Cond: {
-      BX* c = toBool(bind(e->a[0], s)); BX *a = bind(e->a[1], s, want), *b = bind(e->a[2], s, want); Type *x = a->ty, *y = b->ty; Type* t;
-      if (e->a[1]->k == EK::Pattern && !want && e->a[2]->k != EK::Pattern) a = bind(e->a[1], s, y);
+      Scope* ts = s; BX* c = hasMatch(e->a[0]) ? matchExpr(e->a[0], s, ts) : toBool(bind(e->a[0], s)); BX *a = bind(e->a[1], ts, want), *b = bind(e->a[2], s, want); Type *x = a->ty, *y = b->ty; Type* t;
+      if (e->a[1]->k == EK::Pattern && !want && e->a[2]->k != EK::Pattern) a = bind(e->a[1], ts, y);
       if (a->op == BO::TypeR || b->op == BO::TypeR || a->op == BO::ModR || b->op == BO::ModR) { err(l, "operand of ?: has no value"); throw CompileError{}; }
       if (x == y) t = x; else if (x->isReal() || y->isReal()) { t = tyReal; a = assignConv(a, t, l); b = assignConv(b, t, l); }
       else if (x->k == Type::Str || y->k == Type::Str) { t = tyString; if (!isStrLit(a) || !isStrLit(b)) { if (!(x->bits() || x->k == Type::Str) || !(y->bits() || y->k == Type::Str)) { err(l, "operands of ?: have incompatible types"); throw CompileError{}; } } a = conv(a, t, l); b = conv(b, t, l); }
@@ -516,9 +517,9 @@ BX* Elab::bind(Expr* e, Scope* s, Type* want) {
       BX* v = bind(e->a[0], s); if (!isLv(v)) { err(l, "operand of '%s' is not a variable", tokName(e->op)); throw CompileError{}; } if (!v->ty->bits() && !v->ty->isReal()) { err(l, "'%s' needs an integral or real variable", tokName(e->op)); throw CompileError{}; }
       BX* nv = asgOp(v, e->op, mkConst(Value::mkInt(32, 1), tyInt, l), l); BX* b = mk(BO::IncDec, v->ty, l, {v, nv}); b->flag = e->post; b->t = e->op; return b; }
     case EK::AssignE: { BX* v = bind(e->a[0], s); if (!isLv(v)) { err(l, "left side of assignment is not a variable"); throw CompileError{}; } BX* r = bind(e->a[1], s, v->ty); r = e->op == T::Assign ? assignConv(r, v->ty, l) : asgOp(v, e->op, r, l); BX* b = mk(BO::AssignE, v->ty, l, {v, r}); return b; }
-    case EK::Tagged: {
-      if (!want || !want->tagged) { err(l, "tagged expression needs a tagged union type"); throw CompileError{}; } BX* b = mk(BO::TaggedE, want, l); for (size_t i = 0; i < want->f.size(); i++) if (want->f[i].name == e->name) { b->n = i; if (!e->a.empty()) b->k = {assignConv(bind(e->a[0], s, want->f[i].ty), want->f[i].ty, l)}; else if (want->f[i].ty->k != Type::Void) { err(l, "tagged member '%s' needs a value", e->name->c_str()); throw CompileError{}; } return b; } err(l, "union has no member '%s'", e->name->c_str()); throw CompileError{}; }
-    case EK::Default: case EK::Star: case EK::Empty: case EK::Range: case EK::EdgeE: case EK::Clocked: case EK::Dist: case EK::Matches: err(l, e->k == EK::Matches ? "'matches' is not supported yet" : "this construct is not allowed in an expression"); throw CompileError{};
+    case EK::Tagged: return bindTagged(e, s, want);
+    case EK::Matches: { Scope* sc; return matchExpr(e, s, sc); }
+    case EK::Default: case EK::Star: case EK::Empty: case EK::Range: case EK::EdgeE: case EK::Clocked: case EK::Dist: err(l, "this construct is not allowed in an expression"); throw CompileError{};
   }
   err(l, "unsupported expression"); throw CompileError{};
 }

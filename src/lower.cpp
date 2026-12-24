@@ -34,15 +34,17 @@ void packBits(const Value& v, const Type* t, Bits& o) {
   if (t->k == Type::Str) { for (char c : v.str()) for (int i = 7; i >= 0; i--) o.push_back((u8)c >> i & 1); return; }
   if (t->isReal()) { u64 x; memcpy(&x, &v.r, 8); for (int i = 63; i >= 0; i--) o.push_back(x >> i & 1); return; }
   if (v.k != VK::Agg) return; Agg* g = v.g;
+  if (t->k == Type::Struct && t->isUnion) { Value v; unionRead(g, 0, v); packBits(v, t->f[0].ty, o); return; }   // union은 첫 멤버로 편다 (11.4.14.1)
   if (t->k == Type::Struct) { for (size_t i = 0; i < t->f.size(); i++) packBits(g->v[i], t->f[i].ty, o); return; }
   if (g->k == Agg::Assoc) { for (auto& kv : *g->m) packBits(kv.second, t->el, o); return; }
   for (size_t i = 0; i < g->size(); i++) packBits(g->at(i), t->el, o);
 }
-static size_t bitLen(const Type* t) { if (t->bits()) return t->w; if (t->k == Type::Fixed) return bitLen(t->el) * t->count(); if (t->k == Type::Struct) { size_t n = 0; for (auto& f : t->f) n += bitLen(f.ty); return n; } return 0; }
+static size_t bitLen(const Type* t) { if (t->bits()) return t->w; if (t->k == Type::Fixed) return bitLen(t->el) * t->count(); if (t->k == Type::Struct && t->isUnion) return bitLen(t->f[0].ty); if (t->k == Type::Struct) { size_t n = 0; for (auto& f : t->f) n += bitLen(f.ty); return n; } return 0; }
 void unpackBits(const Bits& b, size_t& pos, const Type* t, Value& o, bool rest) {
   if (t->bits()) { vector<u64> w(nW(t->w) * 2); for (u32 i = 0; i < t->w; i++) { u8 x = pos < b.size() ? b[pos] : 0; pos++; if (x) wv::setBit(w.data(), t->w, t->w - 1 - i, x & 1, t->four ? x >> 1 : 0); if (!t->four && x > 1) wv::setBit(w.data(), t->w, t->w - 1 - i, 0, 0); } o = Value::mkWide(t->w, w.data()); return; }
   if (t->k == Type::Str) { string s; while (pos + 8 <= b.size()) { int c = 0; for (int i = 0; i < 8; i++) c = c << 1 | (b[pos++] & 1); s += (char)c; } o = Value::mkStr(s); return; }
   if (t->k == Type::Fixed) { Agg* g = new Agg(Agg::Fixed); u32 n = t->count(); g->v.resize(n); for (u32 i = 0; i < n; i++) unpackBits(b, pos, t->el, g->v[i], false); o = Value::mkAgg(g); return; }
+  if (t->k == Type::Struct && t->isUnion) { Value v; unpackBits(b, pos, t->f[0].ty, v, rest); o = unionVal(t, 0, std::move(v)); return; }
   if (t->k == Type::Struct) { Agg* g = new Agg(Agg::Struct); g->v.resize(t->f.size()); for (size_t i = 0; i < t->f.size(); i++) unpackBits(b, pos, t->f[i].ty, g->v[i], false); o = Value::mkAgg(g); return; }
   if (t->k == Type::Dyn || t->k == Type::Queue) { Agg* g = new Agg(t->k == Type::Dyn ? Agg::Dyn : Agg::Queue); size_t n = bitLen(t->el); while (rest && pos < b.size()) { size_t p0 = pos; g->v.emplace_back(); unpackBits(b, pos, t->el, g->v.back(), t->el->aggr() && !n); if (pos == p0) break; } o = Value::mkAgg(g); return; }
   o = defVal(t);
@@ -121,7 +123,7 @@ Ex* Elab::lowerSelf(BX* b) {
       BX* a = b->k[0]; u32 aw = a->ty->w; Ex* x = lower(a); Ex* e; bool two = !t->four;
       if (b->k.size() == 1) { if (b->n >= 0 && b->n + b->sw <= aw && aw <= 64) { e = new SelC64(x, (u32)b->n, maskW(b->sw)); e->two = x->two; } else { e = new SelEx(x, aw, IdxEv{}, b->n, 0, b->sw, two); e->two = x->two && b->n >= 0 && b->n + b->sw <= aw; } }
       else { IdxEv i = idxEv(b->k[1]); if (aw <= 64) e = new SelD64(x, aw, i, b->n, b->n2, b->sw, two); else e = new SelEx(x, aw, i, b->n, b->n2, b->sw, two); e->two = two; }
-      e->w = b->sw; return e; }
+      e->w = b->sw; return b->k.size() == 1 && b->n2 ? tagCheck(b, e) : e; }
     case BO::Concat: {
       if (b->k.size() == 1) return lower(b->k[0]);
       if (b->flag2) { auto* c = new WConcatEx; u32 off = w; for (BX* k : b->k) { if (k->op == BO::Repl && !k->n) { Ex* x = lower(k->k[0]); if (!x->w) x->w = k->k[0]->ty->w; c->k.push_back({new DropEx(x), off ? off - 1 : 0, 1}); continue; } off -= k->ty->w; c->k.push_back({lower(k), off, k->ty->w}); } c->w = w; if (w > 64) return c; Ex* r = new SelEx(c, w, IdxEv{}, 0, 0, w, false); r->w = w; return r; }
@@ -175,7 +177,8 @@ Ex* Elab::lowerV(BX* b) {   // 정수 외의 종류, 또는 공통 접근 노드
     case BO::Elem: {
       BX* a = b->k[0]; Type* at = a->ty; Ex* x = lower(a); Value dv = !t->four && t->bits() ? Value::mkInt(t->w, 0) : defVal(t); if (at->k == Type::Assoc) return W(new AssocEx(x, lower(b->k[1]), at->key ? at->key->sg : false, dv, at));
       return W(new ElemEx(x, idxEv(b->k[1]), at, dv)); }
-    case BO::Field: return W(new FieldEx(lower(b->k[0]), (u32)b->n));
+    case BO::Field: return W(b->k[0]->ty->isUnion && !b->flag ? unionField(b) : new FieldEx(lower(b->k[0]), (u32)b->n));
+    case BO::TaggedE: case BO::Match: return W(lowerMatch(b));
     case BO::Null: return constEx(Value::mkObj(nullptr));
     case BO::Conv: { if (t->k == Type::Untyped) return mkBox(lower(b->k[0]), b->k[0]->ty);
       BX* a = b->k[0]; Type* f = a->ty;
@@ -219,8 +222,8 @@ Lx* Elab::lowerL(BX* b) {
     case BO::Prop: return new PropLx(lower(b->k[0]), (u32)b->n, b->ty->w, b->loc);
     case BO::VifSig: return new VifLx(lower(b->k[0]), b->name, b->ty, b->loc);
     case BO::Elem: { BX* a = b->k[0]; if (a->ty->k == Type::Assoc) return new AssocLx(lowerL(a), lower(b->k[1]), a->ty, b->ty->w, b->loc); return new ElemLx(lowerL(a), idxEv(b->k[1]), a->ty, b->ty->w, b->loc); }
-    case BO::Field: return new FieldLx(lowerL(b->k[0]), (u32)b->n, b->k[0]->ty);
-    case BO::Sel: { auto* s = new SelLx(lowerL(b->k[0]), b->n, 0, b->sw, b->k[0]->ty->w); if (b->k.size() > 1) { s->i = idxEv(b->k[1]); s->mul = b->n2; } return s; }
+    case BO::Field: if (b->k[0]->ty->isUnion) return unionFieldL(b); return new FieldLx(lowerL(b->k[0]), (u32)b->n, b->k[0]->ty);
+    case BO::Sel: { auto* s = new SelLx(lowerL(b->k[0]), b->n, 0, b->sw, b->k[0]->ty->w); if (b->k.size() > 1) { s->i = idxEv(b->k[1]); s->mul = b->n2; } else if (b->n2) return tagCheckL(b, s); return s; }
     case BO::Conv: return lowerL(b->k[0]);
     default: err(b->loc, "invalid assignment target"); throw CompileError{};
   }
