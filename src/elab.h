@@ -13,6 +13,7 @@ struct Symbol {
   FrameInfo* fi = nullptr; u32 slot = 0; u32 idx = 0; ClassType* cls = nullptr; ast::ClassDecl* cdecl = nullptr; std::unordered_map<string, ClassType*>* specs = nullptr;
   bool isRef = false, isConst = false, isPort = false, isStatic = false, isLocalAcc = false, isProt = false, waited = false, implicitNet = false, usedProc = false, ansi = false; ast::Dir dir = ast::Dir::None;
   bool hasOvr = false; Value ovr; Type* ovrTy = nullptr; bool ovrUnsized = false; ast::Expr* ovrE = nullptr; Scope* ovrSc = nullptr;
+  Atom strLit = nullptr;               // 문자열 상수로 정한 파라미터의 원문
   BX* alias = nullptr;                 // foreach 변수나 let 인자처럼 식으로 대체되는 이름
   void* aux = nullptr; Scope* modportScope = nullptr; Atom viaModport = nullptr; ast::VarDecl* vd2 = nullptr; ast::EnumItem* ei = nullptr;
 };

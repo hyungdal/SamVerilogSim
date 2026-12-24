@@ -9,14 +9,14 @@
 
 ## M2 Verilog-2005 (진행 중)
 실행 순서
-- [ ] 시각 0 순서를 docs/DESIGN.md 규칙대로 (pr1956211 br_ml20190806a pr243 pr590 pr596 pr693 pr812 pr985 pr1002a pr2043585 pic)
-- [ ] `@*`에서 begin-end 블록이나 for 문이 스스로 쓰는 변수는 감시 목록에서 빼기 (br1000)
-- [ ] 단순 alias 연속 대입은 큐를 거치지 않고 바로 전파
-- [ ] 함수 안의 `disable 블록`이 무한 반복 (constfunc9 constfunc10 disblock2)
-- [ ] static 함수의 중첩 호출: 인자를 모두 계산한 뒤 slot에 저장 (fr47)
+- [x] 시각 0 순서를 docs/DESIGN.md 규칙대로 (pr1956211 br_ml20190806a pr243 pr590 pr596 pr693 pr812 pr985 pr1002a pr2043585 pic)
+- [x] `@*`에서 begin-end 블록이나 for 문이 스스로 쓰는 변수는 감시 목록에서 빼기 (br1000)
+- [x] 단순 alias 연속 대입은 큐를 거치지 않고 바로 전파
+- [x] 함수 안의 `disable 블록`이 무한 반복 (constfunc9 constfunc10 disblock2)
+- [x] static 함수의 중첩 호출: 인자를 모두 계산한 뒤 slot에 저장 (fr47)
 
 이름과 선언
-- [ ] 기본 timescale 1s/1s (br_gh156 pr1403406 resetall)
+- [x] 기본 timescale 1s/1s (br_gh156 pr1403406 resetall)
 - [ ] 선언 중인 이름은 자기 범위식에서 숨기기: `input [w-1:0] w` (br961)
 - [ ] `task이름.변수` 계층 참조 (ldelay1 ldelay3 pr1988310 pr307a scope5)
 - [ ] 이름 있는 블록·task 안의 parameter와 그 defparam (scoped_events)
@@ -30,14 +30,14 @@
 - [ ] force 대상이 범위 밖 상수 인덱스일 때 crash (array_lval_select4a)
 
 식 계산
-- [ ] `{a}`, `$signed(a+b)`, `$unsigned()` 안쪽은 바깥 폭·부호의 영향을 받지 않게 (pr2823711 pr2922063 pr2922063a pr2922063b)
-- [ ] `**`의 부호는 왼쪽 피연산자만 따르고, 음수 밑의 넓은 거듭제곱 값 수정 (pr2352834)
-- [ ] 부호 있는 64비트 `%`가 x를 냄 (pr2986528), 상수에 대한 범위 밖 비트 선택은 x (pr2913927)
-- [ ] 폭이 다른 case 항목의 부호 확장 (mixed_width_case constfunc13), `3'bx11` 항목 (case3.8D)
-- [ ] 0번 반복 `{0{f()}}` 안의 함수도 한 번 실행 (concat3 concat4)
-- [ ] 상수 함수 실행 중 `$display` 출력 막기 (constfunc13)
-- [ ] 문자열 parameter를 `$display(p)`에서 문자열로 (param_string)
-- [ ] `parseBased`: `_`와 x/z가 섞인 수 (readmemb1~3 pr704 scanf4 pr2202706c)
+- [x] `{a}`, `$signed(a+b)`, `$unsigned()` 안쪽은 바깥 폭·부호의 영향을 받지 않게 (pr2823711 pr2922063 pr2922063a pr2922063b)
+- [x] `**`의 부호는 왼쪽 피연산자만 따르고, 음수 밑의 넓은 거듭제곱 값 수정 (pr2352834)
+- [x] 부호 있는 64비트 `%`가 x를 냄 (pr2986528), 상수에 대한 범위 밖 비트 선택은 x (pr2913927)
+- [x] 폭이 다른 case 항목의 부호 확장 (mixed_width_case constfunc13), `3'bx11` 항목 (case3.8D)
+- [x] 0번 반복 `{0{f()}}` 안의 함수도 한 번 실행 (concat3 concat4)
+- [x] 상수 함수 실행 중 `$display` 출력 막기 (constfunc13)
+- [x] 문자열 parameter를 `$display(p)`에서 문자열로 (param_string)
+- [x] `parseBased`: `_`와 x/z가 섞인 수 (readmemb1~3 pr704 scanf4 pr2202706c)
 
 NBA, 지연, 강도
 - [ ] `<= @(event)`의 대상이 연결식이거나 이벤트가 여럿일 때 (nb_ec_concat nb_ec_multi_ev pv_wr_vec4_nb_ec pv_wr_vec4a_nb_ec)

@@ -54,7 +54,7 @@ void bitsToWords(const Bits& b, u32 w, u64* d) {   // 왼쪽 정렬, 모자라�
 Ex* Elab::extend(Ex* e, u32 from, u32 to, bool sg) {
   if (from == to) return e;
   if (to < from) { if (from <= 64) { Ex* r = new MaskEx(e, maskW(to)); r->w = to; r->two = e->two; return r; } Ex* r = new TruncEx(e, from); r->w = to; r->two = e->two; return r; }
-  if (to <= 64) { if (!sg) { e->w = to; return e; } Ex* r = new SExtEx(e, from, to); r->w = to; r->two = e->two; return r; }
+  if (to <= 64) { if (!sg && e->ownW) { Ex* r = new MaskEx(e, maskW(from)); r->w = to; r->two = e->two; return r; } if (!sg) { e->w = to; return e; } Ex* r = new SExtEx(e, from, to); r->w = to; r->two = e->two; return r; }
   Ex* r = new WExtEx(e, from, sg); r->w = to; r->two = e->two; return r;
 }
 static Ex* constEx(const Value& v) { Ex* e; if (v.k == VK::Int) { if (v.w <= 64) e = new ConstEx({v.a, v.b}); else e = new ConstValEx(v); e->w = v.w; e->two = !v.hasX(); } else if (v.k == VK::Real) e = new RConstEx(v.r); else e = new ConstValEx(v); return e; }
@@ -122,6 +122,7 @@ Ex* Elab::lowerSelf(BX* b) {
       e->w = b->sw; return e; }
     case BO::Concat: {
       if (b->k.size() == 1) return lower(b->k[0]);
+      if (b->flag2) { auto* c = new WConcatEx; u32 off = w; for (BX* k : b->k) { if (k->op == BO::Repl && !k->n) { Ex* x = lower(k->k[0]); if (!x->w) x->w = k->k[0]->ty->w; c->k.push_back({new DropEx(x), off ? off - 1 : 0, 1}); continue; } off -= k->ty->w; c->k.push_back({lower(k), off, k->ty->w}); } c->w = w; if (w > 64) return c; Ex* r = new SelEx(c, w, IdxEv{}, 0, 0, w, false); r->w = w; return r; }
       if (w <= 64) { auto* c = new Concat64; u32 off = w; bool two = true; for (BX* k : b->k) { off -= k->ty->w; Ex* x = lower(k); two &= x->two; c->k.push_back({x, off}); } c->w = w; c->two = two; if (c->k.size() == 2) { Ex* q = new Concat2(c->k[0].e, c->k[1].e, c->k[0].sh); q->w = w; q->two = two; return q; } return c; }
       auto* c = new WConcatEx; u32 off = w; bool two = true; for (BX* k : b->k) { off -= k->ty->w; Ex* x = lower(k); two &= x->two; c->k.push_back({x, off, k->ty->w}); } c->w = w; c->two = two; return c; }
     case BO::Repl: { Ex* x = lower(b->k[0]); u32 kw = b->k[0]->ty->w; if (w <= 64) { auto* c = new Repl64(x, kw, (u32)b->n); c->w = w; c->two = x->two; return c; } auto* c = new WConcatEx; c->rep = (u32)b->n; c->k.push_back({x, 0, kw}); c->w = w; c->two = x->two; return c; }

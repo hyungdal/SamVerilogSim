@@ -170,12 +170,12 @@ bool parseBased(const string& t, char base, u32 w, bool ext, u64* out) {   // t:
   if (t.empty()) return false;
   if (base == 'd') {
     if (t.size() == 1 && strchr("xXzZ?", t[0])) { if (tolower(t[0]) == 'x') wv::allX(out, w); else wv::allZ(out, w); return true; }
-    for (char c : t) if (!isdigit((u8)c)) return false;
-    wv::fromDec(out, w, t.data(), t.size()); return true;
+    string d; for (char c : t) if (c != '_') { if (!isdigit((u8)c)) return false; d += c; }
+    if (d.empty()) return false; wv::fromDec(out, w, d.data(), d.size()); return true;
   }
   u32 bits = base == 'b' ? 1 : base == 'o' ? 3 : 4; u64 pos = 0; char top = '0';
   for (size_t i = t.size(); i-- > 0;) {
-    char c = tolower(t[i]); int v; bool x = c == 'x', z = c == 'z' || c == '?';
+    char c = tolower(t[i]); if (c == '_') continue; int v; bool x = c == 'x', z = c == 'z' || c == '?';
     if (x || z) v = 0; else if (isdigit((u8)c)) v = c - '0'; else if (c >= 'a' && c <= 'f') v = c - 'a' + 10; else return false;
     if (v >= 1 << bits) return false;
     for (u32 k = 0; k < bits; k++, pos++) if (pos < w) wv::setBit(out, w, (u32)pos, x ? 1 : z ? 0 : v >> k & 1, x || z);

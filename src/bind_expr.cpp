@@ -71,7 +71,7 @@ BX* Elab::symRef(Symbol* y, SrcLoc l, Scope* from) {
       resolve(y); if (y->vd && y->vd->isTypeParam) return mk(BO::TypeR, y->ty, l);
       if (y->k == Symbol::Genvar && !y->hasOvr) { err(l, "genvar '%s' is used outside its loop", y->name->c_str()); throw CompileError{}; }
       if (y->k == Symbol::Specparam && y->item) { BX* b = mk(BO::ModR, tyVoid, l); b->sym = y; return b; }
-      BX* b = mkConst(y->val, y->ty, l); b->unsized = y->unsizedParam; b->sym = y; if (y->k == Symbol::Param && y->isConst) b->flag2 = true; return b; }   // flag2: '$' 값의 파라미터
+      BX* b = mkConst(y->val, y->ty, l); b->unsized = y->unsizedParam; b->sym = y; if (y->k == Symbol::Param && y->isConst) b->flag2 = true; if (y->strLit) { b->name = y->strLit; b->isLit = true; } return b; }   // flag2: '$' 값의 파라미터
     case Symbol::Var: case Symbol::Net: { if (y->alias) return y->alias; resolve(y); BX* b = mk(BO::Sig, y->ty, l); b->sig = y->sig; b->sym = y; return b; }
     case Symbol::Local: { if (y->alias) return y->alias; resolve(y); BX* b = mk(BO::Local, y->ty, l); b->sym = y; return b; }
     case Symbol::Prop: {
@@ -244,7 +244,7 @@ BX* Elab::bindIndex(Expr* e, Scope* s) {
 
 // ---------------------------------------------------------------- 변환
 BX* Elab::conv(BX* b, Type* t, SrcLoc l, bool isCast) {
-  if (b->ty == t && b->op != BO::Unbased) return b;
+  if (b->ty == t && b->op != BO::Unbased && !(isCast && t->bits() && (b->op == BO::Bin || b->op == BO::Un || b->op == BO::Cond))) return b;   // 캐스트 안쪽은 바깥 폭과 부호의 영향을 받지 않는다
   if (b->op == BO::Unbased && t->bits()) { u32 w = t->w; Value v = b->n == 0 ? Value::mkInt(w, 0) : b->n == 2 ? (t->four ? Value::mkZ(w) : Value::mkInt(w, 0)) : b->n == 3 ? (t->four ? Value::mkX(w) : Value::mkInt(w, 0)) : Value::mkInt(w, 0); if (b->n == 1) { u64* q = v.words(); for (u32 i = 0; i < nW(w); i++) q[i] = ~0ull; q[nW(w) - 1] &= topMask(w); } if (isCast) { Value o = Value::mkInt(w, b->cv.a, t->four ? b->cv.b : 0); v = o; } return mkConst(v, t, l); }
   if (b->op == BO::Null && t->handle()) return mkConst(Value::mkObj(nullptr), t, l);
   if (t->k == Type::Str && b->op == BO::Const && b->name) { BX* r = mkConst(Value::mkStr(*b->name), tyString, l); r->name = b->name; return r; }
@@ -320,7 +320,7 @@ BX* Elab::binop(T op, BX* l, BX* r, SrcLoc loc) {
     switch (op) { case T::Plus: case T::Minus: case T::Star: case T::Slash: case T::StarStar: l = conv(l, tyReal, loc); r = conv(r, tyReal, loc); return mkb(tyReal); case T::EqEq: case T::NotEq: case T::Lt: case T::Le: case T::Gt: case T::Ge: case T::CaseEq: case T::CaseNe: l = conv(l, tyReal, loc); r = conv(r, tyReal, loc); return mkb(tyBit); default: return bad(); } }
   if (!a->bits() || !b->bits()) return bad();
   if (isCmp(op)) return mkb((a->four || b->four) && op != T::CaseEq && op != T::CaseNe ? tyLogic : tyBit);
-  if (op == T::Shl || op == T::Shr || op == T::AShl || op == T::AShr || op == T::StarStar) { BX* x = mkb(tyBits(a->w, op == T::StarStar ? a->sg && b->sg : a->sg, a->four || b->four || op == T::StarStar)); x->unsized = l->unsized && r->unsized; return x; }
+  if (op == T::Shl || op == T::Shr || op == T::AShl || op == T::AShr || op == T::StarStar) { BX* x = mkb(tyBits(a->w, a->sg, a->four || b->four || op == T::StarStar)); x->unsized = l->unsized && r->unsized; return x; }
   BX* x = mkb(tyBits(std::max(a->w, b->w), a->sg && b->sg, a->four || b->four || op == T::Slash || op == T::Percent)); x->unsized = l->unsized && r->unsized; return x;
 }
 BX* Elab::bindBin(Expr* e, Scope* s, Type* want) {
@@ -460,17 +460,19 @@ BX* Elab::bind(Expr* e, Scope* s, Type* want) {
         BX* b = mk(BO::Agg, want, l); b->flag = true; for (Expr* x : e->a) { BX* k; if (x->k == EK::Concat && want->el->bits()) { k = bind(x, s, want->el); } else k = bind(x, s, want->el->aggr() ? nullptr : want->el); if (arrLike(k->ty) && !(tyEquiv(k->ty, want->el)) ) { if (!(tyEquiv(k->ty->el, want->el) || (k->ty->el->bits() && want->el->bits() && k->ty->el->w == want->el->w))) { err(x->loc, "array element types differ in concatenation"); throw CompileError{}; } b->k.push_back(k); } else b->k.push_back(assignConv(k, want->el, x->loc)); }
         if (want->k == Type::Fixed) { u64 n = 0; bool dyn = false; for (BX* k : b->k) { if (k->ty == want->el || !arrLike(k->ty) || tyEquiv(k->ty, want->el)) n++; else if (k->ty->k == Type::Fixed) n += k->ty->count(); else dyn = true; } if (!dyn && n != want->count()) { err(l, "concatenation has %lu elements but the array has %u", (unsigned long)n, want->count()); throw CompileError{}; } }
         return fold(b); }
-      vector<BX*> v; bool str = false; for (Expr* x : e->a) { BX* k = bind(x, s); if (k->op == BO::Concat && k->k.empty() && k->flag) continue; if (k->ty->k == Type::Str) str = true; v.push_back(k); }
+      vector<BX*> v; bool str = false; size_t drop = 0; for (Expr* x : e->a) { BX* k = bind(x, s); if (k->op == BO::Concat && k->k.empty() && k->flag) continue; if (k->op == BO::Repl && k->flag && !k->n) { v.push_back(k); drop++; continue; } if (k->ty->k == Type::Str) str = true; v.push_back(k); }
+      if (drop && (str || drop == v.size())) { std::erase_if(v, [](BX* k) { return k->op == BO::Repl && k->flag && !k->n; }); drop = 0; }
       if (v.empty()) { if (e->a.empty()) { err(l, want ? "empty concatenation" : "empty concatenation is not allowed here"); } else err(l, "concatenation has zero width"); throw CompileError{}; }
       if (str) { for (BX*& k : v) { if (k->ty->k != Type::Str) { if (!k->ty->bits()) { err(k->loc, "cannot concatenate %s with a string", tyName(k->ty).c_str()); throw CompileError{}; } k = conv(k, tyString, k->loc); } } return fold(mk(BO::StrCat, tyString, l, v)); }
-      u64 w = 0; bool four = false; for (BX* k : v) { if (k->ty->k == Type::Void || !k->ty->bits()) { err(k->loc, "%s cannot be used in a concatenation", k->ty->k == Type::Void ? "this expression" : tyName(k->ty).c_str()); throw CompileError{}; } if (k->unsized && (k->op == BO::Unbased || k->isConst) && k->op != BO::Repl) { if (k->op == BO::Unbased || !k->sym) { err(k->loc, "unsized constant in concatenation"); throw CompileError{}; } } w += k->ty->w; four |= k->ty->four; }
+      u64 w = 0; bool four = false; for (BX* k : v) { if (drop && k->op == BO::Repl && k->flag && !k->n) continue; if (k->ty->k == Type::Void || !k->ty->bits()) { err(k->loc, "%s cannot be used in a concatenation", k->ty->k == Type::Void ? "this expression" : tyName(k->ty).c_str()); throw CompileError{}; } if (k->unsized && (k->op == BO::Unbased || k->isConst) && k->op != BO::Repl) { if (k->op == BO::Unbased || !k->sym) { err(k->loc, "unsized constant in concatenation"); throw CompileError{}; } } w += k->ty->w; four |= k->ty->four; }
       if (w > 1u << 24) { err(l, "concatenation is too wide"); throw CompileError{}; }
-      return fold(mk(BO::Concat, tyBits((u32)w, false, four), l, v)); }
+      BX* r = mk(BO::Concat, tyBits((u32)w, false, four), l, v); r->flag2 = drop > 0; return fold(r); }
     case EK::Repl: {
       Expr* in = new Expr; in->k = EK::Concat; in->loc = l; in->a.assign(e->a.begin() + 1, e->a.end()); BX* c = bindC(e->a[0], s); BX* x = bind(in, s);
       if (x->ty->k == Type::Str) { if (!c->ty->bits()) { err(l, "replication count must be integral"); throw CompileError{}; } BX* r = mk(BO::Repl, tyString, l, {x, c}); return fold(r); }
       if (!c->isConst) { if (want && want->k == Type::Str) return mk(BO::Repl, tyString, l, {conv(x, tyString, l), c}); err(l, "replication count must be a constant"); throw CompileError{}; }
       if (!c->ty->bits() || c->cv.hasX()) { err(l, "replication count must be a known integer"); throw CompileError{}; } i64 n = c->cv.toI64(c->ty->sg); if (n < 0) { err(l, "replication count must not be negative"); throw CompileError{}; }
+      if (n == 0 && !pure(x)) { BX* z = mk(BO::Repl, tyLogic, l, {x}); z->flag = true; z->n = 0; return z; }   // 값은 없지만 함수는 한 번 실행한다 (11.4.12.1)
       if (n == 0) { BX* z = mk(BO::Concat, tyLogic, l); z->flag = true; z->isConst = true; z->cv = Value::mkInt(1, 0); return z; }   // 0번 복제: 바깥 연결에서 사라진다
       if ((u64)n * x->ty->w > 1u << 24) { err(l, "replication is too wide"); throw CompileError{}; }
       BX* r = mk(BO::Repl, tyBits((u32)(n * x->ty->w), false, x->ty->four), l, {x}); r->n = n; return fold(r); }

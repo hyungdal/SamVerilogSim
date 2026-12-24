@@ -106,6 +106,7 @@ inline void release(Frame* f) { if (f && --f->ref == 0) freeFrame(f); }
 // ---------------------------------------------------------------- 실행 노드
 struct Ex {   // 식
   u32 w = 0; bool sg = false, two = false;          // two: 결과에 x/z가 없음이 보장됨
+  bool ownW = false;                                // w가 계산 폭이라 확장할 때 바꾸면 안 되는 노드
   virtual V2 ev(Frame* f);                          // Int, w<=64
   virtual void evw(Frame* f, u64* d);               // Int, 모든 폭
   virtual double evr(Frame* f);                     // 실수

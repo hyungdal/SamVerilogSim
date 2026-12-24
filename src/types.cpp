@@ -295,7 +295,7 @@ void Elab::resolve(Symbol* y) {
         if (b->op == BO::TypeR) { err(y->loc, "parameter '%s' needs a value, not a type", y->name->c_str()); b = mkConst(Value::mkInt(32, 0), tyInteger, y->loc); } }
       else { err(y->loc, "parameter '%s' has no value", y->name->c_str()); b = mkConst(Value::mkInt(32, 0), tyInteger, y->loc); }
       if (t) { y->ty = t; b = assignConv(b, t, y->loc, "parameter"); if (t->isReal() && b->ty->bits()) b = conv(b, t, y->loc); }
-      else { y->ty = b->ty; if (implicitSign && b->ty->bits()) { y->ty = tyBits(b->ty->w, v->type->sign == 1, b->ty->four); b = conv(b, y->ty, y->loc); } y->unsizedParam = b->unsized; if (y->ty->k == Type::Int && y->ty->atom && !y->ty->four) {} }
+      else { y->ty = b->ty; if (implicitSign && b->ty->bits()) { y->ty = tyBits(b->ty->w, v->type->sign == 1, b->ty->four); b = conv(b, y->ty, y->loc); } y->unsizedParam = b->unsized; if (b->unsized && b->ty->bits() && !b->ty->four) y->ty = b->ty->w == 32 && b->ty->sg ? tyInteger : tyBits(b->ty->w, b->ty->sg, true); if (b->op == BO::Const && b->name && b->ty->bits()) y->strLit = b->name; }   // 크기 없는 수의 파라미터는 4-state라 범위 밖 비트가 x다
       y->val = evalConst(b); if (y->val.k == VK::None) { if (!diag.errors) err(y->loc, "value of parameter '%s' is not constant", y->name->c_str()); y->val = defVal(y->ty); }
       break; }
     case Symbol::Var: case Symbol::Net: {
