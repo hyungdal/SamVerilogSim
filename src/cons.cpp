@@ -6,10 +6,12 @@
 //  - 값은 변수마다 고른다: 형의 범위에서 고른 후보가 제약에 맞는지 SAT으로 묻고, 안 맞으면 가능한 최소·최대 사이에서 다시 고른다.
 #include "cons.h"
 #include "sat.h"
+#include <queue>
 using namespace ast;
 
 struct FDim { Signal* var = nullptr; BX* arr = nullptr; const Type* ty = nullptr; };   // foreach의 차원 하나: 반복 변수(건너뛴 차원은 null), 그 차원의 배열 식과 형
-struct CItem { ConsItem::K k; SrcLoc loc; BX* e = nullptr; vector<CItem*> a, b; vector<FDim> dims; vector<BX*> list; };   // dims: foreach, list: unique
+struct DItem { BX* in = nullptr; BX* wt = nullptr; BX *lo = nullptr, *hi = nullptr; bool per = true, range = false, dflt = false; };   // dist의 항목 하나: in은 "식 inside {항목}"(default면 null), wt는 가중치(없으면 1), per: `:=`(값마다), range면 lo~hi(null이면 $)
+struct CItem { ConsItem::K k; SrcLoc loc; BX* e = nullptr; vector<CItem*> a, b; vector<FDim> dims; vector<BX*> list, list2; bool soft = false; vector<DItem> dist; };   // dims: foreach, list: unique와 solve(앞), list2: solve(뒤), dist: e dist {…}
 struct ConsProg { vector<CItem*> items; FrameInfo* fi = nullptr; std::map<std::tuple<BX*, u32, int>, Ex*> ex; std::unordered_map<BX*, Lx*> lx; };   // ex, lx: 처음 쓸 때 내린 식
 
 // ---------------------------------------------------------------- 바인딩
@@ -22,16 +24,21 @@ static BX* hiddenVar(Elab* E, Scope* sc, Atom name, Type* ty, SrcLoc l, Signal*&
   sig = new Signal; sig->ty = ty; sig->v = defVal(ty);
   Symbol* y = new Symbol; y->k = Symbol::Var; y->name = name; y->state = 2; y->sc = sc; y->ty = ty; y->sig = sig; BX* a = E->mk(BO::Sig, ty, l); a->sig = sig; a->sym = y; y->alias = a; sc->syms[name] = y; return a;
 }
+static const Symbol* randcIn(const BX* b) {   // 식에 쓰인 randc 변수
+  if (!b) return nullptr; if ((b->op == BO::Prop || b->op == BO::Sig) && b->sym && b->sym->vd && b->sym->vd->randc) return b->sym;
+  for (const BX* k : b->k) if (const Symbol* y = randcIn(k)) return y; return nullptr;
+}
+static void noRandc(Elab* E, const BX* b, SrcLoc l, const char* what) { if (const Symbol* y = randcIn(b)) { E->err(l, "randc variable '%s' cannot be used in %s", y->name->c_str(), what); throw CompileError{}; } }
 static BX* consExpr(Elab* E, Expr* e, Scope* s) {
-  if (e->k == EK::Dist) {   // 가중치는 아직 쓰지 않는다: 목록에 있는 값만 고른다
-    warnAt(e->loc, "the weights of 'dist' are not supported yet; the values are chosen as with 'inside'");
+  if (e->k == EK::Dist) {   // 조건 자리의 dist(문법 밖): 목록에 있는 값인지만 본다
+    warnAt(e->loc, "'dist' used as a condition is treated as 'inside' (its weights are ignored)");
     Expr* in = new Expr; in->k = EK::Inside; in->loc = e->loc; in->a.push_back(e->a[0]); for (size_t i = 1; i < e->a.size(); i++) if (e->a[i]->a[0]->k != EK::Default) in->a.push_back(e->a[i]->a[0]); e = in; }
   if (hasCaseEq(e)) { E->err(e->loc, "'===' and '!==' cannot be used in a constraint"); throw CompileError{}; }   // 18.3
   return E->toBool(E->bind(e, s));
 }
 static void bindItems(Elab* E, const vector<ConsItem*>& in, Scope* s, vector<CItem*>& out) {
   for (ConsItem* c : in) {
-    const char* skip = nullptr;
+
     switch (c->k) {
       case ConsItem::Block: bindItems(E, c->a, s, out); continue;
       case ConsItem::Foreach: {   // 18.5.8.1: 풀 때 원소마다 본문을 편다. 반복 변수는 그때 값을 넣는 숨은 변수다
@@ -54,11 +61,32 @@ static void bindItems(Elab* E, const vector<ConsItem*>& in, Scope* s, vector<CIt
           if (r->sym && r->sym->vd && r->sym->vd->randc) { E->err(x->loc, "randc variable '%s' cannot be used in a 'unique' constraint", r->sym->name->c_str()); throw CompileError{}; }
           it->list.push_back(b); }
         out.push_back(it); continue; }
-      case ConsItem::DisableSoft: skip = "'disable soft'"; break;
-      case ConsItem::Solve: warnAt(c->loc, "'solve ... before' is not supported yet and is ignored (it only changes the distribution of the values)"); continue;
-      default: if (c->soft) skip = "a 'soft' constraint"; break; }
-    if (skip) { warnAt(c->loc, "%s is not supported yet and is ignored by randomize()", skip); continue; }
-    auto* it = new CItem; it->k = c->k; it->loc = c->loc; it->e = consExpr(E, c->e, s);
+      case ConsItem::DisableSoft: {   // 18.5.14.2
+        auto* it = new CItem; it->k = c->k; it->loc = c->loc; it->e = E->bind(c->e, s);
+        if (!E->isLv(it->e)) { E->err(c->loc, "'disable soft' needs a random variable"); throw CompileError{}; } noRandc(E, it->e, c->loc, "'disable soft'"); out.push_back(it); continue; }
+      case ConsItem::Solve: {   // 18.5.10: randc는 늘 먼저 풀리므로 쓸 수 없다
+        auto* it = new CItem; it->k = c->k; it->loc = c->loc;
+        for (int side = 0; side < 2; side++) for (Expr* x : side ? c->list2 : c->list) {
+          BX* b = E->bind(x, s); if (!E->isLv(b)) { E->err(x->loc, "'solve ... before' needs random variables"); throw CompileError{}; } noRandc(E, b, x->loc, "'solve ... before'");
+          const Type* t = b->ty; while (t->array()) t = t->el; if (!t->bits()) { E->err(x->loc, "the variables of 'solve ... before' must be integral or arrays of integral values"); throw CompileError{}; }
+          (side ? it->list2 : it->list).push_back(b); }
+        out.push_back(it); continue; }
+      default: break; }
+    auto* it = new CItem; it->k = c->k; it->loc = c->loc; it->soft = c->soft;
+    if (c->k == ConsItem::ExprC && c->e->k == EK::Dist) {   // 18.5.4: 항목마다 "식 inside {항목}"과 가중치를 둔다
+      Expr* d = c->e; it->e = E->bind(d->a[0], s); if (!it->e->ty->bits()) { E->err(d->loc, "'dist' needs an integral expression"); throw CompileError{}; } noRandc(E, it->e, d->loc, "a 'dist' constraint");
+      Expr* all = new Expr; all->k = EK::Inside; all->loc = d->loc; all->a.push_back(d->a[0]); bool dflt = false;
+      for (size_t i = 1; i < d->a.size(); i++) {
+        Expr *x = d->a[i], *v = x->a[0]; DItem di; di.per = x->op != T::ColonSlash;
+        if (x->a[1]) { di.wt = E->bind(x->a[1], s); if (!di.wt->ty->bits()) { E->err(x->loc, "the weight of a 'dist' item must be integral"); throw CompileError{}; } }
+        if (v->k == EK::Default) { if (dflt) { E->err(x->loc, "'dist' has more than one default item"); throw CompileError{}; } if (di.per && x->a[1]) { E->err(x->loc, "the default item of 'dist' needs a ':/' weight"); throw CompileError{}; } dflt = di.dflt = true; di.per = false; it->dist.push_back(di); continue; }
+        Expr* in = new Expr; in->k = EK::Inside; in->loc = x->loc; in->a = {d->a[0], v}; di.in = consExpr(E, in, s); all->a.push_back(v);
+        if (v->k == EK::Range) { di.range = true; if (v->a[0]->k != EK::Dollar) di.lo = E->bind(v->a[0], s); if (v->a[1]->k != EK::Dollar) di.hi = E->bind(v->a[1], s); }
+        it->dist.push_back(di); }
+      for (DItem& di : it->dist) if (!di.in) di.in = all->a.size() > 1 ? consExpr(E, all, s) : nullptr;   // default: 다른 어느 항목에도 없는 값
+      if (it->soft) noRandc(E, it->e, c->loc, "a 'soft' constraint");
+      out.push_back(it); continue; }
+    it->e = consExpr(E, c->e, s); if (it->soft) noRandc(E, it->e, c->loc, "a 'soft' constraint");   // 18.5.14
     bindItems(E, c->a, s, it->a); bindItems(E, c->b, s, it->b); out.push_back(it); }
 }
 ConsProg* Elab::bindCons(const vector<ConsItem*>& items, Scope* s) { auto* p = new ConsProg; bindItems(this, items, s, p->items); return p; }
@@ -139,9 +167,14 @@ struct CS {
   Work* wk; Sat& sat; Gates& gh; vector<SolveVar>& vars; vector<SolveArr>& arrs; u64* rng; std::unordered_map<const Value*, vector<int>> at; std::unordered_map<const Value*, bool> aggHas;
   std::unordered_map<const Value*, int> arrAt; std::unordered_map<const Signal*, Pl> alias;   // arrAt: 크기를 아직 정하지 않은 난수 배열. alias: 배열 메서드의 with 절에서 item이 가리키는 원소
   ConsProg* p = nullptr; Frame* f = nullptr; bool sawX = false, redo = false;
+  // soft와 disable soft (18.5.14): 펴는 동안 모아 두고 우선순위가 높은 것부터 지킬 수 있으면 지킨다. grp: 0은 with 절, 그 뒤는 객체의 순서(작을수록 높다). 같은 grp에서는 뒤에 나온 것(seq가 큰 것)이 높다
+  struct SoftC { Lit l; int grp; u32 seq; bool dis; vector<const SolveVar*> vs; };   // dis: disable soft(vs가 그 변수). 아니면 vs는 제약이 쓴 난수 변수
+  vector<SoftC> softs; vector<Lit> esc; int grp = 0; u32 seq = 0; vector<const SolveVar*>* trace = nullptr;   // esc: 지금 펴는 자리를 감싼 조건들("이 중 하나라도 참이면 안쪽 제약은 묻지 않는다")
+  struct DistC { vector<Lit> m; vector<double> w; }; vector<DistC> dists;   // dist (18.5.4): 항목마다 "식이 그 항목에 든다"와 가중치
+  vector<std::pair<vector<SolveVar*>, vector<SolveVar*>>> befores;       // solve a before b (18.5.10)
   static Work* take() { if (gWork.empty()) return new Work; Work* w = gWork.back(); gWork.pop_back(); return w; }
   CS(vector<SolveVar>& v, vector<SolveArr>& ar, u64* r) : wk(take()), sat(wk->sat), gh(wk->gh), vars(v), arrs(ar), rng(r) {
-    sat.reset(seed(r)); gh.clear(); for (size_t i = 0; i < v.size(); i++) { v[i].bits.clear(); v[i].solved = false; at[v[i].at].push_back((int)i); }
+    sat.reset(seed(r)); gh.clear(); for (size_t i = 0; i < v.size(); i++) { v[i].bits.clear(); v[i].solved = v[i].newCyc = false; at[v[i].at].push_back((int)i); }
     for (size_t i = 0; i < ar.size(); i++) { ar[i].sz.bits.clear(); ar[i].seen = ar[i].sized = false; if (!ar[i].fixed) arrAt[ar[i].at] = (int)i; } }
   ~CS() { gWork.push_back(wk); }
   static u64 seed(u64* r) { u64 h = rngNext(r); return h << 32 | rngNext(r); }
@@ -207,6 +240,7 @@ struct CS {
   B3 b3(const BV& v) { Lit o = orv(v.b); return {And(o, v.x ^ 1), And(o ^ 1, v.x ^ 1)}; }
   BV bv(B3 c) { BV r; r.b = {c.t}; r.x = And(c.t ^ 1, c.f ^ 1); return r; }
   Vec& bitsOf(SolveVar& v) {   // 처음 쓰일 때 SAT 변수를 만든다. enum은 이름 있는 값만 갖는다 (18.4)
+    if (trace) trace->push_back(&v);
     if (!v.bits.empty()) return v.bits; v.bits.resize(v.w); for (Lit& l : v.bits) l = sat.newVar();
     if (v.ty->k == Type::Enum && !v.ty->en.empty()) { Vec any; for (auto& m : v.ty->en) any.push_back(eqv(v.bits, konst(m.v, v.w, false).b)); sat.addClause(any); }
     return v.bits; }
@@ -478,14 +512,48 @@ struct CS {
       u32 W = (u32)std::max(v[i].first.b.size(), v[j].first.b.size()); bool sg = v[i].second && v[j].second; BV a = ext(v[i].first, W, sg), c = ext(v[j].first, W, sg);
       r = And(r, And(eqv(a.b, c.b) ^ 1, Or(a.x, c.x) ^ 1)); }
     return r; }
+  void under(Value* v, const Loc* part, vector<SolveVar*>& out) {   // 자리 v(집합체면 그 안)의 난수 변수
+    auto it = at.find(v); if (it != at.end()) for (int i : it->second) { SolveVar& q = vars[(size_t)i]; if (!part || (part->lsb < q.lsb + (i64)q.w && q.lsb < part->lsb + (i64)part->w)) out.push_back(&q); }
+    if (v->k != VK::Agg) return; Agg* g = v->g; if (g->k == Agg::Assoc) { for (auto& e : *g->m) under(&e.second, nullptr, out); } else for (size_t i = 0; i < g->size(); i++) under(&g->at(i), nullptr, out); }
+  void named(BX* b, vector<SolveVar*>& out) {   // solve-before와 disable soft에 적은 변수
+    if (walked(b)) throw Unsup{b->loc, "a variable selected by an index"}; Loc L; if (!locOf(b, L) || !L.v) return; touch(L.v); under(L.v, L.part ? &L : nullptr, out); }
+  Lit distItem(CItem* it) {   // e dist {…} (18.5.4): 가중치가 0보다 큰 항목 가운데 하나에 든다. 어느 항목을 고를지는 값을 고르기 전에 가중치대로 정한다(sample)
+    DistC d; Lit any = LF; u32 ew = it->e->ty->w; bool es = it->e->ty->sg;
+    for (DItem& x : it->dist) {
+      double w = 1, n = 1;
+      if (x.wt) {
+        if (hasRand(x.wt)) throw Unsup{it->loc, "a weight of 'dist'"}; Value wv; exOf(x.wt, 0, 3)->evv(f, wv);
+        if (wv.k != VK::Int || wv.hasX()) { sawX = true; w = 0; } else if (x.wt->ty->sg && wv.toI64(true) < 0) { rtWarn(it->loc, "a negative 'dist' weight is treated as 0"); w = 0; } else w = wv.w <= 64 ? (double)wv.a : 1e30; }
+      if (x.range && x.per) {   // [lo:hi] := w 는 값마다 w
+        i64 lo = 0, hi = 0; bool ok = true;
+        if (x.lo) ok = !hasRand(x.lo) && stateIdx(x.lo, lo); else lo = es ? (ew >= 64 ? INT64_MIN : -(1ll << (ew - 1))) : 0;
+        if (ok) { if (x.hi) ok = !hasRand(x.hi) && stateIdx(x.hi, hi); else hi = es ? (ew >= 64 ? INT64_MAX : (1ll << (ew - 1)) - 1) : ew >= 63 ? INT64_MAX : (1ll << ew) - 1; }
+        if (ok) n = hi >= lo ? (double)hi - (double)lo + 1 : 0; }
+      Lit m = LT; if (x.in) { B3 c = cond(x.in); m = x.dflt ? c.f : c.t; }   // default는 다른 어느 항목에도 없는 값. default뿐이면 아무 값이나
+      w *= n; if (w > 0) any = Or(any, m); else m = LF;
+      d.m.push_back(m); d.w.push_back(w); }
+    for (Lit e : esc) for (Lit& m : d.m) if (m != LF) m = Or(m, e);
+    dists.push_back(std::move(d)); return any; }
+  Lit plain(CItem* it) {
+    if (it->k == ConsItem::Foreach) return each(it, 0);
+    if (it->k == ConsItem::Unique) return uniq(it);
+    if (!it->dist.empty()) return distItem(it);
+    B3 g = cond(it->e); if (it->k == ConsItem::ExprC) return g.t;
+    size_t mark = esc.size(); Lit a = LT, e = LT;
+    if (g.f != LT) { esc.push_back(g.f); a = all(it->a); esc.resize(mark); } if (it->k != ConsItem::IfElse) return Or(g.f, a);   // e -> {a}
+    if (g.t != LT) { esc.push_back(g.t); e = all(it->b); esc.resize(mark); } return And(Or(g.f, a), Or(g.t, e));              // if (e) {a} else {b}
+  }
   Lit item(CItem* it) {
+    struct Tr { CS& s; vector<const SolveVar*>* old; vector<const SolveVar*> got; Tr(CS& c) : s(c), old(c.trace) { s.trace = &got; } ~Tr() { s.trace = old; if (old) old->insert(old->end(), got.begin(), got.end()); } };
+    size_t mark = esc.size();
     try {
-      if (it->k == ConsItem::Foreach) return each(it, 0);
-      if (it->k == ConsItem::Unique) return uniq(it);
-      B3 g = cond(it->e); if (it->k == ConsItem::ExprC) return g.t;
-      Lit a = g.f == LT ? LT : all(it->a); if (it->k != ConsItem::IfElse) return Or(g.f, a);   // e -> {a}
-      Lit e = g.t == LT ? LT : all(it->b); return And(Or(g.f, a), Or(g.t, e));                  // if (e) {a} else {b}
-    } catch (Unsup& u) { return skip(u); } catch (Defer&) { return LT; }
+      if (it->k == ConsItem::Solve) { befores.emplace_back(); for (BX* b : it->list) named(b, befores.back().first); for (BX* b : it->list2) named(b, befores.back().second); return LT; }
+      if (it->k == ConsItem::DisableSoft) {   // 조건이 난수면 버릴지 말지를 풀기 전에 알 수 없다
+        if (!esc.empty()) throw Unsup{it->loc, "'disable soft' under a condition"};
+        vector<SolveVar*> vs; named(it->e, vs); softs.push_back({LT, grp, seq++, true, {vs.begin(), vs.end()}}); return LT; }
+      if (!it->soft) return plain(it);
+      Tr tr(*this); Lit l = plain(it); for (Lit e : esc) l = Or(l, e); softs.push_back({l, grp, seq++, false, tr.got}); return LT;
+    } catch (Unsup& u) { esc.resize(mark); return skip(u); } catch (Defer&) { esc.resize(mark); return LT; }
   }
 
   // ---- 값 고르기
@@ -536,8 +604,40 @@ struct CS {
     if (size && !hard && tryVal(v, lo, scope) == 1) { fix(v, lo); return; }   // 크기는 가장 작은 값으로
     if (!same || hard) { sat.shuffle(scope); stop = sat.conflicts + budget; quick({}, scope); }   // 그래도 없으면 풀이기가 찾은 답을 쓴다(실패하면 지난 답이 그대로 남아 있다)
     fix(v, valOf(v)); }
+  int ask(Lit l) {   // l을 더해도 풀리는가. 풀리면 굳힌다
+    if (l == LT) return 1; if (l == LF || sat.fixed(l) == 0) return 0; if (sat.fixed(l) == 1) return 1;
+    int r = sat.solve({l}, scopes[sat.group(l)]); if (r == 1) sat.add({l}); return r; }
+  void prefer(bool sizing) {   // 꼭 지킬 제약이 풀린 뒤에: randc의 순환, soft, dist의 순서로 지킬 수 있는 것을 굳힌다
+    if (!sizing) for (auto& rc : cycs) { if (ask(rc.second) != 1) { sat.add({rc.second ^ 1}); rc.first->newCyc = true; } }   // 남은 값으로는 풀 수 없으면 새 순환을 시작한다 (18.4.2)
+    std::stable_sort(softs.begin(), softs.end(), [](const SoftC& a, const SoftC& b) { return a.grp != b.grp ? a.grp < b.grp : a.seq > b.seq; });
+    std::unordered_set<const SolveVar*> off;
+    for (SoftC& s : softs) {
+      if (s.dis) { off.insert(s.vs.begin(), s.vs.end()); continue; }
+      bool drop = false; for (const SolveVar* v : s.vs) drop = drop || off.count(v); if (!drop) ask(s.l); }
+    for (DistC& d : dists) for (;;) {
+      double tot = 0; for (double w : d.w) tot += w; if (tot <= 0) break;
+      double r = (double)(rnd64() >> 11) / 9007199254740992.0 * tot; size_t k = 0; for (size_t i = 0; i < d.w.size(); i++) if (d.w[i] > 0) { k = i; if (r < d.w[i]) break; r -= d.w[i]; }
+      if (ask(d.m[k]) == 1) break; d.w[k] = 0; } }
+  vector<std::pair<SolveVar*, Lit>> cycs;   // 제약에 나온 randc 변수와 "이번 순환에서 이미 나온 값이 아니다"
+  void order(vector<SolveVar*>& ord) {   // randc를 맨 앞에(18.4.2), solve a before b면 a를 b보다 앞에(18.5.10). 나머지 순서는 그대로 둔다
+    std::stable_partition(ord.begin(), ord.end(), [](const SolveVar* v) { return v->cyc != nullptr; });
+    if (befores.empty()) return;
+    std::unordered_map<const SolveVar*, size_t> pos; for (size_t i = 0; i < ord.size(); i++) pos[ord[i]] = i;
+    vector<vector<size_t>> nx(ord.size()); vector<int> deg(ord.size(), 0); bool any = false;
+    for (auto& e : befores) for (SolveVar* a : e.first) for (SolveVar* b : e.second) { auto ia = pos.find(a), ib = pos.find(b); if (ia == pos.end() || ib == pos.end() || a == b) continue; nx[ia->second].push_back(ib->second); deg[ib->second]++; any = true; }
+    if (!any) return;
+    std::priority_queue<size_t, vector<size_t>, std::greater<size_t>> q; for (size_t i = 0; i < ord.size(); i++) if (!deg[i]) q.push(i);
+    vector<SolveVar*> out; while (!q.empty()) { size_t i = q.top(); q.pop(); out.push_back(ord[i]); for (size_t j : nx[i]) if (!--deg[j]) q.push(j); }
+    if (out.size() != ord.size()) { static bool told = false; if (!told) { told = true; rtWarn(SrcLoc{}, "the 'solve ... before' constraints form a cycle; the ordering of those variables is ignored"); } for (size_t i = 0; i < ord.size(); i++) if (deg[i] > 0) out.push_back(ord[i]); }
+    ord.swap(out); }
+  void cycles() {   // 제약에 나온 randc 변수: 이번 순환에서 이미 나온 값을 막는 절을 스위치 리터럴과 함께 넣어 둔다
+    vector<u64> used;
+    for (SolveVar& v : vars) if (v.cyc && !v.bits.empty()) {
+      used.clear(); randcUsed(*v.cyc, v.ty, used); if (used.empty()) continue; Lit act = sat.newVar(false); vector<int> cl;
+      for (u64 u : used) { if (v.w < 64 && u >> v.w) continue; cl.assign(1, act ^ 1); for (u32 i = 0; i < v.w; i++) cl.push_back(u >> i & 1 ? v.bits[i] ^ 1 : v.bits[i]); sat.addClause(cl); }
+      cycs.push_back({&v, act}); } }
   int sample(bool sizing) {   // sizing: 배열의 크기만 정한다. 크기와 이어지지 않은 묶음은 풀지 않는다
-    vector<SolveVar*> order; std::unordered_set<int> need;
+    vector<SolveVar*> order; std::unordered_set<int> need; if (!sizing) cycles();
     for (SolveVar& v : vars) if (!v.bits.empty()) { if (!sizing) order.push_back(&v); for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]); }
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
@@ -545,6 +645,7 @@ struct CS {
     for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) { sat.shuffle(s.second); int r = sat.solve({}, s.second); if (r != 1) return r; }
     for (size_t i = order.size(); i > 1; i--) std::swap(order[i - 1], order[rnd64() % i]);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다
+    this->order(order); prefer(sizing);
     for (SolveVar* v : order) pick(*v, sizing);
     if (sizing) for (SolveArr& a : arrs) if (a.pend) { a.sized = true; a.n = a.sz.solved ? (u32)a.sz.out.a : (u32)a.at->g->size(); }   // 크기를 쓴 제약이 모두 미뤄졌으면 지금 크기로 굳힌다
     return sat.ok ? 1 : 0; }
@@ -556,7 +657,7 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
   for (;;) {   // 원소를 이미 본 배열의 크기가 뒤에서 난수로 쓰이면(redo) 그 배열을 미루도록 하고 처음부터 다시 편다
     CS s(vars, arrs, rng); const CItem* bad = nullptr; bool sizing = false;
     for (const ConsUse& u : uses) {
-      Frame* f = u.f ? u.f : newFrame(u.p->fi, nullptr, u.self); s.p = u.p; s.f = f;
+      Frame* f = u.f ? u.f : newFrame(u.p->fi, nullptr, u.self); s.p = u.p; s.f = f; s.grp = u.f ? 0 : u.rank + 1;
       for (CItem* it : u.p->items) { Lit l = s.item(it); if (l == LF && !bad) bad = it; s.sat.add({l}); }
       if (!u.f) release(f); }
     if (s.redo) continue;

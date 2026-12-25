@@ -154,6 +154,18 @@ static u64 cycleNext(RCtx& cx, RandCycle& c, u64 n) {   // randc: 값 n개(0이�
   if (n && n <= 65536) { if (c.perm.size() != n) { c.perm.resize(n); for (u64 i = 0; i < n; i++) c.perm[i] = i; c.pos = 0; } if (c.pos == n) c.pos = 0; size_t j = c.pos + rnd64(cx) % (n - c.pos); std::swap(c.perm[c.pos], c.perm[j]); return c.perm[c.pos++]; }
   if (n && c.used.size() >= n) c.used.clear(); for (;;) { u64 v = n ? rnd64(cx) % n : rnd64(cx); if (c.used.insert(v).second) return v; }
 }
+void randcUsed(const RandCycle& c, const Type* t, vector<u64>& out) {
+  bool en = t->k == Type::Enum; for (size_t i = 0; i < c.pos && i < c.perm.size(); i++) { if (!en) out.push_back(c.perm[i]); else if (c.perm[i] < t->en.size()) out.push_back(t->en[c.perm[i]].v.a); }
+  if (c.perm.empty()) out.insert(out.end(), c.used.begin(), c.used.end());
+}
+void randcTake(RandCycle& c, const Type* t, u64 v, bool restart) {   // cycleNext와 같은 꼴로 적는다: 값이 65536개 이하면 순열의 앞쪽이 지나온 값이다
+  bool en = t->k == Type::Enum; u64 n = en ? t->en.size() : t->w >= 64 ? 0 : 1ull << t->w;
+  if (en) { u64 k = 0; while (k < n && t->en[k].v.a != v) k++; if (k == n) return; v = k; }
+  if (n && n <= 65536) {
+    if (c.perm.size() != n) { c.perm.resize(n); for (u64 i = 0; i < n; i++) c.perm[i] = i; c.pos = 0; } if (restart || c.pos >= n) c.pos = 0;
+    for (size_t j = c.pos; j < n; j++) if (c.perm[j] == v) { std::swap(c.perm[c.pos], c.perm[j]); c.pos++; break; } return; }
+  if (restart || (n && c.used.size() >= n)) c.used.clear(); c.used.insert(v);
+}
 static Value randBits(RCtx& cx, const Type* t, RandCycle* cy) {   // x와 z가 없는 값. enum은 이름 있는 값 가운데서 고른다
   if (t->k == Type::Enum) { size_t n = t->en.size(); if (!n) return Value::mkInt(t->w, 0); return t->en[cy ? cycleNext(cx, *cy, n) : rnd64(cx) % n].v; }
   u32 w = t->w; if (cy) return Value::mkInt(w, cycleNext(cx, *cy, w >= 64 ? 0 : 1ull << w)); if (w <= 32) return Value::mkInt(w, rngNext(cx.rng)); if (w <= 64) return Value::mkInt(w, rnd64(cx));
@@ -213,12 +225,11 @@ static void preObj(RCtx& cx, ClassObj* o, const RandRt* rc) {   // pre_randomize
     walk(*L.v, v.y->ty, false, modes, key, true, [&](Value& x, const Type* t, bool, const string&) { if (t->k == Type::Class && x.k == VK::Obj && x.o && x.o->otype == OT_CLASS) kids.push_back(x); }); });
   for (Value& k : kids) preObj(cx, (ClassObj*)k.o, nullptr);
 }
-static void randcNotice(const Symbol* y) { static std::set<const Symbol*> told; if (told.insert(y).second) rtWarn(y->loc, "randc variable '%s' is used in a constraint: its cyclic order is not kept yet", y->name->c_str()); }
 // 순서 (18.6): pre_randomize → 켜져 있는 제약을 모아 푼다 → 값을 쓴다 → post_randomize. 풀리지 않으면 값은 그대로 두고 0을 돌려준다
 static u64 randomizeObj(ClassObj* top, const RandRt& rc, Frame* f, SrcLoc l) {
   RCtx cx; cx.rng = &top->rng; preObj(cx, top, &rc);
   vector<SolveVar> sv; vector<ConsUse> uses;
-  for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o; for (auto& ci : o->cls->cons) if (consOn(o, ci)) if (ConsProg* p = classCons(ci.cls, ci.name)) uses.push_back({p, o, nullptr}); }
+  for (size_t i = 0; i < cx.objs.size(); i++) { ClassObj* o = (ClassObj*)cx.objs[i].o; for (auto& ci : o->cls->cons) if (consOn(o, ci)) if (ConsProg* p = classCons(ci.cls, ci.name)) uses.push_back({p, o, nullptr, (int)i}); }   // rank: soft의 우선순위는 담는 객체가 담긴 객체보다 높다 (18.5.14.1)
   if (rc.with) uses.push_back({rc.with, nullptr, f});
   if (!uses.empty()) {   // 난수 변수의 자리를 알려 주고 푼다. 아래에서 값을 쓸 때와 같은 순서로 돈다. 풀이기가 배열의 크기를 정하면(2) 배열을 맞추고 다시 한다
     Value keep; if (rc.self) { keep = rc.self->v; rc.self->v = Value::mkObj(top); }
@@ -226,7 +237,7 @@ static u64 randomizeObj(ClassObj* top, const RandRt& rc, Frame* f, SrcLoc l) {
       for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o;
         eachVar(o, o == top ? &rc : nullptr, [&](const RandVar& v, const RandState* modes) {
           Loc L; varLoc(o, v, L); if (!L.v) return; string key = varKey(v.y);
-          walk(*L.v, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string&) { if (!t->bits()) return; SolveVar s; s.at = &x; s.w = t->w; s.ty = t; s.randc = randc; sv.push_back(std::move(s)); }, note); }); } });
+          walk(*L.v, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string& k) { if (!t->bits()) return; SolveVar s; s.at = &x; s.w = t->w; s.ty = t; s.randc = randc; if (randc) s.cyc = &stateOf(o, v.y)->cyc[k]; sv.push_back(std::move(s)); }, note); }); } });
     if (rc.self) rc.self->v = keep;
     if (!ok) return 0; }
   size_t n = 0;
@@ -235,7 +246,7 @@ static u64 randomizeObj(ClassObj* top, const RandRt& rc, Frame* f, SrcLoc l) {
       Loc L; varLoc(o, v, L); if (!L.v) return; Value nv = *L.v; string key = varKey(v.y); bool any = false;
       walk(nv, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string& k) {
         if (!t->bits()) return; size_t i = n++; any = true;
-        if (i < sv.size() && sv[i].solved) { x = sv[i].out; if (randc) randcNotice(v.y); } else x = randBits(cx, t, randc ? &stateOf(o, v.y)->cyc[k] : nullptr); });
+        if (i < sv.size() && sv[i].solved) { x = sv[i].out; if (randc) randcTake(stateOf(o, v.y)->cyc[k], t, x.a, sv[i].newCyc); } else x = randBits(cx, t, randc ? &stateOf(o, v.y)->cyc[k] : nullptr); });
       if (any) storeVal(L, std::move(nv)); }); }
   for (Value& h : cx.objs) hook(randInfo(((ClassObj*)h.o)->cls)->post, (ClassObj*)h.o);
   return 1;
