@@ -481,13 +481,18 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
     if (!same) { if (pt->bits() && b->ty->bits()) { warnAt(l, "port '%s' expects %u bits but got %u", y->name->c_str(), pt->w, b->ty->w); u32 m = std::min(pt->w, b->ty->w); if (mp) pendTran.push_back({c, partSel(symRef(y, l, c), 0, m, l), partSel(b, 0, m, l), l}); else if (pt->w <= b->ty->w) link(sg, t, lf, ls, m, true); else if (!rp && !rt->alias && rt->ty->bits()) link(rt, sg, 0, 0, m, true); else pendTran.push_back({c, partSel(symRef(y, l, c), 0, m, l), partSel(b, 0, m, l), l}); return; } err(l, "inout port '%s' type mismatch", y->name->c_str()); return; }
     link(sg, t, lf, ls, w, part); return; }
   if (pt->bits() && b->ty->bits() && pt->w != b->ty->w && !(b->isConst && b->unsized) && !diag.noWarn) warnAt(l, "port '%s' expects %u bits but got %u", y->name->c_str(), pt->w, b->ty->w);
+  bool icOk = opt.interconnect && opt.specify && !mp && same && pt->bits() && pt->four && b->ty->bits() && b->ty->four && !(ref && (rt->flags & SF_CONST));   // 포트 버퍼를 둘 수 있는 연결
   if (dir == Dir::In) {
     if (y->k == Symbol::Net && sg->netKind != T::kw_wire && sg->netKind != T::kw_tri) fourOk = false;
     bool drivenInside = !sg->drives.empty();
+    if (icOk && y->k == Symbol::Net && (ref || (b->op == BO::Concat && isLv(b)))) { pendIc.push_back({c, symRef(y, l, c), b, l, y, c, assignConv(b, pt, l, "port connection")}); return; }
     if (ref && same && fourOk && (netActual || (!hasForce && !drivenInside)) && !(rt->flags & SF_CONST)) { link(sg, t, lf, ls, w, part); return; }
     pendCA.push_back({c, symRef(y, l, c), assignConv(b, pt, l, "port connection"), l}); return; }
   // 출력
   if (!ref && !isLv(b)) { err(l, "output port '%s' must be connected to a net or variable", y->name->c_str()); return; }
+  if (icOk && (y->k == Symbol::Var || !sg->drives.empty())) {   // 버퍼는 한 방향이다. 바깥에서 값이 들어올 수 있는 연결(안에서 구동하지 않는 포트, 바깥 net에 다른 드라이버나 위쪽 포트가 있는 경우)은 전처럼 합친다
+    bool one = true; vector<BX*> ts; lvTargets(b, ts); for (BX* x : ts) { Signal* g; u32 gf, gw; i64 gl; bool gp; BX* q = x; while (!q->k.empty()) q = q->k[0]; if (!sigRef(x, g, gf, gl, gw, gp) || q->op != BO::Sig || !q->sym || q->sym->isPort || (q->sym->k == Symbol::Net && q->sym->vd && q->sym->vd->netDelay)) { one = false; break; } int n = 0; for (auto& r : g->drives) if (r.leaf == gf && r.lsb < gl + (i64)gw && gl < r.lsb + (i64)r.w) n++; if (n != 1) one = false; }
+    if (one) { pendIc.push_back({ps, b, symRef(y, l, c), l, y, c, outVal(), true}); return; } }
   if (ref && same && fourOk) {
     bool okVar = !hasForce && !overlaps(t, lf, ls, w, part); if (okVar && rt != t) okVar = !overlaps(rt, rl, rs, w, rp) ; bool wk = rt->netKind == T::kw_wire || rt->netKind == T::kw_tri || rt->netKind == T::kw_uwire || rt->netKind == T::Eof;
     if (y->k == Symbol::Net && netActual) { link(sg, t, lf, ls, w, part); return; }
@@ -538,6 +543,7 @@ void Elab::run() {
   if (diag.errors) return;
   minPrec = 100; for (Scope* u : unitList) if (u->mod->hasTimescale) minPrec = std::min(minPrec, u->precExp); for (Scope* s : insts) minPrec = std::min(minPrec, s->precExp); for (Scope* s : pkgOrder) if (s->mod->hasTimescale) minPrec = std::min(minPrec, s->precExp); if (minPrec == 100) minPrec = 0; sim.prec = minPrec;
   for (auto& c : pendCA) { contAssign(c.s, c.l, c.r, nullptr, T::Eof, T::Eof, c.loc); if (c.mp) cas.back()->mp = c.mp; }
+  for (auto& c : pendIc) if (!icNode(c)) contAssign(c.s, c.l, c.alt, nullptr, T::Eof, T::Eof, c.loc);
   for (auto& c : pendTran) tran(c.s, c.l, c.r, nullptr, T::kw_tran, c.loc, true);
   for (Scope* s : pkgOrder) bindBodies(s); for (Scope* u : unitList) bindBodies(u); for (Scope* s : tops) bindBodies(s);
   size_t ci = 0; while (ci < classes.size() || !fnQueue.empty()) { if (ci < classes.size()) { queueBodies(classes[ci++]); continue; } FuncInfo* f = fnQueue.back(); fnQueue.pop_back(); try { compileFn(f); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }

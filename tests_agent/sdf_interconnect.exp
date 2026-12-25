@@ -1,0 +1,46 @@
+SDF ERROR: tests_agent/sdf_interconnect.sdf:23: Submodule nosuch in port path not found!
+SDF ERROR: tests_agent/sdf_interconnect.sdf:23: Could not find handles for both ports!
+SDF ERROR: tests_agent/sdf_interconnect.sdf:24: Could not find handles for both ports!
+SDF ERROR: tests_agent/sdf_interconnect.sdf:25: Could not find intermodpath!
+SDF ERROR: tests_agent/sdf_interconnect.sdf:26: INTERCONNECT port v0.i has no bit [7].
+SDF ERROR: tests_agent/sdf_interconnect.sdf:27: Submodule nosuch in port path not found!
+SDF ERROR: tests_agent/sdf_interconnect.sdf:27: Could not find port nosuch.i!
+SDF ERROR: tests_agent/sdf_interconnect.sdf:28: Invalid/malformed INTERCONNECT
+SDF ERROR: tests_agent/sdf_interconnect.sdf:29: Invalid/malformed INTERCONNECT
+io 1 1000
+vb 1 1000
+wo 0001 1002
+strength St1 We0
+jy 1 1005
+strength St1 St1
+xo x 1007
+wo 1001 1009
+po 1 1010
+co 1 1010
+strength We1 We1
+qo 1 1011
+va 1 1011
+p1o 1 1033
+p2o 1 1044
+Y 1 1055
+io 0 1100
+jy 0 1106
+xo 1 1108
+co 0 1110
+qo 0 1115
+po 0 1120
+p1o 0 1133
+p2o 0 1144
+Y 0 1178
+io 1 1200
+xo z 1205
+io 0 1205
+io 1 1300
+xo 0 1306
+po 1 1310
+co 1 1310
+io 0 1310
+co 0 1320
+po 0 1330
+bid 1 1
+bid 0 0

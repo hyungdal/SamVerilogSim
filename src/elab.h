@@ -75,6 +75,7 @@ struct Elab {
   std::unordered_set<ast::ModuleDecl*> instantiated;
   std::unordered_map<ast::ModuleDecl*, Scope*> nested; vector<std::pair<Scope*, ast::Item*>> elabTasks; vector<Scope*> pkgOrder; std::unordered_set<string> libSeen; int defUnit = 0, defPrec = 0; std::map<std::pair<Scope*, Atom>, string> ovrTop;
   struct PendCA { Scope* s; BX* l; BX* r; SrcLoc loc; struct ModPath* mp = nullptr; }; vector<PendCA> pendCA, pendTran;
+  struct PendIc { Scope* s; BX* l; BX* r; SrcLoc loc; Symbol* port; Scope* inst; BX* alt; bool out = false; }; vector<PendIc> pendIc; bool icNode(PendIc& c);   // -ginterconnect의 포트 버퍼. alt: 버퍼를 만들 수 없을 때 연속 대입으로 쓸 우변
   void outOfBody(Scope* s, const vector<ast::Item*>& items); void fillInst(Scope* s, const vector<ast::ParamArg>* params, SrcLoc l); void elabTask(Scope* s, ast::Item* it); string constFormat(const vector<ast::Expr*>& a, Scope* s); void tran(Scope* s, BX* a, BX* b, BX* ctl, T kind, SrcLoc l, bool port = false);
   explicit Elab(ParseResult& r) : pr(r) {}
 
