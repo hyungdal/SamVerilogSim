@@ -1,0 +1,48 @@
+SDF ERROR: tests_agent/sdf_cond.sdf:5: Unable to match ModPath A -> Z[2] in t.u
+SDF ERROR: tests_agent/sdf_cond.sdf:8: Unable to match ModPath A -> Z[5] in t.u
+SDF ERROR: tests_agent/sdf_cond.sdf:10: Unable to match ModPath A -> Z[7] in t.u
+SDF ERROR: tests_agent/sdf_cond.sdf:12: Unable to match ModPath A -> Z[8] in t.u
+SDF ERROR: tests_agent/sdf_cond.sdf:16: Unable to match ModPath A -> Z[0] in t.u
+SDF ERROR: tests_agent/sdf_cond.sdf:21: Unable to match ModPath A -> Z[14] in t.u
+SDF ERROR: tests_agent/sdf_cond.sdf:22: Unable to match ModPath p.q -> Z[15] in t.u
+SDF ERROR: tests_agent/sdf_cond.sdf:24: Cannot find no.such in scope t.
+SDF ERROR: tests_agent/sdf_cond.sdf:24: Unable to find no\.such.u in scope t.
+SDF ERROR: tests_agent/sdf_syntax.sdf:1: syntax error
+SDF ERROR: tests_agent/sdf_syntax.sdf:1: Invalid/malformed TIMESCALE
+SDF ERROR: tests_agent/sdf_syntax.sdf:3: syntax error
+SDF ERROR: tests_agent/sdf_syntax.sdf:3: Invalid/malformed COND
+SDF ERROR: tests_agent/sdf_syntax.sdf:3: syntax error
+SDF ERROR: tests_agent/sdf_syntax.sdf:3: Invalid/malformed COND
+SDF ERROR: tests_agent/sdf_syntax.sdf:4: syntax error
+SDF ERROR: tests_agent/sdf_syntax.sdf:4: Invalid/malformed COND
+SDF ERROR: tests_agent/sdf_syntax.sdf:6: syntax error
+SDF ERROR: tests_agent/sdf_syntax.sdf:6: Invalid/malformed INSTANCE argument
+SDF ERROR: tests_agent/sdf_syntax.sdf:8: syntax error
+SDF ERROR: tests_agent/sdf_syntax.sdf:8: Syntax error in CELL DELAY SPEC
+SDF ERROR: tests_agent/sdf_syntax.sdf:9: syntax error
+SDF ERROR: tests_agent/sdf_syntax.sdf:9: Syntax error in CELL
+SDF ERROR: tests_agent/sdf_syntax.sdf: SDF parsed with syntax errors. Earlier annotation updates remain in effect. First parser error at line 1. Last INSTANCE processed at line 10.
+SDF ERROR: tests_agent/sdf_cut.sdf:3: syntax error
+SDF ERROR: tests_agent/sdf_cut.sdf:3: Invalid/malformed IOPATH
+SDF ERROR: tests_agent/sdf_cut.sdf:3: syntax error
+SDF ERROR: tests_agent/sdf_cut.sdf: SDF parsing stopped. Earlier annotation updates remain in effect. First parser error at line 3. Last INSTANCE processed at line 3.
+Z[0] 1
+Z[1] 2
+Z[3] 4
+Z[4] 5
+Z[6] 7
+Z[7] 8
+Z[9] 10
+Z[10] 11
+Z[11] 12
+Z[12] 13
+Z[13] 14
+Z[15] 16
+b0 21
+b1 22
+b2 23
+b3 24
+Z[2] 50
+Z[5] 50
+Z[8] 50
+Z[14] 50

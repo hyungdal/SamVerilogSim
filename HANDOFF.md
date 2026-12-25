@@ -1,9 +1,9 @@
 # HANDOFF (덮어쓰기, 60줄 이내)
 
-갱신: 2026-12-25 (UTC), 세션 7. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
+갱신: 2026-12-25 (UTC), 세션 8. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-지금까지의 작업은 모두 **`main`**에 있다. `main`의 최신 커밋에서 시작한다. 세션 7의 작업 브랜치(`claude/optimistic-ride-hu6msz`)는 합쳐져 쓰지 않는다.
+세션 7까지의 작업은 **`main`**에 있고, 세션 8의 작업(SDF COND)은 브랜치 **`claude/keen-tesla-f2suk8`**에 있다. `main`에 아직 합쳐지지 않았으면 그 브랜치에서 시작한다.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
 2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
@@ -12,21 +12,20 @@
 ## 현재 상태
 M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았다. 작업 트리에 하다 만 코드는 없다. 표의 점수는 인계할 때 다시 잰 값이다.
 
-| 채점 | 세션 6 | 지금 | Icarus 12 |
+| 채점 | 세션 7 | 지금 | Icarus 12 |
 |---|---|---|---|
 | ivtest vlg / sv | 1757/1776, 897/918 | **1757/1776, 897/918** | 1731/1775, 808/918 |
-| ivtest vvp | 1374/1565 | **1381/1565** | 491/1565 |
+| ivtest vvp | 1381/1565 | **1387/1565** | 491/1565 |
 | sv-tests | 897/1028 | **897/1028** | 609/1028 |
-| verify.sh | 126/126 | **128/128** | |
+| verify.sh | 128/128 | **129/129** | |
 
 vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다. `tools/run_tchk.py --sdf`는 237개 중 200개 통과, 21개는 비교할 시각이 없고, 16개는 원인을 확인했다: VPI로 한계를 바꿈 2(*_hdl_vpi_put), 도구가 세지 못하는 체크 4(period_hdl_objects, period/width_hdl_sdf_units, recrem_delayed_enable), 나머지 10은 아래 "타이밍 체크"의 차이.
 
 ## 다음 할 일 (한 세션에 하나씩, 위에서부터)
-1. **SDF COND의 나머지와 이스케이프 이름**(vvp 약 9개, src/specify.cpp의 `condKey`, `Sdf::keyOf`, `Sdf::iopath`): sdf_cond_expr_compare*, sdf_cond_vlog95, sdf_cond_reject는 동작이 다르다(조건이 맞는데 못 찾거나, 거부할 것을 적용한다). 원인은 아직 보지 않았다. sdf_cond_escaped*, _expr_reject, _or_reject는 `COND not supported.` 문구가 대부분이고, _expr_reject에서는 조건식 구문 오류가 `<none>:1: error`로 새어 나온다. sdf_escaped_missing, sdf_instance_malformed(INSTANCE 구문 오류 뒤 다음 CELL부터 계속 읽기)도 여기서 본다.
-2. **SDF INTERCONNECT**(vvp 29개와 sdf_escaped_generate, sdf_escaped_interconnect*, br_gh1248): 지금은 경고하고 무시한다.
-3. **randomize 뼈대**: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·get/set_randstate, `std::randomize`. stub은 `bindRandomize`, `randMethod`, `lowerRandomize`(src/stubs.cpp). 난수는 `rtRandom() curRng() seedRng rngText rngFrom`이 이미 있고, `ClassObj::rs`, `ClassType::randInfo`는 자리만 있다.
-4. **제약 풀이기**: AST(`ConsItem`)는 끝났고 `ClassType::cons`는 비어 있다. 18장 실패 약 70개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 거의 오르지 않는다. UVM의 전제다.
-5. **clocking과 `##` 지연**, 6. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 7. **covergroup**, 8. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개).
+1. **SDF INTERCONNECT**(vvp 29개와 sdf_escaped_generate, sdf_escaped_interconnect*, sdf_escaped_missing, br_gh1248): 지금은 `Sdf::delDef`(src/specify.cpp)가 경고하고 무시한다. 이름은 `Sdf::path`가 구성 요소로 나눠 읽고, 없는 이름의 문구에는 이스케이프를 풀지 않은 원문을 쓴다(`select`의 `full`). 구문 오류는 `Sdf::guard`로 감싸면 알리고 다음 항목부터 계속한다. 크면 스칼라 net 하나의 지연부터 나눈다.
+2. **randomize 뼈대**: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·get/set_randstate, `std::randomize`. stub은 `bindRandomize`, `randMethod`, `lowerRandomize`(src/stubs.cpp). 난수는 `rtRandom() curRng() seedRng rngText rngFrom`이 이미 있고, `ClassObj::rs`, `ClassType::randInfo`는 자리만 있다.
+3. **제약 풀이기**: AST(`ConsItem`)는 끝났고 `ClassType::cons`는 비어 있다. 18장 실패 약 70개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 거의 오르지 않는다. UVM의 전제다.
+4. **clocking과 `##` 지연**, 5. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 6. **covergroup**, 7. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개).
 
 ## 아직 stub인 기능 (src/stubs.cpp, 쓰면 컴파일 오류를 낸다)
 randomize(std::randomize 포함), covergroup, clocking, concurrent assertion, DPI, wait_order, `##` 지연, sampled value 함수.
@@ -49,6 +48,7 @@ Verilog
 - `%p`, `%l`은 `-g2005`에서도 지원한다. br916*, pr1830834의 식 인자 제한은 따라 하지 않는다. 시각 0의 상수 입력 순서는 다를 수 있다.
 - 타이밍 체크: 표준이 허용하는 벡터 단자(31.8), 비트·부분 선택 단자, `edge [..]` 단자, `&&& (EN == 1'b1)`은 받는다: *_hdl_vector*_fail, *_selected_fail, *_edge_data/reference_fail, width_hdl_edge_unsupported, setuphold_hdl_data_condition_fail, timing_delayed_bit_*reference_fail(vvp의 NOERR 23개). 조건이 x면 `!==`도 거짓이다(31.7, pulse_cond_four_state). Icarus는 참으로 본다. 풀 수 있는 음수 한계는 0으로 바꾸지 않는다. Icarus는 체크가 겹치면 0으로 바꿔 위반이 더 나거나 원래 시각에 보고한다(recrem_shared_signed_fallback, recrem_falling_standalone_release, setuphold_shared_reference_fallback, recrem_falling_control_width_fallback, recrem_falling_removal_sdf_fallback, recrem_startup_groups).
 - SDF의 타이밍 체크: 음수 한계를 묶은 체크에 그대로 적용하고, 시각 0 뒤에 불러도 적용하며 가던 값을 새 도착 시각으로 옮긴다. Icarus는 0으로 바꾸거나 거부한다(문구: setuphold/recrem_sdf_info, *_diagnostics, recrem_falling_removal_sdf_late, _tick. 시각: *_hdl_sdf_map, recrem_shared_signed_writes, setuphold_cond_signed_window, *_startup_*_reject). SDF의 `!x`는 `~x`와 같게 본다.
+- SDF의 COND: 같은 조건의 경로에 적용한다(32.4.1 [기억]). Icarus는 1비트 신호와 `1'b0`, `1'b1`의 비교만 지원해서, 글이 같아도 벡터 조건(`E`, `V == 1'b1`)은 못 찾고 `E && F`, `1'b1 == E`, `1'b1`은 `COND not supported.`라고 한다. 우리는 어떤 식이든 비교하고 없으면 `Unable to match`라고 한다. 모델의 `E == 1`은 SDF의 `E == 1'b1`과 같게 본다(SDF에서는 두 상수가 같다): sdf_cond_reject, _expr_reject, _or_reject.
 SystemVerilog
 - `min/max`의 `with`는 그 식 값의 최소·최대(7.12.1. Icarus는 필터로 본다), `sum() with (x > 3)`은 1비트 합(7.12.3), `find`는 `with`가 필요하다(7.12.1).
 - 빈 배열의 `%p`는 `'{}`. class 메서드의 `%m`은 `모듈.클래스::메서드`. 형 없는 parameter의 폭은 식의 자기 결정 폭(6.20.2, param-width).

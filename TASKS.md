@@ -54,8 +54,8 @@ system task
 타이밍 체크와 SDF
 - [x] `$setup $hold $setuphold $recovery $removal $recrem $skew $timeskew $fullskew $width $period $nochange`와 notifier, 음수 한계와 지연 신호 (pr1520314, vvp 82개)
 - [x] SDF TIMINGCHECK (`tools/run_tchk.py --sdf`: 237개 중 200개 통과, 나머지는 HANDOFF의 차이 참고)
-- [ ] SDF COND의 나머지 (sdf_cond_* 8개), sdf_escaped_missing, sdf_instance_malformed
-- [ ] SDF INTERCONNECT, PATHPULSE$ (sdf_interconnect* 등 29개), sdf_escaped_generate, sdf_escaped_interconnect*, br_gh1248
+- [x] SDF COND의 상수 표기와 이스케이프 이름, 계층 이름 거부, 구문 오류 뒤 계속 읽기 (sdf_cond_* 5개, sdf_instance_malformed. 남은 3개는 HANDOFF의 차이 참고)
+- [ ] SDF INTERCONNECT, PATHPULSE$ (sdf_interconnect* 등 29개), sdf_escaped_generate, sdf_escaped_interconnect*, sdf_escaped_missing, br_gh1248
 
 거부해야 할 코드
 - [x] vlg의 NOERR. 남은 것은 event_array(HANDOFF의 차이 참고)
@@ -63,7 +63,7 @@ system task
 
 - [x] 고친 기능마다 tests_agent/에 작은 테스트 추가(거부 검사는 tests_agent/reject/), `./verify.sh`로 채점
 
-## M3 SV 설계 기능 (ivtest sv 897/918, vvp 1295/1565)
+## M3 SV 설계 기능 (ivtest sv 897/918, vvp 1387/1565)
 - [x] 큐 상한과 색인 검사, 중첩 모듈·프로그램, package export, 문자열의 0 문자, 레이블 어서션, 이름 있는 반복문
 - [x] 이름은 선언된 뒤에만 보이게(6.21), 컴파일 단위(`-u`), 복합 대입 첨자 한 번 계산, 2-state 대상의 x/z 제거
 - [x] 변수의 혼합 구동 검사(6.5), modport·const·ref 검사, 이어 붙인 포트의 방향별 연결

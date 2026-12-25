@@ -29,7 +29,7 @@ string locStr(SrcLoc l);
 struct CompileError { };      // 복구 불가능한 컴파일 오류
 struct Diag {
   int errors = 0, warnings = 0;
-  bool noWarn = false;
+  bool noWarn = false, mute = false;   // mute: 메시지를 내지 않는다(실행 중에 SDF의 조건식을 읽을 때)
   int maxErrors = 30;
 };
 extern Diag diag;

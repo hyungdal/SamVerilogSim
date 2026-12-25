@@ -24,6 +24,7 @@ u32 fileId(const string& name) {
 string locStr(SrcLoc l) { return l.line ? fileName(l.file) + ":" + std::to_string(l.line) : string("<cmdline>"); }
 
 static void vmsg(SrcLoc l, const char* kind, const char* fmt, va_list ap) {
+  if (diag.mute) return;
   char buf[2048];
   vsnprintf(buf, sizeof buf, fmt, ap);
   fflush(stdout);
@@ -31,7 +32,7 @@ static void vmsg(SrcLoc l, const char* kind, const char* fmt, va_list ap) {
 }
 void errorAt(SrcLoc l, const char* fmt, ...) {
   va_list ap; va_start(ap, fmt); vmsg(l, "error", fmt, ap); va_end(ap);
-  if (++diag.errors >= diag.maxErrors) { fprintf(stderr, "too many errors\n"); throw CompileError{}; }
+  if (++diag.errors >= diag.maxErrors) { if (!diag.mute) fprintf(stderr, "too many errors\n"); throw CompileError{}; }
 }
 void warnAt(SrcLoc l, const char* fmt, ...) {
   diag.warnings++;
