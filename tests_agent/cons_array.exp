@@ -1,0 +1,2 @@
+WARNING: tests_agent/cons_array.sv:57: randomize() failed: the constraint at tests_agent/cons_array.sv:33 cannot be satisfied
+fails=0

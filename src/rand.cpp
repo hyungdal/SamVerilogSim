@@ -160,16 +160,43 @@ static Value randBits(RCtx& cx, const Type* t, RandCycle* cy) {   // x와 z가 �
   Value v = Value::mkInt(w, 0); u64* p = v.words(); for (u32 i = 0; i < nW(w); i++) p[i] = rnd64(cx); p[nW(w) - 1] &= topMask(w); return v;
 }
 using Leaf = std::function<void(Value&, const Type*, bool, const string&)>;
-// 변수 v(형 t)를 내려가며 켜져 있는 난수 자리(정수, 핸들)마다 leaf를 부른다. modes: rand_mode 상태(없으면 모두 켜짐)
-static void walk(Value& v, const Type* t, bool randc, const RandState* modes, string& key, bool on, const Leaf& leaf) {
+using ArrLeaf = std::function<void(Value&, const Type*)>;
+// 변수 v(형 t)를 내려가며 켜져 있는 난수 자리(정수, 핸들)마다 leaf를 부른다. modes: rand_mode 상태(없으면 모두 켜짐). arr: 켜져 있는 동적 배열·큐마다 부른다
+static void walk(Value& v, const Type* t, bool randc, const RandState* modes, string& key, bool on, const Leaf& leaf, const ArrLeaf* arr = nullptr) {
   if (modes && !modes->mode.empty()) { auto it = modes->mode.find(key); if (it != modes->mode.end()) on = it->second; }
   size_t n = key.size();
   switch (t->k) {
-    case Type::Fixed: case Type::Dyn: case Type::Queue: if (v.k != VK::Agg) return; for (size_t i = 0; i < v.g->size(); i++) { key += strf("[%zu]", i); walk(v.g->at(i), t->el, randc, modes, key, on, leaf); key.resize(n); } return;
-    case Type::Assoc: if (v.k != VK::Agg) return; for (auto& e : *v.g->m) { key += keyText(e.first); walk(e.second, t->el, randc, modes, key, on, leaf); key.resize(n); } return;
-    case Type::Struct: if (v.k != VK::Agg || t->isUnion) return; for (size_t i = 0; i < t->f.size(); i++) if (t->f[i].rand || t->f[i].randc) { key += strf(".%zu", i); walk(v.g->v[i], t->f[i].ty, t->f[i].randc, modes, key, on, leaf); key.resize(n); } return;
+    case Type::Fixed: case Type::Dyn: case Type::Queue: if (v.k != VK::Agg) return; if (arr && on && t->k != Type::Fixed) (*arr)(v, t);
+      for (size_t i = 0; i < v.g->size(); i++) { key += strf("[%zu]", i); walk(v.g->at(i), t->el, randc, modes, key, on, leaf, arr); key.resize(n); } return;
+    case Type::Assoc: if (v.k != VK::Agg) return; for (auto& e : *v.g->m) { key += keyText(e.first); walk(e.second, t->el, randc, modes, key, on, leaf, arr); key.resize(n); } return;
+    case Type::Struct: if (v.k != VK::Agg || t->isUnion) return; for (size_t i = 0; i < t->f.size(); i++) if (t->f[i].rand || t->f[i].randc) { key += strf(".%zu", i); walk(v.g->v[i], t->f[i].ty, t->f[i].randc, modes, key, on, leaf, arr); key.resize(n); } return;
     default: if (on) leaf(v, t, randc, key); return;
   }
+}
+// 제약이 크기를 정한 배열 (18.5.8.1, 18.4): 그 크기로 맞춘다. 줄면 뒤쪽을 버리고 늘면 기본값을 채운다(객체는 만들지 않는다). 풀이에 실패하면 되돌린다
+struct Resized {
+  std::unordered_set<const Value*> fixed; vector<std::pair<Value*, Value>> undo;
+  ArrLeaf note(vector<SolveArr>& arrs) { return [this, &arrs](Value& v, const Type* t) { SolveArr a; a.at = &v; a.ty = t; a.fixed = fixed.count(&v) != 0; arrs.push_back(std::move(a)); }; }
+  void apply(vector<SolveArr>& arrs) {
+    for (SolveArr& a : arrs) if (a.sized) { undo.push_back({a.at, *a.at}); Agg* g = a.at->g; g->norm(); if (a.n < g->v.size()) g->v.resize(a.n); else { g->v.reserve(a.n); while (g->v.size() < a.n) g->v.push_back(defVal(a.ty->el)); } fixed.insert(a.at); } }
+  void restore() { for (size_t i = undo.size(); i-- > 0;) *undo[i].first = std::move(undo[i].second); undo.clear(); fixed.clear(); }
+};
+// 제약을 푼다. collect가 난수 변수의 자리와 난수 배열을 알려 준다. 풀이기가 배열의 크기를 정하면(2) 배열을 그 크기로 맞추고 원소를 다시 알려 준 뒤 이어서 푼다.
+// 크기를 원소보다 먼저 정하므로 그 크기로는 원소를 풀 수 없을 수 있다(크기 2에 합 20). 그러면 배열을 되돌리고 그 크기 조합을 빼고 다시 한다(16번까지)
+static bool solveAll(vector<SolveVar>& sv, const vector<ConsUse>& uses, u64* rng, SrcLoc l, bool quiet, const std::function<void(const ArrLeaf*)>& collect) {
+  Resized rz; vector<SolveArr> arrs; vector<SizeSet> tried; string why;
+  for (int attempt = 0;; attempt++) {
+    int ok, round = 0; SizeSet first; string msg;
+    do {
+      sv.clear(); arrs.clear(); ArrLeaf note = rz.note(arrs); collect(&note);
+      ok = solveCons(sv, arrs, uses, rng, l, quiet, round ? nullptr : &tried, &msg);
+      if (ok == 2) { if (!round) for (SolveArr& a : arrs) if (a.sized) first.push_back({a.at, a.n}); rz.apply(arrs); }
+      round++;
+    } while (ok == 2);
+    if (ok == 1) return true;
+    rz.restore(); if (why.empty()) why = msg; if (first.empty() || attempt >= 15) break; tried.push_back(std::move(first)); }
+  if (!why.empty()) rtWarn(l, "%s", why.c_str());
+  return false;
 }
 static void eachVar(ClassObj* o, const RandRt* rc, const std::function<void(const RandVar&, const RandState*)>& fn) {   // rc: 맨 위 객체에만 준다
   if (rc && rc->checker) return; if (rc && rc->hasList) { for (auto& v : rc->list) fn(v, nullptr); return; }
@@ -193,14 +220,15 @@ static u64 randomizeObj(ClassObj* top, const RandRt& rc, Frame* f, SrcLoc l) {
   vector<SolveVar> sv; vector<ConsUse> uses;
   for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o; for (auto& ci : o->cls->cons) if (consOn(o, ci)) if (ConsProg* p = classCons(ci.cls, ci.name)) uses.push_back({p, o, nullptr}); }
   if (rc.with) uses.push_back({rc.with, nullptr, f});
-  if (!uses.empty()) {   // 난수 변수의 자리를 알려 주고 푼다. 아래에서 값을 쓸 때와 같은 순서로 돈다
-    for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o;
-      eachVar(o, o == top ? &rc : nullptr, [&](const RandVar& v, const RandState* modes) {
-        Loc L; varLoc(o, v, L); if (!L.v) return; string key = varKey(v.y);
-        walk(*L.v, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string&) { if (!t->bits()) return; SolveVar s; s.at = &x; s.w = t->w; s.ty = t; s.randc = randc; sv.push_back(std::move(s)); }); }); }
+  if (!uses.empty()) {   // 난수 변수의 자리를 알려 주고 푼다. 아래에서 값을 쓸 때와 같은 순서로 돈다. 풀이기가 배열의 크기를 정하면(2) 배열을 맞추고 다시 한다
     Value keep; if (rc.self) { keep = rc.self->v; rc.self->v = Value::mkObj(top); }
-    int ok = solveCons(sv, uses, cx.rng, l, rc.checker); if (rc.self) rc.self->v = keep;
-    if (ok != 1) return 0; }
+    bool ok = solveAll(sv, uses, cx.rng, l, rc.checker, [&](const ArrLeaf* note) {
+      for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o;
+        eachVar(o, o == top ? &rc : nullptr, [&](const RandVar& v, const RandState* modes) {
+          Loc L; varLoc(o, v, L); if (!L.v) return; string key = varKey(v.y);
+          walk(*L.v, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string&) { if (!t->bits()) return; SolveVar s; s.at = &x; s.w = t->w; s.ty = t; s.randc = randc; sv.push_back(std::move(s)); }, note); }); } });
+    if (rc.self) rc.self->v = keep;
+    if (!ok) return 0; }
   size_t n = 0;
   for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o;
     eachVar(o, o == top ? &rc : nullptr, [&](const RandVar& v, const RandState* modes) {
@@ -222,9 +250,10 @@ Ex* Elab::lowerRandomize(BX* b) {
     case RK_SCOPE: { vector<std::pair<Lx*, const Type*>> tg; for (BX* k : b->k) tg.push_back({lowerL(k), k->ty}); ConsProg* wp = rc->prog ? consAt(rc->prog, curFi) : nullptr;   // 스레드의 난수를 쓴다 (18.12)
       e->fn = [=](Frame* f, Value& o) { RCtx cx; cx.rng = curRng(); vector<SolveVar> sv;
         if (wp) {   // with 절: 인자가 난수 변수다. 인자가 없으면 검사만 한다 (18.12.1)
-          for (auto& t : tg) { Loc L; t.first->loc(f, L); if (!L.v) continue; SolveVar s; s.at = L.v; s.lsb = L.lsb; s.w = L.w; s.ty = t.second; if (L.part) { sv.push_back(std::move(s)); continue; }
-            string key; walk(*L.v, t.second, false, nullptr, key, true, [&](Value& x, const Type* ty, bool, const string&) { if (!ty->bits()) return; SolveVar q; q.at = &x; q.w = ty->w; q.ty = ty; sv.push_back(std::move(q)); }); }
-          if (solveCons(sv, {{wp, nullptr, f}}, cx.rng, l, tg.empty()) != 1) { o = Value::mkInt(32, 0); return; } }
+          bool ok = solveAll(sv, {{wp, nullptr, f}}, cx.rng, l, tg.empty(), [&](const ArrLeaf* note) {
+            for (auto& t : tg) { Loc L; t.first->loc(f, L); if (!L.v) continue; SolveVar s; s.at = L.v; s.lsb = L.lsb; s.w = L.w; s.ty = t.second; if (L.part) { sv.push_back(std::move(s)); continue; }
+              string key; walk(*L.v, t.second, false, nullptr, key, true, [&](Value& x, const Type* ty, bool, const string&) { if (!ty->bits()) return; SolveVar q; q.at = &x; q.w = ty->w; q.ty = ty; sv.push_back(std::move(q)); }, note); } });
+          if (!ok) { o = Value::mkInt(32, 0); return; } }
         size_t n = 0;
         for (auto& t : tg) { Loc L; t.first->loc(f, L); if (!L.v) continue; Value nv; loadVal(L, nv); string key; bool any = false;
           walk(nv, t.second, false, nullptr, key, true, [&](Value& x, const Type* ty, bool, const string&) { if (!ty->bits()) return; size_t i = n++; any = true; if (i < sv.size() && sv[i].solved) x = sv[i].out; else x = randBits(cx, ty, nullptr); });

@@ -1,0 +1,4 @@
+WARNING: tests_agent/cons_foreach.sv:65: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_foreach.sv:69: randomize() failed: the constraint at tests_agent/cons_foreach.sv:28 cannot be satisfied
+'{'{0}, '{10, 11}, '{20, 21, 22}} '{-2:15, 3:4, 7:8}
+fails=0

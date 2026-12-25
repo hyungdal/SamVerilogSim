@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """제약 풀이기 퍼저: 무작위 제약 식을 만들고, 풀이기의 결과를 전수 탐색과 견준다.
 
-사용: tools/fuzz_cons.py [--seed N] [--n 클래스 수] [--depth 깊이] > f.sv && build/vsim f.sv
+사용: tools/fuzz_cons.py [--seed N] [--n 클래스 수] [--depth 깊이] [--arr] > f.sv && build/vsim f.sv
 만든 테스트는 클래스마다 제약 식 하나를 두고
   - 난수 변수의 모든 값 조합에 대해 같은 식을 절차 코드로 계산해 해의 수를 세고(시뮬레이터의 식 계산이 기준이다)
   - randomize()가 해가 있을 때만 1을 돌려주는지, 돌려준 값이 식을 만족하는지 본다.
@@ -9,6 +9,12 @@
 
 풀이기는 x가 낀 값을 만족하지 않는 것으로 본다(18.3: 제약에 x, z는 쓸 수 없다). 그래서 0으로 나누는 해만 있을 때
 randomize()가 0을 돌려주는 것은 맞는 동작이고 "xonly"로 센다. 나눗수가 0이 아닌 해가 있는데 0을 돌려주면 실패다.
+
+--arr: 배열 제약을 본다(18.5.8). 난수 변수는 a, c, 고정 배열 v[3], 동적 배열 dy(크기 0~2)이고 제약은
+  - 식 안의 난수 인덱스(v[c], a[c]), 축약 메서드(sum, product, and, or, xor와 with), dy.size()
+  - foreach (v[j]) 식, foreach (dy[j]) 식, unique {…}
+이다. 범위를 벗어난 인덱스도 x를 만들므로 나눗수처럼 "x 없는 해"를 따로 센다. 크기는 원소보다 먼저 정해지지만(18.5.8.1)
+풀이기가 실패한 크기를 빼고 다시 고르므로, 해가 있는 크기가 하나라도 있으면 1을 돌려줘야 한다.
 """
 import argparse, random
 
@@ -16,6 +22,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--n", type=int, default=100)
 ap.add_argument("--depth", type=int, default=3)
+ap.add_argument("--arr", action="store_true", help="배열 제약: 난수 인덱스, foreach, 축약 메서드, unique, size()")
 ap.add_argument("--x", action="store_true", help="상태 변수에 x, z를 넣는다. 풀이기는 x가 든 값을 통째로 x로 보므로 '해가 있는데 0'이 나올 수 있다")
 args = ap.parse_args()
 R = random.Random(args.seed)
@@ -23,8 +30,49 @@ R = random.Random(args.seed)
 RAND = [("a", "bit [2:0]", 3), ("b", "bit signed [3:0]", 4), ("c", "bit [1:0]", 2), ("d", "logic [2:0]", 3)]
 STATE = [("k1", "int"), ("k2", "bit [3:0]"), ("k3", "bit signed [2:0]"), ("k4", "logic [3:0]")]
 
+if args.arr: RAND = [("a", "bit [1:0]", 2), ("c", "bit [1:0]", 2)]
 cat = 0      # 연결식 안에서는 폭 없는 상수를 쓸 수 없다
 divs = []    # 이 식의 나눗수. None이 있으면 "0으로 나누지 않는 해"를 셀 수 없다
+clean = []   # x가 생기지 않을 조건(절차 코드): 인덱스가 범위 안이다
+loopv = []   # 지금 쓸 수 있는 반복 변수: (이름, 배열, 크기 식)
+
+def index(n):   # 크기 n인 배열의 인덱스. 난수면 범위를 벗어날 수 있다
+    k = R.randrange(8)
+    if loopv and k < 3: return loopv[-1][0]
+    if k < 2 and isinstance(n, int): return str(R.randrange(n))
+    if k < 2: e = str(R.randrange(2))
+    elif k < 5: e = R.choice(["c", "a", "c[0]", "a[1]", "(c & 1)", "(a + c)", "(c - 1)", "(a ^ c)"])
+    elif k < 6: e = R.choice(["k2", "(k1 & 1)", "k3"])
+    elif isinstance(n, int): return "(c %% %d)" % n
+    else: e = "c[0]"
+    clean.append("(int'(%s) inside {[0:%d]})" % (e, n - 1) if isinstance(n, int) else "(int'(%s) >= 0 && int'(%s) < %s)" % (e, e, n))
+    return e
+
+def reduce_(arr):
+    m = R.choice(["sum", "sum", "sum", "product", "and", "or", "xor"]); k = R.randrange(5)
+    if k < 2: return "%s.%s()" % (arr, m)
+    global cat
+    sv = loopv[:]; loopv.clear(); c0 = cat; cat = 0   # with 절 안에서는 바깥 반복 변수 대신 item을 쓴다
+    w = R.choice(["int'(item)", "(item + 1)", "(item == %s)", "(item.index < 1 ? item : %s)", "(item * %s)", "3'(item)", "(item > %s ? 2'd1 : 2'd0)"])
+    if "%s" in w: w = w % leaf()
+    loopv.extend(sv); cat = c0
+    return "(%s.%s() with (%s))" % (arr, m, w)
+
+def aleaf():   # 배열이 든 잎
+    k = R.randrange(14)
+    if loopv and k < 4: n, arr, _ = loopv[-1]; return R.choice(["%s[%s]" % (arr, n), n, "%s[%s]" % (arr, n), "(%s + 1)" % n])
+    if k < 4: return "v[%s]" % index(3)
+    if k < 5: return "v[%s][%s]" % (index(3), R.choice(["0", "1", "c[0]"]))
+    if k < 7:
+        e = R.choice(["c", "c[0]", "a[0]", "(c & 1)"]); t = R.choice(["a", "c"])
+        if e in ("c",): clean.append("(int'(%s) inside {[0:1]})" % e)
+        return "%s[%s]" % (t, e)
+    if k < 9: return reduce_("v")
+    if k < 10: return reduce_("dy")
+    if k < 12: return "dy.size()"
+    if k < 13:
+        e = index("dy.size()"); return "dy[%s]" % e
+    return "st[%s]" % index(4)
 
 def lit():
     k = R.randrange(2, 6) if cat else R.randrange(6)
@@ -37,6 +85,7 @@ def lit():
 
 def leaf():
     k = R.randrange(10)
+    if args.arr and k < 4: return aleaf()
     if k < 5:
         n, _, w = R.choice(RAND); s = R.randrange(6)
         if s == 0: return "%s[%d]" % (n, R.randrange(w))
@@ -79,9 +128,66 @@ def expr(d):
     if k == 21: return "(%s ** %s)" % (expr(d - 1), R.choice(["0", "1", "2", "3", "2'd2", "k2"]) if not cat else "2'd%d" % R.randrange(4))   # 지수는 상태 식만 된다
     return "(%s %s %s)" % (expr(d - 1), R.choice(["==", "<", "!=", ">=", "&&", "||"]), expr(d - 1))
 
-print("// tools/fuzz_cons.py --seed %d --n %d --depth %d" % (args.seed, args.n, args.depth))
+cstmts = []   # clean()의 본문. 반복 변수를 쓰는 조건은 같은 foreach로 감싼다
+inexact = False
+
+def flush(wrap=None):
+    global inexact
+    st = []
+    for r in divs:
+        if r is None: inexact = True
+        else: st.append("if (unsigned'(%s) != 0) ; else return 0;" % r)
+    st += ["if (%s) ; else return 0;" % c for c in clean]
+    divs.clear(); clean.clear()
+    if st: cstmts.append("foreach (%s[j]) begin %s end" % (wrap, " ".join(st)) if wrap else " ".join(st))
+
+def arr_items():   # 제약 항목들: (제약 글, 절차 코드로 같은 검사)
+    out = []
+    for _ in range(R.randrange(1, 4)):
+        k = R.randrange(10)
+        if k < 4:
+            e = expr(args.depth); out.append(("%s;" % e, "if (%s) ; else return 0;" % e)); flush()
+        elif k < 7:
+            arr = R.choice(["v", "v", "dy"]); loopv.append(("j", arr, "3" if arr == "v" else "dy.size()")); e = expr(max(1, args.depth - 1)); loopv.pop(); flush(arr)
+            out.append(("foreach (%s[j]) (%s);" % (arr, e), "foreach (%s[j]) if (%s) ; else return 0;" % (arr, e)))
+        elif k < 8:
+            g = expr(1); flush(); arr = "v"; loopv.append(("j", arr, "3")); e = expr(1); loopv.pop(); flush(arr)
+            out.append(("if (%s) { foreach (%s[j]) (%s); } else unique {a, c};" % (g, arr, e), "if (%s) begin foreach (%s[j]) if (%s) ; else return 0; end else if (a == c) return 0;" % (g, arr, e)))
+        else:
+            u = R.choice(["v", "dy", "a, c", "v, a", "v[0:1], c", "a, c, v[2]"])
+            chk = {"v": "foreach (v[p]) foreach (v[q]) if (p != q && v[p] == v[q]) return 0;", "dy": "foreach (dy[p]) foreach (dy[q]) if (p != q && dy[p] == dy[q]) return 0;", "a, c": "if (a == c) return 0;",
+                   "v, a": "foreach (v[p]) begin if (v[p] == a) return 0; foreach (v[q]) if (p != q && v[p] == v[q]) return 0; end", "v[0:1], c": "if (v[0] == v[1] || v[0] == c || v[1] == c) return 0;", "a, c, v[2]": "if (a == c || a == v[2] || c == v[2]) return 0;"}[u]
+            out.append(("unique {%s};" % u, chk))
+    return out
+
+def arr_class(i):
+    global inexact
+    while True:
+        divs.clear(); clean.clear(); cstmts.clear(); inexact = False; its = arr_items(); txt = " ".join(c for c, _ in its)
+        if any(n in txt for n in ("a", "c", "v", "dy")): break
+    print("class C%d;" % i)
+    print("  rand bit [1:0] a, c; rand bit [1:0] v[3]; rand bit dy[];")
+    print("  int k1 = %d; bit [3:0] k2 = %d; bit signed [2:0] k3 = %d; logic [3:0] k4 = %d; int st[4] = '{%s};" % (R.randrange(-3, 12), R.randrange(16), R.randrange(8), R.randrange(16), ", ".join(str(R.randrange(-2, 5)) for _ in range(4))))
+    print("  constraint sz { dy.size() <= 2; }")
+    print("  constraint cc { %s }" % txt)
+    print("  function bit holds(); %s return 1; endfunction" % " ".join(c for _, c in its))
+    print("  function bit clean(); %sreturn %d; endfunction" % ("".join(c + " " for c in cstmts), not inexact))
+    print("  function void run();")
+    print("    int n = 0, nc = 0, ok;")
+    print("    for (int ia = 0; ia < 4; ia++) for (int ic = 0; ic < 4; ic++) for (int iv = 0; iv < 64; iv++) for (int nd = 0; nd <= 2; nd++) for (int id = 0; id < (1 << nd); id++) begin")
+    print("      a = ia; c = ic; foreach (v[p]) v[p] = iv >> (2 * p); dy = new[nd]; foreach (dy[p]) dy[p] = id >> p; if (holds()) begin n++; nc += clean(); end end")
+    print("    if (nc > 0) nsat++; else if (n > 0) nxonly++; else nunsat++;")
+    print("    repeat (3) begin ok = randomize();")
+    print("      if (ok ? n == 0 : nc > 0) begin fails++; $display(\"C%d: randomize=%%0d but %%0d solutions (%%0d without x)\", ok, n, nc); break; end" % i)
+    print("      if (ok && (!holds() || dy.size() > 2)) begin fails++; $display(\"C%d: a=%%0d c=%%0d v=%%p dy=%%p does not hold\", a, c, v, dy); break; end" % i)
+    print("    end")
+    print("  endfunction")
+    print("endclass")
+
+print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else ""))
 print("int fails = 0, nsat = 0, nunsat = 0, nxonly = 0;")
 for i in range(args.n):
+    if args.arr: arr_class(i); continue
     while True:
         divs.clear(); e = expr(args.depth)
         if any(n in e for n, _, _ in RAND): break

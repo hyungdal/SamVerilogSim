@@ -7,9 +7,17 @@ struct SolveVar {  // 난수 변수의 정수 자리 하나. at의 [lsb +: w]가
   Value* at = nullptr; i64 lsb = 0; u32 w = 0; const Type* ty = nullptr; bool randc = false;
   vector<int> bits; Value out; bool solved = false;   // bits: SAT 변수(제약에 나올 때만 만든다). solved면 out이 풀이기가 정한 값
 };
+struct SolveArr {  // 난수인 동적 배열·큐 하나. 제약이 그 size()를 쓰면 크기를 원소보다 먼저 정한다 (18.5.8.1)
+  Value* at = nullptr; const Type* ty = nullptr; bool fixed = false;   // fixed: 크기를 이미 정했다(크기는 상태다)
+  bool sized = false; u32 n = 0;                                        // 결과: 이번에 정한 크기
+  SolveVar sz; bool pend = false, seen = false;                         // 풀이기가 쓴다. pend: 크기가 난수로 쓰였다, seen: 원소를 봤다
+};
 struct ConsUse { ConsProg* p; ClassObj* self; Frame* f; };   // 제약 블록과 그 식을 계산할 곳. f가 없으면 self를 this로 하는 프레임을 만든다
 
 // uses의 제약을 모두 만족하도록 vars의 값을 정한다. 1: 풀림(제약에 나온 변수만 solved), 0: 만족할 수 없음. quiet: 실패를 알리지 않는다(검사만 하는 호출)
-int solveCons(vector<SolveVar>& vars, const vector<ConsUse>& uses, u64* rng, SrcLoc at, bool quiet);
+// 2: 배열의 크기만 정했다. 부른 쪽이 sized인 배열을 n개로 맞추고(fixed로 표시) vars와 arrs를 다시 만들어 또 부른다
+// tried: 크기를 정할 때 피할 조합(그 크기로는 원소를 풀 수 없었다). why: 실패한 이유를 찍지 않고 여기에 담는다
+typedef vector<std::pair<const Value*, u32>> SizeSet;
+int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsUse>& uses, u64* rng, SrcLoc at, bool quiet, const vector<SizeSet>* tried = nullptr, string* why = nullptr);
 ConsProg* classCons(ClassType* c, Atom name);            // 클래스 c에 선언된 제약 name(본문이 없으면 null)
 ConsProg* consAt(const ConsProg* p, FrameInfo* fi);      // with 절을 fi 프레임에서 계산하도록 준비한 사본
