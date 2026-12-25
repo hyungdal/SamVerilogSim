@@ -422,6 +422,7 @@ static int nDrives(const Signal* s, u32 leaf, i64 lsb, u32 w, bool part) {   // 
   int n = 0; for (auto& d : s->drives) if (d.leaf == leaf && !(part && d.w != ~0u && (d.lsb + (i64)d.w <= lsb || lsb + (i64)w <= d.lsb))) n++; return n;
 }
 static bool overlaps(const Signal* s, u32 leaf, i64 lsb, u32 w, bool part) { return nDrives(s, leaf, lsb, w, part) > 1; }   // 다른 드라이버가 겹치는지(자기 연결 하나는 제외)
+static bool plainConn(const BX* b) { if (b->op == BO::Concat) { for (BX* k : b->k) if (!plainConn(k)) return false; return true; } return b->op != BO::Stream && b->op != BO::Agg && b->op != BO::Conv; }   // 포트 버퍼가 비트를 차례대로 이을 수 있는 실제 인자: 신호 조각이나 그 연결. 스트리밍은 순서가 달라 버퍼를 두지 않는다
 BX* Elab::lvPart(BX* b, u32 off, u32 w, SrcLoc l) {   // 연결식의 일부. 한 조각 안에 들지 않으면 null
   if (b->op != BO::Concat) return off == 0 && w == b->ty->w ? b : partSel(b, off, w, l);
   u32 p = b->ty->w; for (BX* k : b->k) { p -= k->ty->w; if (off >= p && off + w <= p + k->ty->w) return lvPart(k, off - p, w, l); } return nullptr;
@@ -486,12 +487,12 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
   if (dir == Dir::In) {
     if (y->k == Symbol::Net && sg->netKind != T::kw_wire && sg->netKind != T::kw_tri) fourOk = false;
     bool drivenInside = !sg->drives.empty();
-    if (icOk && y->k == Symbol::Net && (ref || (b->op == BO::Concat && isLv(b)))) { pendIc.push_back({c, symRef(y, l, c), b, l, y, assignConv(b, pt, l, "port connection")}); return; }
+    if (icOk && y->k == Symbol::Net && plainConn(b) && (ref || (b->op == BO::Concat && isLv(b)))) { pendIc.push_back({c, symRef(y, l, c), b, l, y, assignConv(b, pt, l, "port connection")}); return; }
     if (ref && same && fourOk && (netActual || (!hasForce && !drivenInside)) && !(rt->flags & SF_CONST)) { link(sg, t, lf, ls, w, part); return; }
     pendCA.push_back({c, symRef(y, l, c), assignConv(b, pt, l, "port connection"), l}); return; }
   // 출력
   if (!ref && !isLv(b)) { err(l, "output port '%s' must be connected to a net or variable", y->name->c_str()); return; }
-  if (icOk && (y->k == Symbol::Var || !sg->drives.empty())) {   // 버퍼는 한 방향이다. 바깥에서 값이 들어올 수 있는 연결(안에서 구동하지 않는 포트, 바깥 net에 다른 드라이버나 위쪽 포트가 있는 경우)은 전처럼 합친다
+  if (icOk && plainConn(b) && (y->k == Symbol::Var || !sg->drives.empty())) {   // 버퍼는 한 방향이다. 바깥에서 값이 들어올 수 있는 연결(안에서 구동하지 않는 포트, 바깥 net에 다른 드라이버나 위쪽 포트가 있는 경우)은 전처럼 합친다
     bool one = true; vector<BX*> ts; lvTargets(b, ts); for (BX* x : ts) { Signal* g; u32 gf, gw; i64 gl; bool gp; BX* q = x; while (!q->k.empty()) q = q->k[0]; if (!sigRef(x, g, gf, gl, gw, gp) || q->op != BO::Sig || !q->sym || q->sym->isPort || (q->sym->k == Symbol::Net && q->sym->vd && q->sym->vd->netDelay)) { one = false; break; } if (nDrives(g, gf, gl, gw, gp) != 1) one = false; }
     if (one) { pendIc.push_back({ps, b, symRef(y, l, c), l, y, outVal()}); return; } }
   if (ref && same && fourOk) {
