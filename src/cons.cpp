@@ -632,6 +632,24 @@ struct CS {
     Value c = Value::mkInt(v.w, 0); for (u32 i = 0; i < v.w; i++) { int fx = sat.fixed(v.bits[i]); if (fx >= 0 ? fx != 0 : sat.val(v.bits[i])) setBit(c, i); } return c; }
   // 변수마다 그 변수가 든 묶음(scope)만 푼다. 다른 묶음의 변수와는 제약으로 이어져 있지 않다
   std::unordered_map<int, vector<int>> scopes;
+  std::unordered_map<int, vector<SolveVar*>> members;   // 묶음마다 그 안의 난수 변수(비트가 다 정해진 것은 뺀다)
+  static int openBit(const Sat& s, const SolveVar& v) { for (u32 i = 0; i < v.w; i++) if (s.fixed(v.bits[i]) < 0) return (int)i; return -1; }
+  // 변수를 굳힌 뒤에 그 묶음을 다시 나눈다. 풀이 한 번은 묶음의 크기에 비례하므로, 큰 배열의 사슬(a[i] >= a[i-1])에서 원소를 굳힐 때마다 묶음이 갈라져 원소 수의 제곱이던 시간이 준다
+  // 한 변수의 비트는 절로 이어져 있지 않아도 한 묶음에 둔다(후보 값을 가정으로 넣을 때 그 비트가 모두 풀려야 한다). 갈라진 묶음의 답은 지난 답 그대로다
+  // 다시 나눠도 갈라지지 않는 묶음(unique, sum: 모든 원소가 서로 이어져 있다)에서는 헛일이고 풀이 한 번만큼 든다. 갈라지지 않았으면 다음에는 굳힌 변수 2, 4, 8, …개를 건너뛰고 나서 다시 본다
+  std::unordered_map<int, std::pair<u32, u32>> whole;   // 묶음마다 (건너뛸 횟수, 지난번에 건너뛴 횟수)
+  void resplit(int key) {
+    auto it = scopes.find(key); if (it == scopes.end() || it->second.size() < 128) return;   // 작은 묶음은 풀이가 싸서 나누는 일이 더 든다
+    auto im0 = members.find(key); u32 left = 0; if (im0 != members.end()) for (SolveVar* v : im0->second) if (!v->solved && ++left >= 2) break;
+    if (left < 2) return;   // 남은 변수가 하나면 갈라져도 풀이 몇 번을 아낄 뿐이다
+    auto iw = whole.find(key); u32 back = 0; if (iw != whole.end()) { if (iw->second.first) { iw->second.first--; return; } back = iw->second.second; whole.erase(iw); }
+    vector<int> old = std::move(it->second); scopes.erase(it); vector<SolveVar*> vs; auto im = members.find(key); if (im != members.end()) { vs = std::move(im->second); members.erase(im); }
+    old.erase(std::remove_if(old.begin(), old.end(), [&](int x) { return sat.fixed(2 * x) >= 0; }), old.end());
+    sat.split(old);
+    for (SolveVar* v : vs) { int f = -1; for (u32 i = 0; i < v->w; i++) if (sat.fixed(v->bits[i]) < 0) { if (f < 0) f = (int)i; else sat.link(v->bits[(size_t)f], v->bits[i]); } }
+    for (int x : old) scopes[sat.group(2 * x)].push_back(x);
+    if (!old.empty()) { int k = sat.group(2 * old[0]); if (scopes[k].size() == old.size()) { back = back ? 2 * back : 1; whole[k] = {back, back}; } }
+    for (SolveVar* v : vs) { int f = openBit(sat, *v); if (f >= 0) members[sat.group(v->bits[(size_t)f])].push_back(v); } }
   // 값을 고르는 중의 풀이는 오래 끌지 않는다. 변수 하나에 쓰는 conflict가 한도(stop)를 넘으면 hard: 더 뽑아 보지 않고 풀이기가 찾은 답을 쓴다
   bool hard = false; u64 stop = 0;
   int quick(const vector<int>& as, const vector<int>& scope) {
@@ -675,8 +693,10 @@ struct CS {
     for (u32 i = 0; i < v.w; i++) { int fx = sat.fixed(v.bits[i]); if (fx >= 0) q[i / 64] = (q[i / 64] & ~(1ull << (i % 64))) | (u64)(fx != 0) << (i % 64); }   // 이미 정해진 비트(x < 1000의 윗자리)는 그 값으로: 헛된 후보가 준다
     return c; }
   enum { SizeCap = 10000 };   // 위쪽이 열린 크기 제약(size() > 3)이 큰 배열을 만들지 않도록, 크기는 가능한 가장 작은 값과 이 값 사이에서 고른다
-  bool pick(SolveVar& v, bool size, bool may) {   // may: 후보를 넣어 보는 것부터 어려우면(x % y == k의 x: 약수를 찾아야 한다) 정하지 않고 false. 다른 변수를 먼저 정하면 쉬워진다
-    vector<int>& scope = scopes[sat.group(v.bits[0])];
+  bool pick(SolveVar& v, bool size, bool may) {
+    int f = openBit(sat, v); if (f < 0) { fix(v, valOf(v)); return true; }   // 비트가 다 정해졌다
+    int key = sat.group(v.bits[(size_t)f]); bool r = pick1(v, size, may, scopes[key]); if (r) resplit(key); return r; }
+  bool pick1(SolveVar& v, bool size, bool may, vector<int>& scope) {   // may: 후보를 넣어 보는 것부터 어려우면(x % y == k의 x: 약수를 찾아야 한다) 정하지 않고 false. 다른 변수를 먼저 정하면 쉬워진다
     scope.erase(std::remove_if(scope.begin(), scope.end(), [&](int x) { return sat.fixed(2 * x) >= 0; }), scope.end());   // 정해진 변수는 더 풀 것이 없다
     const u64 budget = 500;
     u64 from = sat.conflicts; hard = false; stop = from + (may ? budget / 5 : budget);
@@ -734,10 +754,12 @@ struct CS {
     for (SolveVar& v : vars) if (!v.bits.empty()) { if (!sizing) order.push_back(&v); for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]); }
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { if (!only) order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
+    for (SolveVar& v : vars) if (!v.bits.empty()) members[sat.group(v.bits[0])].push_back(&v);
+    for (SolveArr& a : arrs) if (!a.sz.bits.empty()) members[sat.group(a.sz.bits[0])].push_back(&a.sz);
     if (sizing) for (SolveVar* v : order) need.insert(sat.group(v->bits[0]));
     for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) {
       // 같은 문제도 처음 고른 결정 순서에 따라 conflict 수가 수십 배 다르다(x % y == k: 보통 수백, 가끔 2만). 한도를 작게 시작해, 넘으면 순서를 새로 섞고 한도를 두 배로 늘려 다시 푼다(배운 절은 남는다)
-      u64 lim = sat.limit; int r = -1; for (u64 l = 500; r < 0; l *= 2) { sat.shuffle(s.second); sat.limit = std::min(l, lim); r = sat.solve({}, s.second); if (l >= lim) break; }
+      u64 lim = sat.limit; int r = -1; for (u64 l = 500; r < 0; l *= 2) { sat.shuffle(s.second, l == 1000); sat.limit = std::min(l, lim); r = sat.solve({}, s.second); if (l >= lim) break; }
       sat.limit = lim; if (r != 1) return r; }
     for (size_t i = order.size(); i > 1; i--) std::swap(order[i - 1], order[rnd64() % i]);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다

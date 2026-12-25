@@ -14,10 +14,20 @@ int Sat::newVar(bool decide) {
   int x = (int)as.size(); as.push_back(0); phase.push_back(rnd() & 1); seen.push_back(0); model.push_back(0); dec.push_back(decide); lvl.push_back(0); why.push_back(-1); uf.push_back(x);
   act.push_back((rnd() & 0xffff) * 1e-9); hpos.push_back(-1); if (watch.size() < 2 * as.size()) watch.resize(2 * as.size()); return 2 * x;
 }
-void Sat::shuffle(const vector<int>& scope) { for (int x : scope) { phase[(size_t)x] = rnd() & 1; act[(size_t)x] = (rnd() & 0xffff) * 1e-9; } inc = 1; }
+void Sat::shuffle(const vector<int>& scope, bool zero) { for (int x : scope) { phase[(size_t)x] = zero ? 0 : rnd() & 1; act[(size_t)x] = (rnd() & 0xffff) * 1e-9; } inc = 1; }
 int Sat::root(int x) { while (uf[(size_t)x] != x) { uf[(size_t)x] = uf[(size_t)uf[(size_t)x]]; x = uf[(size_t)x]; } return x; }
 void Sat::link(int a, int b) { a = root(a >> 1); b = root(b >> 1); if (a != b) uf[(size_t)a] = b; }
 int Sat::group(int lit) { return root(lit >> 1); }
+// 변수를 굳히면 그 변수를 거쳐서만 이어지던 부분들이 갈라진다(a[i] >= a[i-1]의 사슬). 남은 절로 묶음을 다시 만든다.
+// 아직 참이 아닌 절은 감시하는 두 리터럴이 모두 정해지지 않은 변수이므로(단위 절의 전파가 끝난 뒤다) scope 변수의 감시 목록만 보면 다 나온다. 배운 절도 잇는 것으로 본다
+void Sat::split(const vector<int>& scope) {
+  for (int x : scope) uf[(size_t)x] = x;
+  for (int x : scope) for (int l = 2 * x; l <= 2 * x + 1; l++) for (int ci : watch[(size_t)l]) {
+    const int* c = &mem[(size_t)ci + 1]; int n = mem[(size_t)ci], f = -1; bool sat = c[0] != l;   // 절은 감시 목록 두 곳에 있다. 한 번만 본다
+    for (int k = 0; k < n && !sat; k++) sat = v(c[k]) > 0;
+    if (sat) continue;
+    for (int k = 0; k < n; k++) if (!v(c[k])) { if (f < 0) f = c[k]; else link(f, c[k]); } }
+}
 
 // ---- 활동도 순서 힙(큰 것이 위). 결정 변수만 들어간다
 void Sat::up(int i) { int x = heap[(size_t)i]; while (i > 0) { int p = (i - 1) / 2; if (act[(size_t)heap[(size_t)p]] >= act[(size_t)x]) break; heap[(size_t)i] = heap[(size_t)p]; hpos[(size_t)heap[(size_t)i]] = i; i = p; } heap[(size_t)i] = x; hpos[(size_t)x] = i; }
