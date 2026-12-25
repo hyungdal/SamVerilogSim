@@ -1,0 +1,6 @@
+soft PASS
+dist PASS
+solve before, randc PASS
+function PASS
+WARNING: tests_agent/cons_big_mix.sv:84: randomize() failed: the constraint at tests_agent/cons_big_mix.sv:51 cannot be satisfied
+nested objects PASS
