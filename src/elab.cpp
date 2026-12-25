@@ -418,9 +418,10 @@ void Elab::connect(Scope* s) {
       for (size_t i = 0; i < c->ports.size(); i++) if (!c->ports[i].isIf) { bool g; Expr* e = actualFor(c, i, g); try { connectPort(c, c->ports[i], e, g); } catch (CompileError&) { if (diag.errors > diag.maxErrors) throw; } } }
     connect(c); }
 }
-static bool overlaps(const Signal* s, u32 leaf, i64 lsb, u32 w, bool part) {   // 이 신호에 다른 드라이버가 겹치는지(자기 연결 하나는 제외)
-  int n = 0; for (auto& d : s->drives) { if (d.leaf != leaf) continue; if (part && d.w != ~0u && (d.lsb + (i64)d.w <= lsb || lsb + (i64)w <= d.lsb)) continue; if (++n > 1) return true; } return false;
+static int nDrives(const Signal* s, u32 leaf, i64 lsb, u32 w, bool part) {   // 이 신호 구간에 겹치는 드라이버 수
+  int n = 0; for (auto& d : s->drives) if (d.leaf == leaf && !(part && d.w != ~0u && (d.lsb + (i64)d.w <= lsb || lsb + (i64)w <= d.lsb))) n++; return n;
 }
+static bool overlaps(const Signal* s, u32 leaf, i64 lsb, u32 w, bool part) { return nDrives(s, leaf, lsb, w, part) > 1; }   // 다른 드라이버가 겹치는지(자기 연결 하나는 제외)
 BX* Elab::lvPart(BX* b, u32 off, u32 w, SrcLoc l) {   // 연결식의 일부. 한 조각 안에 들지 않으면 null
   if (b->op != BO::Concat) return off == 0 && w == b->ty->w ? b : partSel(b, off, w, l);
   u32 p = b->ty->w; for (BX* k : b->k) { p -= k->ty->w; if (off >= p && off + w <= p + k->ty->w) return lvPart(k, off - p, w, l); } return nullptr;
@@ -485,14 +486,14 @@ void Elab::connectPort(Scope* c, PortInfo& p, Expr* e, bool given) {
   if (dir == Dir::In) {
     if (y->k == Symbol::Net && sg->netKind != T::kw_wire && sg->netKind != T::kw_tri) fourOk = false;
     bool drivenInside = !sg->drives.empty();
-    if (icOk && y->k == Symbol::Net && (ref || (b->op == BO::Concat && isLv(b)))) { pendIc.push_back({c, symRef(y, l, c), b, l, y, c, assignConv(b, pt, l, "port connection")}); return; }
+    if (icOk && y->k == Symbol::Net && (ref || (b->op == BO::Concat && isLv(b)))) { pendIc.push_back({c, symRef(y, l, c), b, l, y, assignConv(b, pt, l, "port connection")}); return; }
     if (ref && same && fourOk && (netActual || (!hasForce && !drivenInside)) && !(rt->flags & SF_CONST)) { link(sg, t, lf, ls, w, part); return; }
     pendCA.push_back({c, symRef(y, l, c), assignConv(b, pt, l, "port connection"), l}); return; }
   // 출력
   if (!ref && !isLv(b)) { err(l, "output port '%s' must be connected to a net or variable", y->name->c_str()); return; }
   if (icOk && (y->k == Symbol::Var || !sg->drives.empty())) {   // 버퍼는 한 방향이다. 바깥에서 값이 들어올 수 있는 연결(안에서 구동하지 않는 포트, 바깥 net에 다른 드라이버나 위쪽 포트가 있는 경우)은 전처럼 합친다
-    bool one = true; vector<BX*> ts; lvTargets(b, ts); for (BX* x : ts) { Signal* g; u32 gf, gw; i64 gl; bool gp; BX* q = x; while (!q->k.empty()) q = q->k[0]; if (!sigRef(x, g, gf, gl, gw, gp) || q->op != BO::Sig || !q->sym || q->sym->isPort || (q->sym->k == Symbol::Net && q->sym->vd && q->sym->vd->netDelay)) { one = false; break; } int n = 0; for (auto& r : g->drives) if (r.leaf == gf && r.lsb < gl + (i64)gw && gl < r.lsb + (i64)r.w) n++; if (n != 1) one = false; }
-    if (one) { pendIc.push_back({ps, b, symRef(y, l, c), l, y, c, outVal(), true}); return; } }
+    bool one = true; vector<BX*> ts; lvTargets(b, ts); for (BX* x : ts) { Signal* g; u32 gf, gw; i64 gl; bool gp; BX* q = x; while (!q->k.empty()) q = q->k[0]; if (!sigRef(x, g, gf, gl, gw, gp) || q->op != BO::Sig || !q->sym || q->sym->isPort || (q->sym->k == Symbol::Net && q->sym->vd && q->sym->vd->netDelay)) { one = false; break; } if (nDrives(g, gf, gl, gw, gp) != 1) one = false; }
+    if (one) { pendIc.push_back({ps, b, symRef(y, l, c), l, y, outVal()}); return; } }
   if (ref && same && fourOk) {
     bool okVar = !hasForce && !overlaps(t, lf, ls, w, part); if (okVar && rt != t) okVar = !overlaps(rt, rl, rs, w, rp) ; bool wk = rt->netKind == T::kw_wire || rt->netKind == T::kw_tri || rt->netKind == T::kw_uwire || rt->netKind == T::Eof;
     if (y->k == Symbol::Net && netActual) { link(sg, t, lf, ls, w, part); return; }

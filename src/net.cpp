@@ -58,7 +58,7 @@ void Resolver::update() {
   for (size_t i = 0; i < comp.size(); i++) storeRes(comp[i], cur[i]);
 }
 void netUpdate(Driver* d, const u64* v) { Value& x = d->res->val[d->idx]; if (wv::same(x.words(), v, d->w)) return; wv::copy(x.words(), v, d->w); d->res->update(); }
-static void netUpdateIv(Driver* d, Iv x) { auto& v = drvIv[d->res]; if (v.size() < d->res->d.size()) v.resize(d->res->d.size()); auto& q = v[d->idx]; if (q.size() == 1 && q[0] == x) return; q.assign(1, x); d->res->update(); }
+static void netUpdateIv(Driver* d, const Iv* x, u32 n) { auto& v = drvIv[d->res]; if (v.size() < d->res->d.size()) v.resize(d->res->d.size()); auto& q = v[d->idx]; if (q.size() == n && std::equal(x, x + n, q.begin())) return; q.assign(x, x + n); d->res->update(); }   // 구간으로 준 드라이버 값 n비트
 void countDrivers(Signal* s, u32 leaf, u32 bit, u32 cnt[3]) {   // $countdrivers: 0, 1, x를 내는 드라이버 수. tran 게이트는 건너편 net의 값을 내는 드라이버 하나로 센다
   auto add = [&](V2 b) { if (b.b) { if (b.a) cnt[2]++; } else cnt[b.a ? 1 : 0]++; };
   Resolver* r0 = s->net && leaf < s->net->size() ? (*s->net)[leaf].res : nullptr;
@@ -83,7 +83,7 @@ static vector<CaEv*> caPool;
 void CaEv::run() { CaNode* n = c; u64 i = id; caPool.push_back(this); if (!n->havePend || n->pendId != i) return; n->havePend = false; n->last = std::move(n->pend); n->drive(n->last.words()); }
 V2 ivLogic(u8 x) { return ivVal(x); }
 void caPut(CaTarget& x, const u64* v, bool iv) {   // 대상 하나에 값을 넣는다
-  bool r = x.drv && x.drv->res; if (iv) { if (r) netUpdateIv(x.drv, (Iv)v[0]); else storeV2(x.l, ivVal((Iv)v[0]), 1); return; } if (r) netUpdate(x.drv, v); else storeInt(x.l, v, x.w);
+  bool r = x.drv && x.drv->res; if (iv) { Iv q = (Iv)v[0]; if (r) netUpdateIv(x.drv, &q, 1); else storeV2(x.l, ivVal(q), 1); return; } if (r) netUpdate(x.drv, v); else storeInt(x.l, v, x.w);
 }
 void CaNode::drive(const u64* v) {
   auto put = [&](CaTarget& x, const u64* q) { if (x.mp) mpRecv(x.mp, q); else caPut(x, q, isIv); };
@@ -117,49 +117,47 @@ void CaNode::start() {   // 시각 0, always @(...)가 기다리기 시작한 �
 // ---------------------------------------------------------------- 포트 버퍼와 interconnect 지연 (-ginterconnect, 32.4.4)
 static std::unordered_map<Symbol*, IcDrv*> icPorts;
 IcDrv* icPort(Symbol* y) { auto f = icPorts.find(y); return f == icPorts.end() ? nullptr : f->second; }
-static void netUpdateIvN(Driver* d, const Iv* x, u32 n) { auto& v = drvIv[d->res]; if (v.size() < d->res->d.size()) v.resize(d->res->d.size()); auto& q = v[d->idx]; if (q.size() == n && std::equal(x, x + n, q.begin())) return; q.assign(x, x + n); d->res->update(); }
-static int ivSt(Iv x) { V2 v = ivVal(x); return (int)(v.a & 1) | (int)(v.b & 1) << 1; }
-void IcDrv::sched(u64 at) { for (u64 x : times) if (x == at) return; times.push_back(at); sim.later(this, at - sim.now); }
+static int ivSt(Iv x) { return st4(ivVal(x)); }
 void IcDrv::recv() {   // 지연은 받은 값의 전이(전 값 -> 새 값)로 고른다
   u64 now = sim.now; bool ch = false;
   for (u32 i = 0; i < b.size(); i++) {
-    B& q = b[i]; Iv n = strengthAt(src[i].s, src[i].leaf, src[i].bit); if (n == q.in) continue; int ol = ivSt(q.in), nl = ivSt(n); q.in = n;
+    B& q = b[i]; const Src& s = src[i]; Iv n = s.res && !s.s->force && (s.s->flags & SF_NET) && s.bit < s.res->str.size() ? s.res->str[s.bit] : strengthAt(s.s, s.leaf, s.bit); if (n == q.in) continue; int ol = ivSt(q.in), nl = ivSt(n); q.in = n;
     if (ol == nl) { if (q.has) q.pend = n; else if (q.out != n) { q.out = n; ch = true; } continue; }   // 강도만 바뀌면 가는 중인 값도 강도만 바꾼다
     if (q.has && q.at <= now) { q.out = q.pend; ch = true; }   // 이 시각에 도착할 값은 도착한 것으로 본다. 아직 가는 중인 값은 버린다
-    q.has = false; u64 d = q.d ? q.d[EDGE[ol][nl]] : 0; if (nl == ivSt(q.out) || !d || now + d < now) { if (q.out != n) { q.out = n; ch = true; } continue; }
+    q.has = false; u64 d = q.d ? q.d->d[EDGE[ol][nl]] : 0; if (nl == ivSt(q.out) || !d || now + d < now) { if (q.out != n) { q.out = n; ch = true; } continue; }
     q.has = true; q.pend = n; q.at = now + d; sched(q.at); }
   if (ch) put();
 }
-void IcDrv::run() { std::erase(times, sim.now); bool ch = false; for (B& q : b) if (q.has && q.at <= sim.now) { q.has = false; if (q.out != q.pend) { q.out = q.pend; ch = true; } } if (ch) put(); }
 void IcDrv::put() {
   for (auto& x : ca->t) {
-    if (!x.mp && x.drv && x.drv->res) { Iv* v = (Iv*)alloca(x.w); for (u32 i = 0; i < x.w; i++) v[i] = b[x.off + i].out; netUpdateIvN(x.drv, v, x.w); continue; }
+    if (!x.mp && x.drv && x.drv->res) { Iv* v = (Iv*)alloca(x.w); for (u32 i = 0; i < x.w; i++) v[i] = b[x.off + i].out; netUpdateIv(x.drv, v, x.w); continue; }
     u64* w = WTMP(x.w); wv::zero(w, x.w); for (u32 i = 0; i < x.w; i++) { V2 q = ivVal(b[x.off + i].out); if (q.a | q.b) wv::setBit(w, x.w, i, (u32)q.a, (u32)q.b); }   // 변수이거나 경로 지연이 붙은 대상에는 값만 넣는다
     if (x.two) toTwo(w, x.w); if (x.mp) mpRecv(x.mp, w); else if (x.l.v) storeInt(x.l, w, x.w); }
 }
 bool Elab::icNode(PendIc& c) {   // c.r의 값을 c.l로 옮기는 버퍼를 만든다. 고정된 신호 조각으로 나눌 수 없으면 false
   vector<BX*> ss, ts; lvTargets(c.r, ss); lvTargets(c.l, ts); u32 w = c.l->ty->w, off = w; vector<IcDrv::Src> src(w);
-  for (BX* x : ss) { Signal* s; u32 lf, sw; i64 ls; bool p; if (!sigRef(x, s, lf, ls, sw, p) || x->ty->w > off) return false; Loc q; lowerL(x)->loc(nullptr, q); i64 l0 = q.part ? q.lsb : 0; if (!q.sig || !q.v || q.v->k != VK::Int || l0 < 0 || l0 + x->ty->w > q.v->w) return false; off -= x->ty->w; for (u32 i = 0; i < x->ty->w; i++) src[off + i] = {q.sig, q.leaf, (u32)l0 + i}; }
-  if (off) return false; auto* n = new CaNode; n->w = w; n->isIv = n->imm = true; n->last = Value::mkX(w); deps(c.r, n->deps); off = w; for (BX* x : ts) { off -= x->ty->w; driveNet(x, n, off, T::Eof, T::Eof, c.loc); } for (auto& x : n->t) if (x.drv) x.drv->isIv = true;
-  auto* d = new IcDrv; d->ca = n; d->port = c.port; d->inst = c.inst; d->out = c.out; d->src = std::move(src); d->b.resize(w); n->ic = d; cas.push_back(n); icPorts[c.port] = d; return true;
+  for (BX* x : ss) { Signal* s; u32 lf, sw; i64 ls; bool p; if (!sigRef(x, s, lf, ls, sw, p) || x->ty->w > off) return false; Loc q; lowerL(x)->loc(nullptr, q); i64 l0 = q.part ? q.lsb : 0; if (!q.sig || !q.v || q.v->k != VK::Int || l0 < 0 || l0 + x->ty->w > q.v->w) return false; off -= x->ty->w; for (u32 i = 0; i < x->ty->w; i++) src[off + i] = {{q.sig, q.leaf, (u32)l0 + i}}; }
+  if (off) return false; auto* n = new CaNode; n->w = w; n->imm = true; deps(c.r, n->deps); off = w; for (BX* x : ts) { off -= x->ty->w; driveNet(x, n, off, T::Eof, T::Eof, c.loc); } for (auto& x : n->t) if (x.drv) x.drv->isIv = true;
+  auto* d = new IcDrv; d->ca = n; d->src = std::move(src); d->b.resize(w); n->ic = d; cas.push_back(n); icPorts[c.port] = d; return true;
 }
 static std::map<std::pair<Signal*, u32>, u32> ufBase; static vector<u32> ufP;   // net 비트의 묶음
 static u32 ufBit(Signal* s, u32 leaf, u32 bit) { auto r = ufBase.emplace(std::make_pair(s, leaf), (u32)ufP.size()); if (r.second) { u32 w = std::max(leafValue(s, leaf)->w, bit + 1); for (u32 i = 0; i < w; i++) ufP.push_back((u32)ufP.size()); } return r.first->second + bit; }
 static u32 ufFind(u32 x) { while (ufP[x] != x) x = ufP[x] = ufP[ufP[x]]; return x; }
+static bool portBit(Symbol* y, u32 bit, StrSrc& o) {   // 포트의 비트가 놓인 신호 비트(alias를 따라간 것). 벡터가 아니거나 범위 밖이면 false
+  Signal* s = y->sig; if (!s) return false; u32 leaf = 0; i64 lsb = bit; bool part = false; rootSig(s, leaf, lsb, part); Value* v = leafValue(s, leaf); if (v->k != VK::Int || lsb < 0 || lsb >= v->w) return false; o = {s, leaf, (u32)lsb}; return true;
+}
 bool icSameNet(Symbol* y, u32 sbit, IcDrv* d, u32 bit) {
   if (ufP.empty()) {   // 포트 버퍼와 양방향 포트 연결로 이어진 비트는 같은 net이다
     auto join = [](u32 a, u32 b) { a = ufFind(a); b = ufFind(b); ufP[a] = b; };
     for (auto& [p, q] : icPorts) for (auto& x : q->ca->t) if (x.drv) for (u32 i = 0; i < x.w; i++) { auto& s = q->src[x.off + i]; u32 a = ufBit(s.s, s.leaf, s.bit), e = ufBit(x.drv->sig, x.drv->leaf, (u32)x.drv->lsb + i); join(a, e); }
     for (Resolver* r : gElab->resolvers) for (TranLink* t : r->trans) if (t->port) for (u32 i = 0; i < t->w; i++) { u32 a = ufBit(t->a->sig, t->a->leaf, t->al + i), e = ufBit(t->b->sig, t->b->leaf, t->bl + i); join(a, e); } }
-  Signal* s = y->sig; if (!s) return false; u32 leaf = 0; i64 lsb = sbit; while (s->alias) { leaf += s->aLeaf; if (s->aPart) lsb += s->aLsb; s = s->alias; }
-  Value* v = leafValue(s, leaf); if (v->k != VK::Int || lsb < 0 || lsb >= v->w) return false; auto& q = d->src[bit]; u32 a = ufBit(s, leaf, (u32)lsb), e = ufBit(q.s, q.leaf, q.bit); if (ufFind(a) == ufFind(e)) return true;
-  for (auto& x : d->ca->t) if (x.drv && bit >= x.off && bit < x.off + x.w) { e = ufBit(x.drv->sig, x.drv->leaf, (u32)x.drv->lsb + bit - x.off); if (ufFind(a) == ufFind(e)) return true; } return false;
+  StrSrc p; if (!portBit(y, sbit, p)) return false; auto& q = d->src[bit]; return ufFind(ufBit(p.s, p.leaf, p.bit)) == ufFind(ufBit(q.s, q.leaf, q.bit));   // 버퍼의 대상 비트는 위에서 src와 묶었다
 }
 vector<std::pair<IcDrv*, u32>> icFed(Symbol* y, u32 bit) {
-  static std::multimap<std::tuple<Signal*, u32, u32>, std::pair<IcDrv*, u32>> fed; static size_t built = ~(size_t)0;
-  if (built != icPorts.size()) { built = icPorts.size(); fed.clear(); for (auto& [p, d] : icPorts) for (u32 i = 0; i < d->src.size(); i++) fed.insert({std::make_tuple(d->src[i].s, d->src[i].leaf, d->src[i].bit), {d, i}}); }
-  vector<std::pair<IcDrv*, u32>> r; Signal* s = y->sig; if (!s) return r; u32 leaf = 0; i64 lsb = bit; while (s->alias) { leaf += s->aLeaf; if (s->aPart) lsb += s->aLsb; s = s->alias; } if (lsb < 0) return r;
-  auto [a, e] = fed.equal_range(std::make_tuple(s, leaf, (u32)lsb)); for (auto it = a; it != e; ++it) r.push_back(it->second); return r;
+  static std::multimap<std::tuple<Signal*, u32, u32>, std::pair<IcDrv*, u32>> fed;
+  if (fed.empty()) for (auto& [p, d] : icPorts) for (u32 i = 0; i < d->src.size(); i++) fed.insert({std::make_tuple(d->src[i].s, d->src[i].leaf, d->src[i].bit), {d, i}});
+  vector<std::pair<IcDrv*, u32>> r; StrSrc q; if (!portBit(y, bit, q)) return r;
+  auto [a, e] = fed.equal_range(std::make_tuple(q.s, q.leaf, q.bit)); for (auto it = a; it != e; ++it) r.push_back(it->second); return r;
 }
 static bool hasUnsized(const BX* b) { if (b->isConst) return b->unsized; if (b->op != BO::Bin && b->op != BO::Un && b->op != BO::Conv) return false; for (const BX* k : b->k) if (k && hasUnsized(k)) return true; return false; }
 static void caKind(const BX* b, bool& imm, bool& cst) {   // Icarus의 functor 종류를 따라 즉시 전파할 식인지, 상수가 섞였는지 본다
@@ -218,7 +216,6 @@ void Elab::contAssign(Scope* s, BX* l, BX* r, vector<Expr*>* delay, T s0, T s1, 
 }
 
 // ---------------------------------------------------------------- 게이트
-struct StrSrc { Signal* s = nullptr; u32 leaf = 0, bit = 0; };
 struct SwEx : Ex {   // 스위치와 3상태 게이트: 결과는 강도 구간 하나(8비트)
   T k; Ex *d, *c, *c2 = nullptr; int s0, s1; StrSrc src; SwEx(T t, Ex* x, Ex* y, int a, int b) : k(t), d(x), c(y), s0(a), s1(b) { w = 8; }
   Iv data(Frame* f, bool neg) { V2 v = d->ev(f); if (v.b) v = {1, 1}; else if (neg) v.a ^= 1; return mkIv((u32)v.a, (u32)v.b, s0, s1); }
@@ -297,6 +294,7 @@ void Elab::finishNets() {
     for (u32 lf = 0; lf < s->net->size(); lf++) { NetLeaf& L = (*s->net)[lf]; Value* v = leafValue(s, lf); if (v->k != VK::Int) continue; bool ov = false, hz = false, plain = true, hasIv = false; auto ds = L.drv; std::sort(ds.begin(), ds.end(), [](Driver* a, Driver* b) { return a->lsb < b->lsb; }); i64 end = 0; for (Driver* d : ds) { if (d->lsb < end) { ov = true; if (!isNet || k == T::kw_uwire) { err(d->loc, "'%s' is driven by more than one continuous assignment", s->sym ? s->sym->name->c_str() : "variable"); break; } } end = std::max(end, d->lsb + (i64)d->w); if (!d->s0 || !d->s1) hz = true; if (d->s0 != 6 || d->s1 != 6) plain = false; if (d->isIv) hasIv = true; }
       if (!isNet || (!ov && !hz && !special && !L.res && !hasIv)) continue; Resolver* r = L.res ? L.res : (L.res = new Resolver); r->sig = s; r->leaf = lf; r->w = v->w; r->v = v; r->kind = k; if (!plain || hasIv || k == T::kw_supply0 || k == T::kw_supply1 || k == T::kw_trireg) r->plain = false; r->hold = Value::mkX(v->w); for (Driver* d : L.drv) { d->res = r; d->idx = (int)r->d.size(); r->d.push_back(d); r->val.push_back(d->ca && !d->ca->dly && !late.count(d) ? Value::mkZ(d->w) : Value::mkX(d->w)); } resolvers.push_back(r); } }
   for (CaNode* c : cas) { for (auto& d : c->deps) if (d.sig) addDep(d, c); if (c->isInt && !c->isIv && !c->dly && c->t.size() == 1 && c->w <= 64) { CaTarget& t = c->t[0]; if (t.mp || !t.l.v || t.l.part || t.l.leaf || (t.drv && t.drv->res) || t.w != c->w || !t.l.sig->ty->bits()) continue; c->fast = t.l.sig; } }
-  for (CaNode* c : cas) if (c->isIv) if (auto* e = dynamic_cast<SwEx*>(c->rhs)) if (Signal* s = e->src.s; s && s->net && e->src.leaf < s->net->size()) if (Resolver* r = (*s->net)[e->src.leaf].res; r && !r->plain) r->sdep.push_back(c);
-  for (CaNode* c : cas) if (c->ic) { std::unordered_set<Resolver*> seen; for (auto& s : c->ic->src) if (s.s->net && s.leaf < s.s->net->size()) if (Resolver* r = (*s.s->net)[s.leaf].res; r && !r->plain && seen.insert(r).second) r->sdep.push_back(c); }   // 강도만 바뀌어도 옮긴다
+  auto strRes = [](const StrSrc& x) -> Resolver* { if (!x.s || !x.s->net || x.leaf >= x.s->net->size()) return nullptr; Resolver* r = (*x.s->net)[x.leaf].res; return r && !r->plain ? r : nullptr; };   // 강도를 따로 계산하는 resolver: 강도만 바뀌어도 그 비트를 읽는 노드를 깨운다
+  for (CaNode* c : cas) if (c->isIv) if (auto* e = dynamic_cast<SwEx*>(c->rhs)) if (Resolver* r = strRes(e->src)) r->sdep.push_back(c);
+  for (CaNode* c : cas) if (c->ic) for (auto& s : c->ic->src) if ((s.res = strRes(s)) && (s.res->sdep.empty() || s.res->sdep.back() != c)) s.res->sdep.push_back(c);
 }

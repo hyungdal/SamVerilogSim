@@ -3,7 +3,7 @@
 갱신: 2026-12-25 (UTC), 세션 9. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-세션 8까지의 작업은 **`main`**에 있고, 세션 9의 작업(SDF INTERCONNECT)은 브랜치 **`claude/wonderful-bell-txkphc`**에 있다. `main`에 아직 합쳐지지 않았으면 그 브랜치에서 시작한다.
+세션 9까지의 작업은 **`main`**에 있고, 그 뒤의 포트 버퍼 코드 정리(/simplify, 동작은 그대로)는 브랜치 **`claude/cool-mendel-aqi7s3`**에 있다. `main`에 아직 합쳐지지 않았으면 그 브랜치에서 시작한다.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
 2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다). 포트 연결이나 포트 버퍼를 고쳤으면 `exec build/vsim -gspecify -ginterconnect "$@"` 한 줄짜리 래퍼로 `tools/run_ivtest.py --sim 래퍼 .`(정규식을 주면 결과 파일을 덮어쓰지 않고 테스트별 결과를 찍는다)를 돌려 `-gspecify`만 붙인 래퍼의 결과와 같은지 본다(세션 9에서는 같았다)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
@@ -28,7 +28,7 @@ vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다�
 
 ## 아직 stub인 기능 (src/stubs.cpp, 쓰면 컴파일 오류를 낸다)
 randomize(std::randomize 포함), covergroup, clocking, concurrent assertion, DPI, wait_order, `##` 지연, sampled value 함수.
-경고만 내는 것: PATHPULSE$, pulsestyle/showcancelled, SDF의 NETDELAY, RETAIN, TIMINGENV, 펄스 한계와 `-ginterconnect` 없이 읽은 INTERCONNECT·PORT, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환). 작은 제한: randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다. INTERCONNECT는 한 부하 비트에 출발 포트마다 다른 지연을 따로 두지 못하고(마지막 값, 경고), 버퍼가 없는 포트(inout, 이어지지 않은 포트, 식·상수 연결, 바깥에 다른 드라이버가 있는 output, 경로 지연의 목적지 output)가 부하면 `Could not find intermodpath!`라고 한다. VPI로 intermodpath를 보는 테스트는 채점 목록에 없다.
+경고만 내는 것: PATHPULSE$, pulsestyle/showcancelled, SDF의 NETDELAY, RETAIN, TIMINGENV, 펄스 한계와 `-ginterconnect` 없이 읽은 INTERCONNECT·PORT, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환). 작은 제한: randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다. INTERCONNECT는 한 부하 비트에 출발 포트마다 다른 지연을 따로 두지 못하고(마지막 값, 경고), 버퍼가 없는 포트(inout, 이어지지 않은 포트, 식·상수 연결, 바깥에 다른 드라이버가 있는 output, 경로 지연의 목적지 output)가 부하면 `Could not find intermodpath!`라고 한다. VPI로 intermodpath를 보는 테스트는 채점 목록에 없다. `-ginterconnect`에서 output 포트에 이은 스트리밍 연결은 비트 순서가 틀린다(TASKS.md, 아직 고치지 않음).
 
 ## 실패한 접근과 이유
 - `connect()` 전에 컴파일한 함수를 그대로 쓰면 alias가 바뀐 신호를 가리킨다. connect 뒤에 다시 컴파일해야 한다.

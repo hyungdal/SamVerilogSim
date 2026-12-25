@@ -13,7 +13,7 @@ Value* subValue(Signal* s, u32 leaf, const Type* want) {   // 신호 안에서 w
     else { size_t i = 0; while (i + 1 < t->f.size() && t->f[i + 1].off <= leaf) i++; leaf -= t->f[i].off; v = &v->g->v[i]; t = t->f[i].ty; } }
   return v;
 }
-static void rootSig(Signal*& s, u32& leaf, i64& lsb, bool& part) { while (s->alias) { leaf += s->aLeaf; if (s->aPart) { lsb += s->aLsb; part = true; } s = s->alias; } }
+void rootSig(Signal*& s, u32& leaf, i64& lsb, bool& part) { while (s->alias) { leaf += s->aLeaf; if (s->aPart) { lsb += s->aLsb; part = true; } s = s->alias; } }
 
 bool IdxEv::get(Frame* f, i64& o) const {   // x나 z가 있으면 false. 너무 큰 값은 뒤의 계산이 넘치지 않게 자른다
   static constexpr i64 BIG = 1ll << 36;

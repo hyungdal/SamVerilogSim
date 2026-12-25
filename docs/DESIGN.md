@@ -42,9 +42,9 @@
 - 안에서 구동하는 input 포트와, 안에서 구동하지 않으면서 폭이 다른 output 포트는 inout으로 바꾸고 경고한다(23.3.3.1). 폭이 다른 output은 `assignConv`로 확장한다.
 - tranif의 지연은 `TranLink::dly`, 스위치가 읽는 net의 강도만 바뀌어도 `Resolver::sdep`이 스위치를 다시 계산한다.
 - `a <= @(ev) b`는 fork한 스레드가 문장이 실행되는 자리에서 바로 기다리기 시작하고(`Op::Fork`의 fl 2), 이벤트가 나면 NBA 영역에 대입을 예약한다.
-- 포트 버퍼(`-ginterconnect -gspecify`, 32.4.4): input·output 포트를 바깥 net과 합치지 않고 `IcDrv`(연속 대입 노드 `CaNode::ic`, `Elab::icNode`)로 잇는다. 비트마다 값과 강도(`Iv`)를 옮기고 SDF의 INTERCONNECT, PORT 지연(전이 12개, `EDGE` 표)을 둔다. 지연은 받은 값의 전이(전 값 → 새 값)로 고르고, 지연보다 짧은 펄스는 없앤다. 예약한 시각이 바로 지금이면 그 값은 먼저 내보낸다(Icarus의 `vvp_fun_intermodpath`와 같다). 강도만 바뀌면 지연 없이 넘긴다.
+- 포트 버퍼(`-ginterconnect -gspecify`, 32.4.4): input·output 포트를 바깥 net과 합치지 않고 `IcDrv`(연속 대입 노드 `CaNode::ic`, `Elab::icNode`)로 잇는다. 비트마다 값과 강도(`Iv`)를 옮기고 SDF의 INTERCONNECT, PORT 지연(전이 12개, `EDGE` 표)을 둔다. 지연은 받은 값의 전이(전 값 → 새 값)로 고르고, 지연보다 짧은 펄스는 없앤다. 예약한 시각이 바로 지금이면 그 값은 먼저 내보낸다(Icarus의 `vvp_fun_intermodpath`와 같다). 강도만 바뀌면 지연 없이 넘긴다. 예약과 도착(`sched`, `run`)은 경로 지연의 `MpDrv`와 함께 `PendDrv`에 있다. 읽는 비트의 강도를 resolver가 따로 계산하면 그 결과(`Src::res`)를 바로 읽는다.
 - 버퍼를 두는 포트(`connectPort`의 `icOk`): 폭이 같은 4값 벡터로, input은 net 포트에 net·변수나 그 묶음을 이은 것, output은 안에서 구동하고 바깥 조각이 모두 드라이버가 하나뿐인(포트도 아니고 net 지연도 없는) 신호인 것. 나머지(inout, 이어지지 않은 포트, 식·상수 연결, 바깥에 다른 드라이버가 있는 output, 경로 지연의 목적지 output)는 전처럼 합치거나 잇고, SDF가 그 포트를 부르면 `Could not find intermodpath!`라고 한다. 합쳐진 output이 부하로 적히면 그 net이 먹이는 버퍼들에 지연을 준다(`icFed`).
-- INTERCONNECT의 출발 포트가 부하와 같은 net인지는 버퍼와 포트 `TranLink`를 union-find로 묶어 본다(`icSameNet`). 없거나 다른 net이면 경고하고 부하에 그대로 적용한다(32.4.4). 지연은 부하 포트가 있는 모듈의 시간 단위로 맞춘다. 한 부하 비트에 출발 포트마다 다른 지연은 따로 두지 못해 마지막 값을 쓰고 경고한다. 경로 지연 단계가 버퍼 뒤에 붙으면 논리값으로 넘긴다(`attach`의 `q->iv = c->isIv && !c->ic`).
+- INTERCONNECT의 출발 포트가 부하와 같은 net인지는 버퍼와 포트 `TranLink`를 union-find로 묶어 본다(`icSameNet`). 없거나 다른 net이면 경고하고 부하에 그대로 적용한다(32.4.4). 지연은 부하 포트가 있는 모듈의 시간 단위로 맞춘다. 한 부하 비트에 출발 포트마다 다른 지연은 따로 두지 못해 마지막 값을 쓰고 경고한다. 경로 지연 단계가 버퍼 뒤에 붙으면 논리값으로 넘긴다(버퍼의 `CaNode`는 `isIv`가 아니고, `IcDrv::put`이 `mp`가 붙은 대상에는 값만 넣는다). SDF 항목의 계층 이름은 스코프별 이름표(`Sdf::kid`)로 찾는다.
 
 ## 타이밍 체크와 지연 신호 (31장, `tcheck.cpp`)
 표준 문서가 저장소에 없어 [기억]은 31장을 기억으로 적은 것이다.

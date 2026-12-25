@@ -56,6 +56,7 @@ system task
 - [x] SDF TIMINGCHECK (`tools/run_tchk.py --sdf`: 237개 중 200개 통과, 나머지는 HANDOFF의 차이 참고)
 - [x] SDF COND의 상수 표기와 이스케이프 이름, 계층 이름 거부, 구문 오류 뒤 계속 읽기 (sdf_cond_* 5개, sdf_instance_malformed. 남은 3개는 HANDOFF의 차이 참고)
 - [x] SDF INTERCONNECT, PORT: `-ginterconnect`의 포트 버퍼에 비트별 지연 (sdf_interconnect*, sdf_escaped_*, br_gh1248 등 vvp 32개. sdf_interconnect_declared_bit는 HANDOFF의 차이 참고)
+- [ ] `-ginterconnect`의 버그: output 포트에 이은 스트리밍 연결(`.q({<<{a,b}})`)이 그냥 연결 순서로 이어진다(`-ginterconnect` 없이는 맞다). `connectPort`의 output 쪽도 input 쪽처럼 실제 인자의 모양(`ref`나 `Concat`)을 보고 버퍼를 두어야 한다
 - [ ] SDF의 남은 것: 여러 드라이버 net에서 출발 포트마다 다른 INTERCONNECT 지연, inout·식 연결 포트의 부하, NETDELAY, PATHPULSE$와 SDF의 펄스 한계, RETAIN, TIMINGENV
 
 거부해야 할 코드

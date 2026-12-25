@@ -5,29 +5,37 @@
 
 struct DelaySpec { Ex* d[3] = {nullptr, nullptr, nullptr}; int n = 0; Scope* sc = nullptr; bool sg[3] = {false, false, false}; DelaySpec* add = nullptr; };
 struct MpDrv; struct ModPath;   // specify.cpp
-struct IcDrv;
+struct IcDrv; struct Resolver;
 // 전이 번호: 01 10 0z z1 1z z0 0x x1 1x x0 xz zx. 상태 번호: 0, 1, z=2, x=3
 inline constexpr u8 EDGE[4][4] = {{0, 0, 2, 6}, {1, 1, 4, 8}, {5, 3, 5, 11}, {9, 7, 10, 9}};
+inline int st4(V2 v) { return (int)(v.a & 1) | (int)(v.b & 1) << 1; }   // 값의 상태 번호
 struct CaTarget { Loc l; u32 off, w; Driver* drv = nullptr; Lx* lx = nullptr; MpDrv* mp = nullptr; bool two = false; };   // rhs의 [off+:w]를 l에 넣는다. lx: 위치가 바뀌는 좌변
 struct CaNode : Waiter, Runnable {   // 연속 대입 하나
-  // imm: 입력이 바뀌면 큐를 거치지 않고 바로 계산(alias, 연결식, 산술, 비교). late: 상수가 섞여 시각 0에 늦게 전파된다. konst: 입력이 모두 상수
+  // imm: 입력이 바뀌면 큐를 거치지 않고 바로 계산(alias, 연결식, 산술, 비교). late: 상수가 섞여 시각 0에 늦게 전파된다. konst: 입력이 모두 상수. ic: 포트 버퍼의 노드(rhs 없이 IcDrv::recv가 값을 옮긴다. run은 fast보다 이것을 먼저 본다)
   bool imm = false, late = false, konst = false, busy = false;
-  Ex* rhs = nullptr; u32 w = 0; bool isInt = true, queued = false; vector<CaTarget> t; DelaySpec* dly = nullptr; Value last, pend; bool havePend = false; u64 pendId = 0; bool never = true, isIv = false, init = false; Signal* fast = nullptr; vector<Dep> deps; ModPath* mp = nullptr; IcDrv* ic = nullptr;
+  Ex* rhs = nullptr; u32 w = 0; bool isInt = true, queued = false; vector<CaTarget> t; DelaySpec* dly = nullptr; Value last, pend; bool havePend = false; u64 pendId = 0; bool never = true, isIv = false, init = false; Signal* fast = nullptr; IcDrv* ic = nullptr; vector<Dep> deps; ModPath* mp = nullptr;
   void fire() override { if (queued || late) return; if (imm && !busy) { busy = true; run(); busy = false; return; } queued = true; sim.push(this); }
   void run() override; void drive(const u64* v); void delayed(const Value& nv); void early(); void start();
 };
+// 비트마다 내보낸 값(out)과 가는 중인 값(has, at, pend)을 두는 드라이버(MpDrv, IcDrv)의 예약과 도착. D는 b와 put()을 둔다. 같은 시각은 한 번만 예약한다
+template <class D> struct PendDrv : Runnable {
+  vector<u64> times;
+  void sched(u64 at) { for (u64 x : times) if (x == at) return; times.push_back(at); sim.later(this, at - sim.now); }
+  void run() override { auto* d = static_cast<D*>(this); std::erase(times, sim.now); bool ch = false; for (auto& q : d->b) if (q.has && q.at <= sim.now) { q.has = false; if (q.out != q.pend) { q.out = q.pend; ch = true; } } if (ch) d->put(); }
+};
+struct StrSrc { Signal* s = nullptr; u32 leaf = 0, bit = 0; };   // 강도를 읽을 net 비트
 // -ginterconnect의 포트 버퍼(32.4.4): 모듈 포트 하나를 바깥 net과 합치지 않고, 비트마다 값을 강도와 함께 옮긴다(input은 밖에서 안으로, output은 안에서 밖으로).
 // SDF의 INTERCONNECT와 PORT는 load 포트의 버퍼에 지연을 준다. 지연보다 짧은 펄스는 사라진다
-struct IcDrv : Runnable {
-  struct Src { Signal* s = nullptr; u32 leaf = 0, bit = 0; };
-  // in: 받은 값, out: 내보낸 값, pend: at에 내보낼 값(강도 구간 8비트). d: 전이 12개의 지연(없으면 0). from: 지연을 준 source 포트
-  struct B { u8 in = 0x77, out = 0x77, pend = 0x77; bool has = false, set = false; u64 at = 0; u64* d = nullptr; Symbol* from = nullptr; u32 fromBit = 0; };
-  CaNode* ca = nullptr; Symbol* port = nullptr; Scope* inst = nullptr; bool out = false; vector<Src> src; vector<B> b; vector<u64> times;
-  void recv(); void put(); void run() override; void sched(u64 at);
+struct IcDrv : PendDrv<IcDrv> {
+  struct Src : StrSrc { Resolver* res = nullptr; };   // res: 이 비트의 강도를 따로 계산하는 resolver(finishNets가 채운다). 있으면 recv가 그 결과를 바로 읽는다
+  struct Dly { u64 d[12] = {}; Symbol* from = nullptr; u32 fromBit = 0; };   // SDF가 준 전이 12개의 지연과 그 지연의 source 포트
+  // in: 받은 값, out: 내보낸 값, pend: at에 내보낼 값(강도 구간 8비트). d: 지연(SDF가 주지 않았으면 없다)
+  struct B { u8 in = 0x77, out = 0x77, pend = 0x77; bool has = false; u64 at = 0; Dly* d = nullptr; };
+  CaNode* ca = nullptr; vector<Src> src; vector<B> b;
+  void recv(); void put();
 };
 IcDrv* icPort(Symbol* y); bool icSameNet(Symbol* src, u32 sbit, IcDrv* d, u32 bit);   // 포트의 버퍼, source 포트의 비트가 load 비트와 같은 net인지
 vector<std::pair<IcDrv*, u32>> icFed(Symbol* y, u32 bit);   // 버퍼 없이 바깥 net과 합친 포트의 비트를 받는 버퍼들
-struct Resolver;
 struct TranLink : Waiter, Runnable {   // tran 게이트나 포트로 이어진 두 net 구간
   Resolver *a, *b; u32 al, bl, w; Ex* ctl = nullptr; bool port = false, inv = false, res = false, queued = false; DelaySpec* dly = nullptr; int on = 2; int pend = -1; u64 pendId = 0;   // on: 0 꺼짐, 1 켜짐, 2 x
   void fire() override { if (!queued) { queued = true; sim.push(this); } } void run() override; int want(); int state() { return !ctl ? 1 : dly ? on : want(); }
