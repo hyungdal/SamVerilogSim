@@ -27,6 +27,7 @@ struct Sat {
   int fixed(int lit) const { size_t x = (size_t)lit >> 1; return as[x] == 0 ? -1 : (as[x] > 0) != ((lit & 1) != 0); }   // 가정 없이도 정해진 값(모르면 -1). 풀고 있지 않을 때만 쓴다
   void shuffle(const vector<int>& scope, int zero = 0);   // 다음 solve가 다른 답을 찾도록 결정 순서를 섞고 방향을 정한다. zero: 0이면 방향도 난수, 1이면 모두 0 쪽(first가 준 쪽), 2면 큰 값 쪽(first로 먼저 결정하게 한 변수만: top으로 표시한 부호 비트는 0, 나머지는 1)
   void probe(const vector<int>& want, vector<char>& got);   // 전파만으로: want를 차례로 참으로 넣어 보고 충돌하면 거짓으로 둔다(값의 한계를 싸게 구한다). 풀고 있지 않을 때만
+  bool fits(const vector<int>& want);             // 전파만으로: want를 모두 참으로 넣어도 충돌이 없는가(풀리는지는 모른다). 풀고 있지 않을 때만
   void top(int lit) { neg[(size_t)lit >> 1] |= 2; }   // 부호 비트다: shuffle의 '큰 값 쪽'(2)에서 0으로 둔다. first 뒤에 부른다
   void hint(int lit, double p) { size_t x = (size_t)lit >> 1; phase[x] = !(lit & 1); act[x] = inc * p; }   // 다음 solve가 이 변수를 먼저(p가 클수록), lit이 참인 쪽으로 결정하게 한다
   void first(int lit, double p) { size_t x = (size_t)lit >> 1; if (pri[x] < p) { dec[x] = 1; pri[x] = p; act[x] = inc * p; neg[x] = lit & 1; } }   // 게이트의 출력이어도 결정하고, 다른 변수보다 먼저(p가 클수록) 결정한다. shuffle 뒤에도 남는다

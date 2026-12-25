@@ -1,0 +1,4 @@
+up: bad=0 vary=1 wide=1 many=5
+upu: bad=0 vary=1 many=3
+dn: bad=0 vary=1
+q: bad=0

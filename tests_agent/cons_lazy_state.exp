@@ -1,0 +1,7 @@
+limits: bad=0
+pins: bad=0
+sizes: bad=0
+mode: bad=0 unsorted=1
+seed: bad=0 same=1 diff=1
+strict: bad=0 same=1
+half: bad=0

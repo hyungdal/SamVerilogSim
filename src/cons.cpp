@@ -221,7 +221,12 @@ struct CS {
   typedef vector<Lit> Vec;
   static Vec constv(u64 c, size_t w) { Vec r(w); for (size_t k = 0; k < w; k++) r[k] = k < 64 && (c >> k & 1) ? LT : LF; return r; }   // 상수 c의 w비트
   Vec muxv(Lit s, const Vec& t, const Vec& e) { Vec r(t.size()); for (size_t i = 0; i < r.size(); i++) r[i] = Mux(s, t[i], e[i]); return r; }
-  Vec addv(const Vec& a, const Vec& b, Lit c, Vec* cin = nullptr) { Vec s(a.size()); if (cin) cin->resize(a.size()); for (size_t i = 0; i < a.size(); i++) { if (cin) (*cin)[i] = c; Lit x = Xor(a[i], b[i]); s[i] = Xor(x, c); c = Or(And(a[i], b[i]), And(x, c)); } return s; }
+  // 두 난수 값을 더하는 회로의 출력(곱셈, 나눗셈, 뺄셈, 합의 트리도 덧셈으로 만든다). 이런 회로가 든 묶음은 값의 확인을 미루지 않는다(sample의 hardScope):
+  // "x + y == z, z > 180"에서 x의 후보가 막다른 값인지는 전파만으로 드러나지 않는다. 견주기, 같음, 비트 연산, 상수를 더한 값은 한쪽이 정해지면 전파로 따라 나온다
+  vector<Lit> tough;
+  void addTough(const Vec& a, const Vec& b, const Vec& s) { auto open = [](const Vec& v) { for (Lit l : v) if (l > 1) return true; return false; }; if (open(a) && open(b)) for (Lit l : s) if (l > 1) { tough.push_back(l); break; } }
+  Vec addv(const Vec& a, const Vec& b, Lit c, Vec* cin = nullptr) { Vec s = addv1(a, b, c, cin); addTough(a, b, s); return s; }
+  Vec addv1(const Vec& a, const Vec& b, Lit c, Vec* cin = nullptr) { Vec s(a.size()); if (cin) cin->resize(a.size()); for (size_t i = 0; i < a.size(); i++) { if (cin) (*cin)[i] = c; Lit x = Xor(a[i], b[i]); s[i] = Xor(x, c); c = Or(And(a[i], b[i]), And(x, c)); } return s; }
   static Vec notv(Vec a) { for (Lit& l : a) l ^= 1; return a; }
   Vec negv(const Vec& a) { return addv(notv(a), Vec(a.size(), LF), LT); }
   Vec mulv(const Vec& a, const Vec& b) {   // 상수 비트가 많은 쪽으로 곱한다
@@ -246,7 +251,8 @@ struct CS {
     for (size_t i = top; i-- > 0;) {
       t[0] = n[i]; for (size_t j = 0; j < D; j++) t[j + 1] = r[j];
       Lit c = LT; for (size_t j = 0; j <= D; j++) { Lit x = Xor(t[j], nd[j]); s[j] = Xor(x, c); c = Or(And(t[j], nd[j]), And(x, c)); }   // t - d. 올림이 나오면 t >= d
-      q[i] = c; for (size_t j = 0; j < D; j++) r[j] = Mux(c, s[j], t[j]); } }
+      q[i] = c; for (size_t j = 0; j < D; j++) r[j] = Mux(c, s[j], t[j]); }
+    addTough(n, d, q); addTough(n, d, r); }
   void divmod(const Vec& n, const Vec& d, bool sg, Vec& q, Vec& r) {   // 부호가 있으면 크기로 나눈 뒤 부호를 붙인다(몫은 0 쪽으로, 나머지는 피제수의 부호)
     if (!sg) { udivmod(n, d, q, r); return; }
     Lit sn = n.back(), sd = d.back(); Vec uq, ur; udivmod(muxv(sn, negv(n), n), muxv(sd, negv(d), d), uq, ur); q = muxv(Xor(sn, sd), negv(uq), uq); r = muxv(sn, negv(ur), ur); }
@@ -779,10 +785,10 @@ struct CS {
     if (left < 2) return;   // 남은 변수가 하나면 갈라져도 풀이 몇 번을 아낄 뿐이다
     auto iw = whole.find(key); u32 back = 0; if (iw != whole.end()) { if (iw->second.first) { iw->second.first--; return; } back = iw->second.second; whole.erase(iw); }
     vector<int> old = std::move(it->second); scopes.erase(it); vector<SolveVar*> vs; if (im != members.end()) { vs = std::move(im->second); members.erase(im); }
-    prune(old);
+    prune(old); const bool hs = hardScope.erase(key) != 0;
     sat.split(old);
     for (SolveVar* v : vs) { int f = -1; for (u32 i = 0; i < v->w; i++) if (sat.fixed(v->bits[i]) < 0) { if (f < 0) f = (int)i; else sat.link(v->bits[(size_t)f], v->bits[i]); } }
-    for (int x : old) scopes[sat.group(2 * x)].push_back(x);
+    for (int x : old) { int g = sat.group(2 * x); scopes[g].push_back(x); if (hs) hardScope.insert(g); }
     if (!old.empty()) { int k = sat.group(2 * old[0]); if (scopes[k].size() == old.size()) { back = back ? 2 * back : 1; whole[k] = {back, back}; } }
     for (SolveVar* v : vs) { int f = openBit(sat, *v); if (f >= 0) members[sat.group(v->bits[(size_t)f])].push_back(v); } }
   // 값을 고르는 중의 풀이는 오래 끌지 않는다. 변수 하나에 쓰는 conflict가 한도(stop)를 넘으면 hard: 더 뽑아 보지 않고 풀이기가 찾은 답을 쓴다
@@ -827,27 +833,72 @@ struct CS {
     Value c = Value::mkInt(v.w, 0); u64* q = c.words(); u32 n = nW(v.w); for (u32 i = 0; i < n; i++) q[i] = rnd64(); q[n - 1] &= topMask(v.w);
     for (u32 i = 0; i < v.w; i++) { int fx = sat.fixed(v.bits[i]); if (fx >= 0) q[i / 64] = (q[i / 64] & ~(1ull << (i % 64))) | (u64)(fx != 0) << (i % 64); }   // 이미 정해진 비트(x < 1000의 윗자리)는 그 값으로: 헛된 후보가 준다
     return c; }
+#ifndef CONS_LAZY_MIN
+#define CONS_LAZY_MIN 512
+#endif
+  enum { LazyMin = CONS_LAZY_MIN };   // SAT 변수가 이보다 적은 묶음은 범위를 미리 보지 않고 확인도 미루지 않는다: 풀이가 싸서 범위를 보는 전파 64번이 더 든다. 검증용 빌드는 0으로 둔다
   enum { SizeCap = 10000 };   // 위쪽이 열린 크기 제약(size() > 3)이 큰 배열을 만들지 않도록, 크기는 가능한 가장 작은 값과 이 값 사이에서 고른다
   bool pick(SolveVar& v, bool size, bool may) {
     int f = openBit(sat, v); if (f < 0) { fix(v, valOf(v)); return true; }   // 비트가 다 정해졌다
-    int key = sat.group(v.bits[(size_t)f]); bool r = pick1(v, size, may, scopes[key]); if (r) resplit(key); return r; }
-  bool pick1(SolveVar& v, bool size, bool may, vector<int>& scope) {   // may: 후보를 넣어 보는 것부터 어려우면(x % y == k의 x: 약수를 찾아야 한다) 정하지 않고 false. 다른 변수를 먼저 정하면 쉬워진다
-    prune(scope);
-    const u64 budget = v.at ? 500 : 100;   // 정렬된 쪽의 변수(sortedView)는 값이 고른지보다 빨리 정해지는 것이 중요하다
-    focus(v);
-    u64 from = sat.conflicts; hard = false; stop = from + (may ? budget / 5 : budget);
-    for (int t = 0; t < 3 && !hard && !size; t++) { Value c = cand(v); if (tryVal(v, c, scope) == 1) { fix(v, c); return true; } }
-    if (may) { if (hard) return false; stop = from + budget; }
-    Value lo = bound(v, false, scope), hi = bound(v, true, scope);
-    if (size && !hard && hi.a > SizeCap) hi = Value::mkInt(32, std::max<u64>(lo.a, SizeCap));
-    u32 top = 0; for (u32 i = 0; i < v.w; i++) if (bitOf(lo, i) != bitOf(hi, i)) top = i + 1;
-    const bool same = !top;
+    int key = sat.group(v.bits[(size_t)f]); bool lz = false, r = pick1(v, size, may, key, scopes[key], lz); if (r && !lz) resplit(key); return r; }
+  // 확인을 미루는 값 고르기(DESIGN.md "확인 미루기"): 후보를 전파만으로 본 범위 안에서 뽑고, 그 후보가 전파에서 충돌하지 않으면 풀어 보지 않고 굳힌다. 그 묶음의 지난 답은 낡은 것이 되므로(stale) 답을 읽는 길(walk, bound, 묶음 나누기)로 가기 전과 끝에 한 번 풀어 확인한다
+  // 그 확인이 실패하면(전파로는 드러나지 않는 막다른 값을 골랐다) lazyBad: sample이 4를 돌려주고 solveCons가 이 방식을 끄고 처음부터 다시 푼다
+  // 이 방식에서는 값을 고르기 전의 첫 풀이도 미룬다(virgin: 아직 한 번도 풀지 않은 묶음). 사슬처럼 모든 변수가 전파만으로 정해지면 풀이를 한 번도 하지 않는다
+  // 미룬 값이 없는 묶음의 첫 풀이가 실패하면 그것이 진짜 결과다(firstFail: 0은 풀 수 없음, -1은 포기). 미룬 값이 있으면 그 값 탓일 수 있으니 한도를 낮게 두고, 실패하면 다시 푼다
+  bool lazy = false, lazyBad = false; int firstFail = 1; std::unordered_set<int> stale, virgin, hardScope;   // hardScope: tough 회로가 든 묶음(나뉘면 그 조각들도)
+  // 같은 문제도 처음 고른 결정 순서에 따라 conflict 수가 수십 배 다르다(x % y == k: 보통 수백, 가끔 2만). 한도를 작게 시작해, 넘으면 순서를 새로 섞고 한도를 두 배로 늘려 다시 푼다(배운 절은 남는다)
+  // 준비된 합이 든 묶음(big)은 처음부터 큰 값 쪽으로 결정한다: 구간의 절 덕에 충돌 없이 풀린다. cap: 한도가 이것을 넘으면 그만둔다(-1). 0이면 풀이기의 한도까지
+  int firstSolve(const vector<int>& scope, bool big, u64 cap, bool keep = false) {   // keep: 첫 시도는 섞지 않고 지난 답의 방향 그대로 푼다
+    u64 lim = sat.limit; int r = -1;
+    for (u64 l = 500; r < 0; l *= 2) { if (cap && l > cap) break; if (!keep || l > 500) sat.shuffle(scope, l == 500 && big ? 2 : l == 1000); sat.limit = std::min(l, lim); r = sat.solve({}, scope); if (l >= lim) break; }
+    sat.limit = lim; return r; }
+  bool fresh(int key, vector<int>& scope) {   // 낡았거나 풀린 적 없는 묶음을 풀어 답을 새로 둔다. 풀리지 않으면(한도를 넘겨도) false
+    bool first = virgin.erase(key) != 0, dirty = stale.erase(key) != 0;
+    if (dirty) prune(scope);   // 미룬 값이 없는 묶음의 첫 풀이는 전과 똑같이 한다(정해진 변수를 빼면 섞는 난수가 달라진다)
+    if (scope.empty() || !sat.ok) return sat.ok;   // 변수가 다 정해졌다: 전파가 충돌 없이 끝났으니 그것이 답이다
+    int r = firstSolve(scope, false, dirty ? 500 : 0, !first); if (r != 1 && !dirty) firstFail = r;
+    return r == 1; }
+  bool passes(const SolveVar& v, const Value& c) {   // v == c를 넣고 전파해도 충돌이 없다
+    vector<int> want; for (u32 i = v.w; i-- > 0;) want.push_back(bitOf(c, i) ? v.bits[i] : v.bits[i] ^ 1);
+    return sat.fits(want); }
+  // 전파만으로 본 v의 가장 작은 값과 큰 값(Sat::probe). 해는 모두 그 사이에 있다(사이의 값이 다 해인 것은 아니다). 풀이를 하지 않아 bound보다 훨씬 싸다
+  void span(const SolveVar& v, Value& lo, Value& hi) {
+    vector<int> want(v.w); vector<char> got;
+    for (int mx = 0; mx < 2; mx++) {
+      Value& r = mx ? hi : lo; r = Value::mkInt(v.w, 0);
+      auto one = [&](u32 i) { return (mx != 0) != (v.ty->sg && i + 1 == v.w); };
+      for (u32 k = 0; k < v.w; k++) { u32 i = v.w - 1 - k; want[k] = one(i) ? v.bits[i] : v.bits[i] ^ 1; }
+      sat.probe(want, got);
+      for (u32 k = 0; k < v.w; k++) { u32 i = v.w - 1 - k; if (got[k] ? one(i) : !one(i)) setBit(r, i); } } }
+  bool agrees(const SolveVar& v, const Value& c) { for (u32 i = 0; i < v.w; i++) { int fx = sat.fixed(v.bits[i]); if (fx >= 0 && (fx != 0) != bitOf(c, i)) return false; } return true; }   // 이미 정해진 비트와 어긋나지 않는다
+  bool pick1(SolveVar& v, bool size, bool may, int key, vector<int>& scope, bool& lz) {   // may: 후보를 넣어 보는 것부터 어려우면(x % y == k의 x: 약수를 찾아야 한다) 정하지 않고 false. 다른 변수를 먼저 정하면 쉬워진다. lz: 확인을 미루고 굳혔다(묶음을 나누지 않는다)
+    Value lo, hi;
     auto draw = [&] {
         // [lo, hi]에서 고른다. 64비트가 넘으면 lo와 hi가 같은 윗부분만 맞춘다
       Value c = Value::mkInt(v.w, 0);
       if (v.w <= 64) { u64 bias = v.ty->sg ? 1ull << (v.w - 1) : 0, a = lo.a ^ bias, z = hi.a ^ bias, span = z - a + 1, r = rnd64(); c.a = ((span ? a + r % span : r) ^ bias) & maskW(v.w); }
       else { bool diff = false; for (u32 i = v.w; i-- > 0;) { diff = diff || bitOf(lo, i) != bitOf(hi, i); if (diff ? rnd64() & 1 : bitOf(lo, i)) setBit(c, i); } }
       return c; };
+    // 확인 미루기: 전파만으로 범위를 보고(span) 후보를 그 안에서 뽑아, 전파에서 충돌하지 않으면 풀지 않고 굳힌다. 해는 모두 그 범위 안에 있으므로 뽑히는 분포는 전 범위에서 뽑을 때와 같고 헛된 후보만 준다
+    // 범위가 "정해지지 않은 비트의 모든 값"보다 좁지 않으면 전처럼 그 비트를 고르게 뽑는다(cand). 범위가 넓은 사슬(a[i] >= a[i-1], 32비트)은 이웃이 굳어도 윗자리가 정해지지 않아 전 범위의 후보가 거의 다 실패했다
+    bool tried = false;   // 미루는 후보 셋이 전파에서 충돌했다: 풀이로 넣어 보는 후보 셋은 건너뛴다
+    if (lazy && !size && !v.cyc && scope.size() >= LazyMin && !hardScope.count(key)) {
+      u32 fr = 0; for (u32 i = 0; i < v.w; i++) fr += sat.fixed(v.bits[i]) < 0;
+      span(v, lo, hi); bool narrow = true;
+      if (v.w <= 64) { u64 bias = v.ty->sg ? 1ull << (v.w - 1) : 0, sp = (hi.a ^ bias) - (lo.a ^ bias) + 1; narrow = sp && (fr >= 64 || sp < 1ull << fr); }
+      for (int t = 0, n = 0; t < 3 && n < 24; n++) { Value c = narrow ? draw() : cand(v); if (narrow && !agrees(v, c)) continue; t++; if (passes(v, c)) { fix(v, c); stale.insert(key); lz = true; if (!sat.ok) lazyBad = true; return true; } }
+      tried = true; }
+    if ((stale.count(key) || virgin.count(key)) && !fresh(key, scope)) { lazyBad = true; return true; }
+    prune(scope);
+    const u64 budget = v.at ? 500 : 100;   // 정렬된 쪽의 변수(sortedView)는 값이 고른지보다 빨리 정해지는 것이 중요하다
+    focus(v);
+    u64 from = sat.conflicts; hard = false; stop = from + (may ? budget / 5 : budget);
+    for (int t = 0; t < 3 && !hard && !size && !tried; t++) { Value c = cand(v); if (tryVal(v, c, scope) == 1) { fix(v, c); return true; } }
+    if (may) { if (hard) return false; stop = from + budget; }
+    lo = bound(v, false, scope); hi = bound(v, true, scope);
+    if (size && !hard && hi.a > SizeCap) hi = Value::mkInt(32, std::max<u64>(lo.a, SizeCap));
+    u32 top = 0; for (u32 i = 0; i < v.w; i++) if (bitOf(lo, i) != bitOf(hi, i)) top = i + 1;
+    const bool same = !top;
     for (int t = 0; t < 8 && !same && !hard; t++) { Value c = draw(); if (tryVal(v, c, scope) == 1) { fix(v, c); return true; } }
     if (!same && !hard && !size && near(v, draw(), top, scope, lo, hi)) return true;   // 구간 안에서도 드물면 토막을 골라 그 안에서 정한다
     if (size && !hard && tryVal(v, lo, scope) == 1) { fix(v, lo); return true; }   // 크기는 가장 작은 값으로
@@ -989,17 +1040,20 @@ struct CS {
     static const bool nodeOff = getenv("VSIM_CONS_NONODE") != nullptr;   // 검증용: 합의 마디를 먼저 굳히지 않는다(전의 방식)
     const bool nf = !sizing && !only && befores.empty() && svars.empty() && !canSort && !nodeOff;
     std::unordered_set<int> big; if (nf) prepAll();   // big: 준비된 합이 든 묶음
+    lazy = lazy && !sizing && !only && befores.empty() && svars.empty() && !canSort && nprep.empty();
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
     for (int r : nprep) { Lit l = openLit(r); if (l >= 0) big.insert(sat.group(l)); }
     for (SolveVar& v : vars) if (!v.bits.empty()) members[sat.group(v.bits[0])].push_back(&v);
     for (SolveVar& v : svars) members[sat.group(v.bits[0])].push_back(&v);
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) members[sat.group(a.sz.bits[0])].push_back(&a.sz);
     if (sizing) for (SolveVar* v : order) need.insert(sat.group(v->bits[0]));
+    const bool lateFirst = lazy && cycs.empty() && softs.empty() && dists.empty();   // 첫 풀이의 답을 읽는 것(prefer)이 없으면 첫 풀이도 미룬다
+    if (lazy) for (Lit l : tough) if (sat.fixed(l) < 0) hardScope.insert(sat.group(l));
     for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) {
-      // 준비된 합이 든 묶음(big)은 처음부터 큰 값 쪽으로 결정한다: 구간의 절 덕에 충돌 없이 풀린다
-      // 같은 문제도 처음 고른 결정 순서에 따라 conflict 수가 수십 배 다르다(x % y == k: 보통 수백, 가끔 2만). 한도를 작게 시작해, 넘으면 순서를 새로 섞고 한도를 두 배로 늘려 다시 푼다(배운 절은 남는다)
-      u64 lim = sat.limit; int r = -1; for (u64 l = 500; r < 0; l *= 2) { if (canSort && l > 4000) { sat.limit = lim; return 3; } sat.shuffle(s.second, l == 500 && big.count(s.first) ? 2 : l == 1000); sat.limit = std::min(l, lim); r = sat.solve({}, s.second); if (l >= lim) break; }
-      sat.limit = lim; if (r != 1) return r; }
+      if (lateFirst) { virgin.insert(s.first); continue; }
+      int r = firstSolve(s.second, big.count(s.first) != 0, canSort ? 4000 : 0); if (r < 0 && canSort) return 3;
+      if (r != 1) return r; }
+    auto bad = [&] { return firstFail != 1 ? firstFail : 4; };   // 미룬 확인이 실패했을 때 돌려줄 값
     mix(order);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다
     if (!idxVars.empty()) std::stable_partition(order.begin(), order.end(), [&](const SolveVar* v) { return idxVars.count(v) != 0; });
@@ -1009,8 +1063,9 @@ struct CS {
     auto sorted = [&] { for (SolveVar* v : sv) pick(*v, false, false); sv.clear(); };
     if (only) { std::unordered_set<const SolveVar*> keep(only->begin(), only->end()); order.erase(std::remove_if(order.begin(), order.end(), [&](SolveVar* v) { return !keep.count(v); }), order.end()); }
     vector<SolveVar*> late; bool may = !sizing && befores.empty() && order.size() > 1;   // 순서가 정해져 있으면(solve before, randc) 미루지 않는다
-    size_t tried = 0; for (SolveVar* v : order) { if (nf && !v->cyc && !v->solved) nodeFirstFor(*v); tried++; if (!pick(*v, sizing, may && !v->cyc)) { late.push_back(v); if (late.size() >= 3 && 2 * late.size() >= tried) { if (canSort) return 3; sorted(); } } }
-    if (!late.empty()) sorted(); for (SolveVar* v : late) pick(*v, sizing, false);
+    size_t tried = 0; for (SolveVar* v : order) { if (nf && !v->cyc && !v->solved) nodeFirstFor(*v); tried++; if (!pick(*v, sizing, may && !v->cyc)) { late.push_back(v); if (late.size() >= 3 && 2 * late.size() >= tried) { if (canSort) return 3; sorted(); } } if (lazyBad) return bad(); }
+    if (!late.empty()) sorted(); for (SolveVar* v : late) { pick(*v, sizing, false); if (lazyBad) return bad(); }
+    while (!stale.empty() || !virgin.empty()) { int k = stale.empty() ? *virgin.begin() : *stale.begin(); if (!fresh(k, scopes[k])) return bad(); }   // 확인을 미룬 묶음과 아직 풀지 않은 묶음을 한 번씩 푼다
     if (sizing) for (SolveArr& a : arrs) if (a.pend) { a.sized = true; a.n = a.sz.solved ? (u32)a.sz.out.a : (u32)a.at->g->size(); }   // 크기를 쓴 제약이 모두 미뤄졌으면 지금 크기로 굳힌다
     return sat.ok ? 1 : 0; }
 };
@@ -1035,8 +1090,11 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
   if (held) for (const SolveVar& h : *held) for (SolveVar& v : vars) if (v.at == h.at && v.lsb == h.lsb && v.w == h.w) { v.pre = v.solved = true; v.out = h.out; v.newCyc = h.newCyc; poked.put(v); break; }   // 앞선 호출(배열의 크기를 정하기 전)에서 먼저 정한 변수
   static const bool sortedFirst = getenv("VSIM_CONS_SORTED") != nullptr;   // 검증용: unique와 합의 정렬된 쪽을 처음부터 쓴다(작은 제약은 어려워지지 않아 켜지지 않는다. tools/fuzz_cons.py --uq를 이렇게도 돌린다)
   bool sorted = sortedFirst;
+  static const bool lazyOn = getenv("VSIM_CONS_NOLAZY") == nullptr;   // 검증용: 확인을 미루지 않는다(전의 방식)
+  bool lazy = lazyOn;
   for (int pass = 0;; pass++) {   // 원소를 이미 본 배열의 크기가 뒤에서 난수로 쓰이면(redo) 그 배열을 미루도록 하고 처음부터 다시 편다
-    CS s(vars, arrs, rng); const CItem* bad = nullptr; bool sizing = false; s.useSorted = sorted;
+    const u64 rng0 = *rng;   // 미룬 확인이 실패하면 난수 상태를 이 자리로 되돌리고 미루지 않고 다시 푼다: 그 결과는 처음부터 미루지 않은 것과 같다
+    CS s(vars, arrs, rng); const CItem* bad = nullptr; bool sizing = false; s.useSorted = sorted; s.lazy = lazy;
     Memo* memo = memoFor(uses, pass, vars, arrs); if (memo) s.sat.begin(&memo->tape);
     for (const ConsUse& u : uses) {
       Frame* f = u.f ? u.f : newFrame(u.p->fi, nullptr, u.self); s.p = u.p; s.f = f; s.grp = u.f ? 0 : u.rank + 1;
@@ -1058,6 +1116,7 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
       if (all) s.sat.addClause(cl); }
     if (r == 1) r = bad || !s.sat.ok ? 0 : s.sample(sizing);
     if (r == 3) { sorted = true; for (SolveVar& v : vars) if (!v.pre) v.solved = false; continue; }   // unique와 합이 빠듯하다: 정렬된 쪽을 두고 다시 편다(sortedView)
+    if (r == 4) { lazy = false; *rng = rng0; for (SolveVar& v : vars) if (!v.pre) v.solved = false; continue; }   // 확인을 미룬 값이 막다른 길이었다: 미루지 않고 다시 푼다
     if (r == 1 && sizing && held) {   // 크기가 바뀔 배열 안의 변수는 자리가 달라지므로 넘기지 않는다(크기를 정한 뒤 다시 정한다)
       held->clear(); std::unordered_set<const Value*> moved; bool any = false; for (SolveVar& v : vars) any = any || v.pre;
       if (any) for (SolveArr& a : arrs) if (a.sized) valuesIn(a.at, moved);

@@ -1,0 +1,7 @@
+one: bad=0
+fit: bad=0
+ends: bad=0
+bit1: bad=0
+w64: bad=0 cross=1
+w100: bad=0
+few: bad=0

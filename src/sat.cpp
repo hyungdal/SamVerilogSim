@@ -63,6 +63,12 @@ void Sat::probe(const vector<int>& want, vector<char>& got) {
     got[i] = 0; }
   cancel(0, false, false);
 }
+bool Sat::fits(const vector<int>& want) {
+  if (cmp) diverge(); if (!ok) return false;
+  lim.push_back((int)trail.size()); bool good = true;
+  for (int l : want) { if (v(l) > 0) continue; if (v(l) < 0) { good = false; break; } enqueue(l, -1); }
+  good = good && propagate() < 0; cancel(0, false, false); return good;
+}
 int Sat::root(int x) { while (uf[(size_t)x] != x) { uf[(size_t)x] = uf[(size_t)uf[(size_t)x]]; x = uf[(size_t)x]; } return x; }
 void Sat::join(int a, int b) { a = root(a >> 1); b = root(b >> 1); if (a != b) uf[(size_t)a] = b; }
 void Sat::link(int a, int b) { if (tape) { int p[2] = {a, b}; if (tap(-1, p, 2)) return; } join(a, b); }

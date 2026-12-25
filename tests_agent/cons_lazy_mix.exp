@@ -1,0 +1,9 @@
+soft: bad=0 kept=3
+dist: bad=0 both=1
+cyc: bad=0 full=1
+idx: bad=0
+objs: bad=0
+uniq: bad=0
+fn: bad=0
+arith: bad=0
+sparse: bad=0 several=1

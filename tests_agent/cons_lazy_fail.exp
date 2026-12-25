@@ -1,0 +1,10 @@
+WARNING: tests_agent/cons_lazy_fail.sv:49: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_lazy_fail.sv:50: randomize() failed: the constraints cannot be satisfied together
+chain: bad=0 fails=2 kept=1
+WARNING: tests_agent/cons_lazy_fail.sv:61: randomize() failed: the constraints cannot be satisfied together
+cross: bad=0 fails=1
+WARNING: tests_agent/cons_lazy_fail.sv:65: randomize() failed: the constraint at tests_agent/cons_lazy_fail.sv:21 cannot be satisfied
+pigeon: bad=0 fails=1
+WARNING: tests_agent/cons_lazy_fail.sv:72: randomize() failed: the constraints cannot be satisfied together
+sum: bad=0 fails=1
+div: bad=0

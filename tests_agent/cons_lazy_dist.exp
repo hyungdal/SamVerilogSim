@@ -1,0 +1,8 @@
+w64 0: bad=0 even=1
+w64 1: bad=0 even=1
+w64 2: bad=0 even=1
+w32 0: bad=0 even=1
+w32 1: bad=0 even=1
+signed: bad=0 even=1
+first: bad=0 even=1
+two: bad=0 pairs=10
