@@ -1,0 +1,7 @@
+WARNING: tests_agent/cons_usum_big.sv:18: randomize() failed: the constraints cannot be satisfied together
+48 x 8 bits PASS
+WARNING: tests_agent/cons_usum_big.sv:22: randomize() failed: the constraints cannot be satisfied together
+64 x 6 bits PASS
+WARNING: tests_agent/cons_usum_big.sv:27: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_usum_big.sv:28: randomize() failed: the constraints cannot be satisfied together
+70 x 7 bits PASS

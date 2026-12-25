@@ -1,0 +1,11 @@
+WARNING: tests_agent/cons_usum_signed.sv:41: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_usum_signed.sv:43: randomize() failed: the constraints cannot be satisfied together
+signed bytes PASS
+WARNING: tests_agent/cons_usum_signed.sv:51: randomize() failed: the constraints cannot be satisfied together
+signed bytes summed unsigned PASS
+4-bit signed, own width PASS
+WARNING: tests_agent/cons_usum_signed.sv:63: randomize() failed: the constraints cannot be satisfied together
+shortint PASS
+WARNING: tests_agent/cons_usum_signed.sv:72: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_usum_signed.sv:73: randomize() failed: the constraint at tests_agent/cons_usum_signed.sv:31 cannot be satisfied
+signed and unsigned sums together PASS

@@ -1,0 +1,11 @@
+hand-written sum PASS
+WARNING: tests_agent/cons_usum_mix.sv:61: randomize() failed: the constraints cannot be satisfied together
+two sums PASS
+order and range PASS
+WARNING: tests_agent/cons_usum_mix.sv:81: randomize() failed: the constraints cannot be satisfied together
+soft, dist, with PASS
+unique wider than the sum PASS
+sum of an expression PASS
+WARNING: tests_agent/cons_usum_mix.sv:98: randomize() failed: the constraints cannot be satisfied together
+std::randomize PASS
+queue with a size constraint PASS

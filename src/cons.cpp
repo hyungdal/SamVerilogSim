@@ -4,6 +4,7 @@
 //  - 의존하는 식만 lower.cpp와 같은 폭·부호 규칙으로 비트 단위 논리식으로 펴서 SAT 풀이기(sat.cpp)에 넣는다.
 //  - 난수 변수는 저장된 자리(Value*)로 알아본다. 좌변으로 내린 식(Lx)이 가리키는 자리가 난수 변수면 그 SAT 변수를 쓴다.
 //  - 값은 변수마다 고른다: 형의 범위에서 고른 후보가 제약에 맞는지 SAT으로 묻고, 안 맞으면 가능한 최소·최대 사이에서 다시 고른다.
+#include <deque>
 #include "cons.h"
 #include "sat.h"
 #include <queue>
@@ -268,6 +269,8 @@ struct CS {
   // sum()의 덧셈 트리: 마디(둘을 더한 값)의 비트와 부모. rleaf: 난수 변수가 든 원소가 처음 들어간 마디
   struct RNode { Vec bits; int up, kid[2]; }; vector<RNode> rnodes; std::unordered_map<const SolveVar*, vector<std::pair<int, int>>> rleaf;   // kid: 자식 마디. 원소면 -1 - (rterms의 자리)
   vector<Vec> rterms;
+  struct USet { vector<Vec> leaf; Lit on; vector<Vec> d[2]; vector<SolveVar*> sv[2]; }; vector<USet> usets;   // unique 하나: 원소의 비트, "서로 다르다"의 리터럴, 정렬된 쪽의 d(부호 없는 순서, 부호 있는 순서)
+  struct SumRec { vector<Vec> terms; Vec root; u32 W; vector<std::pair<Lit, double>> pend; }; vector<SumRec> sums; double pbase = 0; bool noRec = false;   // 합(항이 넷 이상인 덧셈 트리)마다: 항, 결과, 폭, 미뤄 둔 마디의 결정 순서(sortedView가 쓰거나 버린다). pbase: fold가 매기는 순서에 더하는 값, noRec: 이 fold는 적지 않는다
   // v의 값을 정하는 동안의 결정 순서: v의 부모 마디, 그 형제 가지 전체, 한 단 위의 마디, 그 형제 가지, …. v가 지난 답과 달라진 만큼을 가까운 형제부터 받아 보고, 못 받으면 한 단 위로 넘긴다
   // 결정 순서가 트리의 고정된 순서면 형제 가지가 한참 뒤에야 결정돼, 충돌 하나마다 그 사이의 결정 수천 개를 되돌렸다 다시 한다(1024개에서 호출당 27초 → 3초)
   void focus(const SolveVar& v) {
@@ -474,8 +477,8 @@ struct CS {
     // 원소를 차례로 잇지 않고 둘씩 묶어 올라간다(연산이 모두 결합법칙을 따르므로 값은 같다). 일렬로 더하면 부분합의 폭이 단마다 한 비트씩 늘고 한 원소의 값이 끝까지 퍼지는 데 원소 수만큼의 단을 지난다
     auto op = [&](vector<Lit>& a, const vector<Lit>& c) { switch (kind) { case 0: a = addv(a, c, LF); break; case 1: a = mulv(a, c); break; default: for (u32 i = 0; i < W; i++) a[i] = kind == 2 ? And(a[i], c[i]) : kind == 3 ? Or(a[i], c[i]) : Xor(a[i], c[i]); break; } };
     size_t nterm = ts.size(); vector<int> id(nterm, -1), par(nterm, -1);   // id: 지금 ts[i]의 마디(-1이면 아직 원소 그대로), par: 원소가 처음 들어간 마디
-    auto pos = [&](size_t start, u32 lv, u32 k) { return 1e9 * (1 - (((double)start + 1) * 64 - 2 * lv - (double)(k + 1) / 64) / ((double)nterm * 64 + 64)); };   // 뿌리부터, 왼쪽 가지부터, 마디 다음에 바로 그 자식(깊이 우선). 한 마디 안에서는 윗자리부터
-    size_t rbase = rterms.size();
+    auto pos = [&](size_t start, u32 lv, u32 k) { return pbase + 1e9 * (1 - (((double)start + 1) * 64 - 2 * lv - (double)(k + 1) / 64) / ((double)nterm * 64 + 64)); };   // 뿌리부터, 왼쪽 가지부터, 마디 다음에 바로 그 자식(깊이 우선). 한 마디 안에서는 윗자리부터
+    size_t rbase = rterms.size(); SumRec* sr = nullptr; if (kind == 0 && nterm >= 4 && !noRec) { sums.push_back({ts, {}, W, {}}); sr = &sums.back(); }
     if (kind == 0 && nterm > 1) for (size_t j = 0; j < nterm; j++) { for (u32 k = 0; k < W; k++) if (ts[j][k] > 1) sat.first(ts[j][k], pos(j, 0, k)); rterms.push_back(ts[j]); }
     for (u32 lv = 1; ts.size() > 1; lv++) {
       size_t n = 0;
@@ -485,12 +488,54 @@ struct CS {
           if (kind == 0) {
             int nid = (int)rnodes.size(); rnodes.push_back({{}, -1, {0, 0}});
             for (size_t j = i; j <= i + 1; j++) { if (id[j] >= 0) { rnodes[(size_t)id[j]].up = nid; rnodes[(size_t)nid].kid[j - i] = id[j]; } else { par[j << (lv - 1)] = nid; rnodes[(size_t)nid].kid[j - i] = -1 - (int)(rbase + (j << (lv - 1))); } }
-            for (u32 k = 0; k < W; k++) if (ts[i][k] > 1) { rnodes.back().bits.push_back(ts[i][k]); sat.first(ts[i][k], pos(i << (lv - 1), lv, k)); }
+            for (u32 k = 0; k < W; k++) if (ts[i][k] > 1) { rnodes.back().bits.push_back(ts[i][k]); if (sr) sr->pend.push_back({ts[i][k], pos(i << (lv - 1), lv, k)}); else sat.first(ts[i][k], pos(i << (lv - 1), lv, k)); }
             id[i] = nid; } }
         if (n != i) { ts[n] = std::move(ts[i]); id[n] = id[i]; } n++; }
       ts.resize(n); }
     for (size_t j = 0; j < nterm; j++) if (par[j] >= 0) for (const SolveVar* v : tv[j]) rleaf[v].push_back({par[j], -1 - (int)(rbase + j)});
+    if (sr && !ts.empty()) sr->root = ts[0];
   }
+  // unique인 값들을 모두 더한 합(DESIGN.md "unique와 합"): 둘씩 다르다는 절만으로는 "서로 다른 n개의 합은 0+1+…+(n-1) 이상"을 풀이기가 세어서 알아내야 해서, 합이 그 근처면 conflict가 수십만이다
+  // 그래서 값을 크기순으로 늘어놓은 s[0] < s[1] < …를 따로 두고 s[j] = j + d[j](d는 줄어들지 않는다)로 쓴다. 합은 순서와 무관하므로 Σa = Σd + n(n-1)/2다. 가장 작은 합은 d가 모두 0인 해라서 바로 나온다
+  // a와 s는 "a[i]는 어느 s[j]와 같다", "s[j]는 어느 a[i]와 같다"로 잇는다. 더한 것은 모두 unique의 리터럴(on)이 참일 때만 건다(조건 아래의 unique)
+  void sortedView() {
+    std::unordered_map<Lit, std::pair<size_t, size_t>> at0;
+    for (size_t g = 0; g < usets.size(); g++) for (size_t i = 0; i < usets[g].leaf.size(); i++) at0.emplace(usets[g].leaf[i][0], std::make_pair(g, i));
+    struct M { bool ok; size_t g; bool bias; }; vector<M> ms; vector<int> mode(usets.size(), 0);   // mode: 그 unique의 합들이 쓴 순서(1: 부호 없는 순서, 2: 부호 있는 순서)
+    for (size_t q = 0; q < sums.size(); q++) {
+      SumRec& sr = sums[q]; bool ok = !sr.terms.empty() && sr.W <= 64; size_t g = 0; vector<char> hit; int sg = -1;   // sg: 항이 원소를 부호 확장한 것인가(-1: 폭이 같아 어느 쪽이든 같다)
+      for (size_t t = 0; t < sr.terms.size() && ok; t++) {
+        auto it = at0.find(sr.terms[t][0]); if (it == at0.end() || (t && it->second.first != g)) { ok = false; break; }
+        g = it->second.first; const Vec& lf = usets[g].leaf[it->second.second]; if (hit.empty()) hit.assign(usets[g].leaf.size(), 0);
+        if (hit[it->second.second]++ || lf.size() > sr.W) { ok = false; break; }
+        for (size_t k = 0; k < sr.W && ok; k++) { Lit l = sr.terms[t][k]; if (k < lf.size()) ok = l == lf[k]; else { int e = l == LF ? 0 : l == lf.back() ? 1 : 2; if (e == 2 || (sg >= 0 && sg != e)) ok = false; sg = e; } } }
+      if (ok) ok = sr.terms.size() == usets[g].leaf.size();
+      u64 n = sr.terms.size(), w = ok ? usets[g].leaf[0].size() : 0;
+      if (ok && n * n * w > (1u << 21)) ok = false;   // 잇는 데 n*n*w개의 게이트가 든다
+      ms.push_back({ok, g, sg == 1}); if (ok) mode[g] |= sg == 1 ? 2 : 1; }
+    // 한 unique에 부호 있는 합과 부호 없는 합이 함께 걸리면 정렬된 쪽을 쓰지 않는다: 두 순서의 d를 따로 결정하면 서로 맞는지를(음수인 원소의 수) 풀이기가 찾아야 해서 훨씬 느리다
+    for (size_t q = 0; q < sums.size(); q++) {
+      SumRec& sr = sums[q]; bool ok = ms[q].ok && mode[ms[q].g] != 3; size_t g = ms[q].g; u64 n = sr.terms.size(), w = ok ? usets[g].leaf[0].size() : 0;
+      if (ok && !useSorted) { canSort = true; ok = false; }   // 먼저 정렬된 쪽 없이 풀어 본다. 어려우면 sample이 3을 돌려주고 solveCons가 켜서 다시 편다
+      if (!ok) { for (auto& p : sr.pend) sat.first(p.first, p.second); continue; }   // 보통의 합: 마디를 먼저 결정한다. 정렬된 쪽이 있으면 원래 트리의 마디는 따라 정해지게 둔다(먼저 결정하면 고른 값들의 부분합 문제가 된다)
+      USet& us = usets[g]; Lit off = us.on ^ 1; bool bias = ms[q].bias; vector<Vec>& d = us.d[bias];
+      auto kv = [&](u64 c, u64 ww) { Vec r(ww); for (u64 k = 0; k < ww; k++) r[k] = k < 64 && (c >> k & 1) ? LT : LF; return r; };
+      if (d.empty()) {
+        d.assign(n, Vec(w)); for (Vec& x : d) for (Lit& l : x) l = sat.newVar();
+        u64 top = w >= 64 ? ~0ull : (1ull << w) - 1; vector<Vec> sv(n);
+        for (u64 j = 0; j < n; j++) {
+          if (j + 1 < n) sat.add({off, ltv(d[j + 1], d[j], false) ^ 1}); else sat.add({off, ltv(kv(top - (n - 1), w), d[j], false) ^ 1});
+          sv[j] = addv(d[j], kv(j, w), LF); if (bias) sv[j].back() ^= 1;   // 부호가 있으면 가장 작은 값(-2^(w-1))에서 센다
+          svars.emplace_back(); SolveVar& v = svars.back(); v.w = (u32)w; v.ty = tyBit; v.bits = d[j]; us.sv[bias].push_back(&v); }
+        vector<Vec> e(n, Vec(n)); for (u64 i = 0; i < n; i++) for (u64 j = 0; j < n; j++) e[i][j] = eqv(us.leaf[i], sv[j]);
+        for (u64 i = 0; i < n; i++) { Vec c = e[i]; c.push_back(off); sat.addClause(c); c.assign(1, off); for (u64 j = 0; j < n; j++) c.push_back(e[j][i]); sat.addClause(c); } }
+      vector<Vec> ts(n); vector<vector<const SolveVar*>> tv(n); for (u64 j = 0; j < n; j++) { ts[j] = d[j]; ts[j].resize(sr.W, LF); tv[j].push_back(us.sv[bias][j]); }
+      Vec root = sr.root; u32 W = sr.W; pbase = 1e9; noRec = true; fold(ts, tv, W, 0); pbase = 0; noRec = false;   // sr은 여기서부터 쓰지 않는다
+      u64 c0 = n * (n - 1) / 2; if (bias) c0 -= n << (w - 1);
+      Vec tot = addv(ts[0], kv(c0, W), LF);
+      for (u32 k = 0; k < W; k++) sat.add({off, Xor(tot[k], root[k]) ^ 1}); } }
+  bool useSorted = false, canSort = false;   // useSorted: 정렬된 쪽을 만든다. canSort: 만들 수 있었는데 만들지 않았다
+  std::deque<SolveVar> svars;   // 정렬된 쪽의 d[j]. 자리(at)가 없는 변수다: 값은 풀이를 쉽게 하려고만 정한다
   BV reduce(BX* b) {   // 배열 축약 메서드 (18.5.8.2): 원소(with가 있으면 그 식)를 차례로 더한다. 폭과 빈 배열의 값은 methods.cpp와 같다
     const string& n = *b->name; int kind = n == "sum" ? 0 : n == "product" ? 1 : n == "and" ? 2 : n == "or" ? 3 : n == "xor" ? 4 : -1; BX* arr = b->k[0];
     if (kind < 0 || b->k.size() != 1 || !b->ty->bits() || !arr->ty->array()) throw Unsup{b->loc, "this method call on a value"};
@@ -645,10 +690,12 @@ struct CS {
         for (i64 i = std::max<i64>(lo, 0); i <= hi && i < n; i++) leaf(&av->g->at((size_t)i), b->ty->el); continue; }
       Value* av = arrOf(b); if (!av) throw Unsup{b->loc, "this member of 'unique'"}; leaf(av, b->ty); }
     u32 mw = 0; for (auto& e : v) mw = std::max(mw, (u32)e.first.b.size()); if (mw < 31 && v.size() > (1ull << mw)) return LF;   // 값의 가짓수보다 많다
+    int rec = -1; { bool ok = v.size() >= 4; for (auto& e : v) { if (e.first.b.size() != mw || e.first.x != LF) ok = false; for (Lit l : e.first.b) if (l <= 1) ok = false; } if (ok) { usets.push_back({}); rec = (int)usets.size() - 1; for (auto& e : v) usets.back().leaf.push_back(e.first.b); } }
     Lit r = LT;
     for (size_t i = 0; i < v.size(); i++) for (size_t j = i + 1; j < v.size(); j++) {
       u32 W = (u32)std::max(v[i].first.b.size(), v[j].first.b.size()); bool sg = v[i].second && v[j].second; BV a = ext(v[i].first, W, sg), c = ext(v[j].first, W, sg);
       r = And(r, And(eqv(a.b, c.b) ^ 1, Or(a.x, c.x) ^ 1)); }
+    if (rec >= 0) usets[(size_t)rec].on = r;
     return r; }
   void under(Value* v, const Loc* part, vector<SolveVar*>& out) {   // 자리 v(집합체면 그 안)의 난수 변수
     auto it = at.find(v); if (it != at.end()) for (int i : it->second) { SolveVar& q = vars[(size_t)i]; if (overlaps(part, q)) out.push_back(&q); }
@@ -767,7 +814,7 @@ struct CS {
     int key = sat.group(v.bits[(size_t)f]); bool r = pick1(v, size, may, scopes[key]); if (r) resplit(key); return r; }
   bool pick1(SolveVar& v, bool size, bool may, vector<int>& scope) {   // may: 후보를 넣어 보는 것부터 어려우면(x % y == k의 x: 약수를 찾아야 한다) 정하지 않고 false. 다른 변수를 먼저 정하면 쉬워진다
     scope.erase(std::remove_if(scope.begin(), scope.end(), [&](int x) { return sat.fixed(2 * x) >= 0; }), scope.end());   // 정해진 변수는 더 풀 것이 없다
-    const u64 budget = 500;
+    const u64 budget = v.at ? 500 : 100;   // 정렬된 쪽의 변수(sortedView)는 값이 고른지보다 빨리 정해지는 것이 중요하다
     focus(v);
     u64 from = sat.conflicts; hard = false; stop = from + (may ? budget / 5 : budget);
     for (int t = 0; t < 3 && !hard && !size; t++) { Value c = cand(v); if (tryVal(v, c, scope) == 1) { fix(v, c); return true; } }
@@ -822,23 +869,28 @@ struct CS {
   int sample(bool sizing, const vector<SolveVar*>* only = nullptr) {   // sizing: 배열의 크기만 정한다. 크기와 이어지지 않은 묶음은 풀지 않는다. only: 다 풀되 값은 이 변수들만 정한다(함수의 인자)
     vector<SolveVar*> order; std::unordered_set<int> need; if (!sizing) cycles();
     for (SolveVar& v : vars) if (!v.bits.empty()) { if (!sizing) order.push_back(&v); for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]); }
+    for (SolveVar& v : svars) for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]);
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { if (!only) order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
     for (SolveVar& v : vars) if (!v.bits.empty()) members[sat.group(v.bits[0])].push_back(&v);
+    for (SolveVar& v : svars) members[sat.group(v.bits[0])].push_back(&v);
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) members[sat.group(a.sz.bits[0])].push_back(&a.sz);
     if (sizing) for (SolveVar* v : order) need.insert(sat.group(v->bits[0]));
     for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) {
       // 같은 문제도 처음 고른 결정 순서에 따라 conflict 수가 수십 배 다르다(x % y == k: 보통 수백, 가끔 2만). 한도를 작게 시작해, 넘으면 순서를 새로 섞고 한도를 두 배로 늘려 다시 푼다(배운 절은 남는다)
-      u64 lim = sat.limit; int r = -1; for (u64 l = 500; r < 0; l *= 2) { sat.shuffle(s.second, l == 1000); sat.limit = std::min(l, lim); r = sat.solve({}, s.second); if (l >= lim) break; }
+      u64 lim = sat.limit; int r = -1; for (u64 l = 500; r < 0; l *= 2) { if (canSort && l > 4000) { sat.limit = lim; return 3; } sat.shuffle(s.second, l == 1000); sat.limit = std::min(l, lim); r = sat.solve({}, s.second); if (l >= lim) break; }
       sat.limit = lim; if (r != 1) return r; }
     for (size_t i = order.size(); i > 1; i--) std::swap(order[i - 1], order[rnd64() % i]);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다
     if (!idxVars.empty()) std::stable_partition(order.begin(), order.end(), [&](const SolveVar* v) { return idxVars.count(v) != 0; });
     this->order(order); prefer(sizing);
+    // unique와 합의 정렬된 쪽(sortedView의 d): 원소의 후보가 연달아 한도를 넘겨 미뤄지면(합이 빠듯하다) d를 먼저 정한다. 그 뒤의 원소는 정해진 값들의 순열이라 전파로 풀린다. 미뤄지는 원소가 없으면 d는 정하지 않는다(값이 필요 없다)
+    vector<SolveVar*> sv; if (!sizing && !only) { for (SolveVar& v : svars) sv.push_back(&v); for (size_t i = sv.size(); i > 1; i--) std::swap(sv[i - 1], sv[rnd64() % i]); }
+    auto sorted = [&] { for (SolveVar* v : sv) pick(*v, false, false); sv.clear(); };
     if (only) { std::unordered_set<const SolveVar*> keep(only->begin(), only->end()); order.erase(std::remove_if(order.begin(), order.end(), [&](SolveVar* v) { return !keep.count(v); }), order.end()); }
     vector<SolveVar*> late; bool may = !sizing && befores.empty() && order.size() > 1;   // 순서가 정해져 있으면(solve before, randc) 미루지 않는다
-    for (SolveVar* v : order) if (!pick(*v, sizing, may && !v->cyc)) late.push_back(v);
-    for (SolveVar* v : late) pick(*v, sizing, false);
+    size_t tried = 0; for (SolveVar* v : order) { tried++; if (!pick(*v, sizing, may && !v->cyc)) { late.push_back(v); if (late.size() >= 3 && 2 * late.size() >= tried) { if (canSort) return 3; sorted(); } } }
+    if (!late.empty()) sorted(); for (SolveVar* v : late) pick(*v, sizing, false);
     if (sizing) for (SolveArr& a : arrs) if (a.pend) { a.sized = true; a.n = a.sz.solved ? (u32)a.sz.out.a : (u32)a.at->g->size(); }   // 크기를 쓴 제약이 모두 미뤄졌으면 지금 크기로 굳힌다
     return sat.ok ? 1 : 0; }
 };
@@ -861,13 +913,16 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
   for (SolveArr& a : arrs) { a.pend = false; a.sz.solved = false; }
   Poked poked;
   if (held) for (const SolveVar& h : *held) for (SolveVar& v : vars) if (v.at == h.at && v.lsb == h.lsb && v.w == h.w) { v.pre = v.solved = true; v.out = h.out; v.newCyc = h.newCyc; poked.put(v); break; }   // 앞선 호출(배열의 크기를 정하기 전)에서 먼저 정한 변수
+  static const bool sortedFirst = getenv("VSIM_CONS_SORTED") != nullptr;   // 검증용: unique와 합의 정렬된 쪽을 처음부터 쓴다(작은 제약은 어려워지지 않아 켜지지 않는다. tools/fuzz_cons.py --uq를 이렇게도 돌린다)
+  bool sorted = sortedFirst;
   for (int pass = 0;; pass++) {   // 원소를 이미 본 배열의 크기가 뒤에서 난수로 쓰이면(redo) 그 배열을 미루도록 하고 처음부터 다시 편다
-    CS s(vars, arrs, rng); const CItem* bad = nullptr; bool sizing = false;
+    CS s(vars, arrs, rng); const CItem* bad = nullptr; bool sizing = false; s.useSorted = sorted;
     Memo* memo = memoFor(uses, pass, vars, arrs); if (memo) s.sat.begin(&memo->tape);
     for (const ConsUse& u : uses) {
       Frame* f = u.f ? u.f : newFrame(u.p->fi, nullptr, u.self); s.p = u.p; s.f = f; s.grp = u.f ? 0 : u.rank + 1;
       for (CItem* it : u.p->items) { Lit l = s.item(it); if (l == LF && !bad) bad = it; s.sat.add({l}); }
       if (!u.f) release(f); }
+    s.sortedView();
     if (memo) { s.sat.commit(); memoTrim(memo); }
     if (s.redo) continue;
     int r = 1;
@@ -882,6 +937,7 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
       for (auto& e : t) { SolveArr* a = s.randArr(e.first); if (!a) { all = false; break; } if (a->sz.bits.empty()) continue; CS::differ(cl, a->sz.bits, e.second, 32); }
       if (all) s.sat.addClause(cl); }
     if (r == 1) r = bad || !s.sat.ok ? 0 : s.sample(sizing);
+    if (r == 3) { sorted = true; for (SolveVar& v : vars) if (!v.pre) v.solved = false; continue; }   // unique와 합이 빠듯하다: 정렬된 쪽을 두고 다시 편다(sortedView)
     if (r == 1 && sizing && held) {   // 크기가 바뀔 배열 안의 변수는 자리가 달라지므로 넘기지 않는다(크기를 정한 뒤 다시 정한다)
       held->clear(); std::unordered_set<const Value*> moved; bool any = false; for (SolveVar& v : vars) any = any || v.pre;
       if (any) for (SolveArr& a : arrs) if (a.sized) valuesIn(a.at, moved);

@@ -109,6 +109,13 @@
 - `cons_add_state.sv` [exp]: 긴 덧셈과 호출 사이의 상태. 바뀌는 목표와 상태 항, `constraint_mode`, `rand_mode`로 상태가 된 항, x가 든 상태 항(실패하고 값이 남는다. 항의 x를 버리는 변이를 잡는다)과 회복, `randomize(목록)`.
 - `cons_add_mix.sv` [exp]: 긴 덧셈과 다른 기능의 조합. foreach 안의 네 원소 창, 함의, soft, dist와 solve-before, unique, `randomize() with`, `std::randomize()`, 합으로 정해지는 큐 크기, 객체 멤버가 항인 경우.
 - `cons_add_big.sv` [exp]: 아주 긴 덧셈. 항 128개(합 100, 5000, 가장 큰 합, 0, 풀 수 없는 합)와 256개, 범위 제약이 걸린 16비트 항 200개. 지금 3~4초 걸린다(대부분 합 5000과 16비트 200개). 일렬로 더하던 빌드는 시간 안에 끝나지 않는다.
+- `cons_usum_basic.sv` [exp]: `unique`인 배열의 원소를 모두 더한 합(`CS::sortedView`)의 기본 동작. 합이 가장 작은 합에 가까운 7비트 70개와 10비트 50개, 가운데쯤인 8비트 24개, with가 없어 원소의 폭에서 도는 합, 호출마다 답이 달라지는지. 고치기 전 빌드는 시간 안에 끝나지 않는다.
+- `cons_usum_edge.sv` [exp]: unique와 합의 경계. 원소 셋(정렬된 쪽을 쓰지 않는다)과 넷, 가장 작은 합과 큰 합(해가 한 묶음뿐), 그보다 1 작거나 큰 합(실패하고 값이 남는다), 값의 가짓수와 같은 원소 수(순열), 가짓수보다 많은 원소.
+- `cons_usum_signed.sv` [exp]: 부호 있는 원소의 unique와 합. 부호 확장된 항(가장 작은 합이 음수), `unsigned'`로 부호 없이 더한 같은 원소, 4비트 폭에서 도는 합, shortint, 부호 있는 합과 없는 합을 한 배열에 함께 건 경우(정렬된 쪽을 쓰지 않는다).
+- `cons_usum_cond.sv` [exp]: 조건 아래의 unique와 합. 상태 조건과 난수 조건의 if, 함의, if-else, unique가 거짓이어야만 풀리는 합(가장 작은 합보다 작다), 합이 조건 아래인 경우. 마지막 경우는 빠듯한 합이 걸린 다른 배열을 함께 둬서 정렬된 쪽이 켜지게 한다: 정렬된 쪽의 제약을 unique와 상관없이 거는 변이를 잡는다.
+- `cons_usum_state.sv` [exp]: unique와 합, 호출 사이의 상태. 바뀌는 목표 합, `constraint_mode`, `rand_mode`로 상태가 된 원소, x가 든 목표(실패하고 값이 남는다)와 회복, `randomize(null)`과 `randomize(목록)`, 두 객체, 바뀌는 배열 크기(0, 1, 가짓수와 같은 64, 넘는 65).
+- `cons_usum_mix.sv` [exp]: unique와 합, 다른 기능과의 조합. 손으로 쓴 덧셈, 같은 배열의 두 합, 원소의 순서·범위 제약, soft, dist와 solve-before, 다른 변수까지 든 unique, 원소가 아닌 식의 합(`item * 2`, `item.index`), `randomize() with`, `std::randomize()`, 크기 제약이 있는 큐.
+- `cons_usum_big.sv` [exp]: 큰 배열의 unique와 합. 8비트 48개(가장 작은 합 + 300), 6비트 64개(순열), 7비트 70개의 가장 작은 합과 가장 큰 합 근처, 풀 수 없는 합. 5초쯤 걸린다. 고치기 전 빌드는 시간 안에 끝나지 않는다.
 - `cons_memo_basic.sv` [exp]: 펼친 논리식 다시 쓰기(`Sat::Tape`)의 기본 동작. 같은 객체를 같은 상태로 거듭 풀 때 제약을 지키고 답이 달라지는지(사슬, 덧셈이 낀 짝, `unique`), 같은 클래스의 다른 객체, 사이에 낀 `randomize(null)`.
 - `cons_memo_state.sv` [exp]: 호출 사이에 바뀌는 상태. 기록의 앞(범위)·끝(마지막 제약의 상수)·가운데(묶는 자리)에서 달라지는 경우, 두 상태를 번갈아 쓰기, 풀 수 없는 상태를 지나 돌아오기, 상태가 고르는 가지.
 - `cons_memo_size.sv` [exp]: 난수 변수의 집합이 바뀌는 경계. 배열 크기 0~220(짧아지고 길어진다), `rand_mode`로 변수가 상태가 되는 경우, `constraint_mode`, `randomize(목록)`, 큐의 넣고 빼기.

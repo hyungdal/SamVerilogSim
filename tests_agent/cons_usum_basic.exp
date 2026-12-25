@@ -1,0 +1,6 @@
+70 x 7 bits, tight PASS
+50 x 10 bits, tight PASS
+answers differ PASS
+24 x 8 bits, middle PASS
+answers differ PASS
+sum in own width PASS
