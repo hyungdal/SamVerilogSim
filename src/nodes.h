@@ -37,8 +37,8 @@ struct VifEx : PlaceEx { Ex* o; Atom name; SrcLoc loc; bool scope; Obj* last = n
   const Value* evp(Frame* f, Value& t) override { Value q; const Value* p = o->evp(f, q); if (p->k != VK::Obj || !p->o) nullDeref(loc); if (scope) { t = Value::mkObj((Obj*)vifSub(p->o, name, loc)); return &t; } if (p->o != last) { last = p->o; l = Loc(); resolveVif(last, name, nullptr, l, loc); } if (!l.part) return l.v; loadVal(l, t); return &t; } };
 struct ElemEx : PlaceEx { Ex* a; IdxEv i; const Type* at; Value dv; ElemEx(Ex* e, IdxEv x, const Type* t, const Value& d) : a(e), i(x), at(t), dv(d) {}
   const Value* evp(Frame* f, Value& t) override { const Value* p = a->evp(f, t); i64 k; if (!i.get(f, k)) return &dv; if (at->k == Type::Fixed) k = at->pos(k); Agg* g = p->g; if (k < 0 || (u64)k >= g->size()) return &dv; return &g->v[g->head + k]; } };
-struct AssocEx : PlaceEx { Ex *a, *k; bool sg; Value dv; const Type* at; AssocEx(Ex* e, Ex* x, bool s, const Value& d, const Type* t) : a(e), k(x), sg(s), dv(d), at(t) {}
-  const Value* evp(Frame* f, Value& t) override { const Value* p = a->evp(f, t); Value q; const Value* kv = k->evp(f, q); if (kv->k == VK::Int && kv->hasX()) return &dv; auto it = p->g->m->find(mkKey(*kv, sg)); if (it == p->g->m->end()) return p->g->dflt ? p->g->dflt : &dv; return &it->second; } };
+struct AssocEx : PlaceEx { Ex *a, *k; Value dv; const Type* at; AssocEx(Ex* e, Ex* x, const Value& d, const Type* t) : a(e), k(x), dv(d), at(t) {}
+  const Value* evp(Frame* f, Value& t) override { const Value* p = a->evp(f, t); Value q; const Value* kv = k->evp(f, q); if (kv->k == VK::Int && kv->hasX()) return &dv; auto it = p->g->m->find(mkKey(*kv, at->key)); if (it == p->g->m->end()) return p->g->dflt ? p->g->dflt : &dv; return &it->second; } };
 struct FieldEx : PlaceEx { Ex* a; u32 n; FieldEx(Ex* e, u32 i) : a(e), n(i) {} const Value* evp(Frame* f, Value& t) override { return &a->evp(f, t)->g->v[n]; } };
 struct LhsEx : PlaceEx { const Value* evp(Frame*, Value& t) override { loadVal(*gLhs, t); return &t; } };
 struct HoldEx : PlaceEx { Value v; const Value* evp(Frame*, Value&) override { return &v; } };

@@ -113,7 +113,7 @@ BX* Elab::randMethod(BX* o, const string& n, Expr* call, Scope* s) {
 struct RandVar { Symbol* y; bool randc; Lx* lx; };   // lx: 정적 속성의 자리. 객체의 속성은 p[y->idx]
 struct RandInfo { vector<RandVar> vars; FuncInfo *pre = nullptr, *post = nullptr; };   // 클래스의 rand 변수(기반 클래스의 것부터)와 pre/post_randomize
 struct RandRt { bool checker = false, hasList = false; vector<RandVar> list; ConsProg* with = nullptr; Signal* self = nullptr; };
-struct PathStep { int field = -1; IdxEv idx; Ex* key = nullptr; bool keySg = false; const Type* at = nullptr; };
+struct PathStep { int field = -1; IdxEv idx; Ex* key = nullptr; const Type* at = nullptr; };
 static RandState gStatic;   // 정적 속성의 rand_mode와 randc 순환, 정적 제약의 constraint_mode (18.5.11, 18.8)
 
 static RandVar mkVar(Symbol* y, Scope* from) { gElab->resolve(y); return {y, y->vd->randc, y->sig ? gElab->lowerL(gElab->symRef(y, y->loc, from)) : nullptr}; }
@@ -140,7 +140,7 @@ static bool getMode(const RandState* st, string key) {
 static bool pathKey(Frame* f, const vector<PathStep>& ps, string& key) {
   for (auto& s : ps) {
     if (s.field >= 0) { key += strf(".%d", s.field); continue; }
-    if (s.key) { Value q; const Value* kv = s.key->evp(f, q); if (kv->k == VK::Int && kv->hasX()) return false; key += keyText(mkKey(*kv, s.keySg)); continue; }
+    if (s.key) { Value q; const Value* kv = s.key->evp(f, q); if (kv->k == VK::Int && kv->hasX()) return false; key += keyText(mkKey(*kv, s.at->key)); continue; }
     i64 k; if (!s.idx.get(f, k)) return false; if (s.at->k == Type::Fixed) k = s.at->pos(k); if (k < 0) return false; key += strf("[%lld]", (long long)k); }
   return true;
 }
@@ -280,7 +280,7 @@ Ex* Elab::lowerRandomize(BX* b) {
         for (auto& ci : c->cls->cons) if (!cn || ci.name == cn) { if (a) consSet(c, ci, on); else cur = consOn(c, ci); }
         if (a) o.clear(); else o = Value::mkInt(32, cur); }; break; }
     case RK_MODE: { Ex* a = arg(); Symbol* y = rc->var; vector<PathStep> ps;
-      for (BX* q : rc->steps) { PathStep p; if (q->op == BO::Field) p.field = (int)q->n; else { p.at = q->k[0]->ty; if (p.at->k == Type::Assoc) { p.key = lower(q->k[1]); p.keySg = p.at->key && p.at->key->sg; } else p.idx = idxEv(q->k[1]); } ps.push_back(p); }
+      for (BX* q : rc->steps) { PathStep p; if (q->op == BO::Field) p.field = (int)q->n; else { p.at = q->k[0]->ty; if (p.at->k == Type::Assoc) { p.key = lower(q->k[1]); } else p.idx = idxEv(q->k[1]); } ps.push_back(p); }
       e->fn = [=](Frame* f, Value& o) { Value h; ClassObj* c = ox ? objOf(ox, f, l, h) : nullptr; bool on = a ? (a->ev(f).a & 1) != 0 : false;
         if (!y) { for (auto& v : randInfo(c->cls)->vars) setMode(stateOf(c, v.y), varKey(v.y), on); o.clear(); return; }   // 객체의 모든 rand 변수
         string key = varKey(y); bool ok = pathKey(f, ps, key);

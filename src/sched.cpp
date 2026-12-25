@@ -3,7 +3,7 @@
 #include "nodes.h"
 #include "net.h"
 
-Sim sim; bool gSoft = false;
+Sim sim; bool gSoft = false, gNoMake = false;
 void nullDeref(SrcLoc l) { if (gSoft) throw NullSoft{}; fflush(stdout); fprintf(stderr, "%s: null object access\n", locStr(l).c_str()); rtFatal("simulation stopped by a null object access at time %llu", (unsigned long long)sim.now); }
 
 // ---------------------------------------------------------------- 통지
@@ -121,7 +121,7 @@ void ElemLx::loc(Frame* f, Loc& o) {
 }
 void AssocLx::loc(Frame* f, Loc& o) {
   Value q; const Value* kv = k->evp(f, q); if (kv == &q ? false : true) { q = *kv; kv = &q; } b->loc(f, o); if (!o.v) return; o.w = w; o.dyn = true; if (kv->k == VK::Int && kv->hasX()) { rtWarn(loc_, "associative array index has x or z"); o.v = nullptr; return; }
-  auto& m = *o.v->g->m; AKey key = mkKey(*kv, at->key && at->key->sg); auto it = m.find(key); if (it == m.end()) { Agg* g = o.v->g; it = m.emplace(std::move(key), g->dflt ? *g->dflt : defVal(at->el)).first; if (kv->k == VK::Obj && kv->o) kv->o->ref++; touch(o); } o.v = &it->second;
+  auto& m = *o.v->g->m; AKey key = mkKey(*kv, at->key); auto it = m.find(key); if (it == m.end()) { if (gNoMake) { o.v = nullptr; return; } Agg* g = o.v->g; it = m.emplace(std::move(key), g->dflt ? *g->dflt : defVal(at->el)).first; if (kv->k == VK::Obj && kv->o) kv->o->ref++; touch(o); } o.v = &it->second;
 }
 
 // ---------------------------------------------------------------- 이벤트 대기

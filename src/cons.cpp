@@ -157,7 +157,7 @@ struct Defer {};                                  // 크기가 아직 정해지�
 struct Wait { size_t from; };                                 // 난수 인자의 함수 호출이 있는 제약: 인자의 변수(CS::waits)를 먼저 정한 다음 번에 편다 (18.5.12)
 struct Pl { Lit g; Value* v; i64 lsb; u32 w; bool part; };   // 좌변이 가리킬 수 있는 자리 하나와 그 조건
 static bool isSize(const BX* b) { return b->op == BO::Method && b->name && *b->name == "size" && b->k.size() == 1 && (b->k[0]->ty->k == Type::Dyn || b->k[0]->ty->k == Type::Queue); }
-struct SoftNull { bool sv = gSoft; SoftNull() { gSoft = true; } ~SoftNull() { gSoft = sv; } };   // null 접근을 예외로 받는다
+struct SoftNull { bool sv = gSoft, mk = gNoMake; SoftNull() { gSoft = gNoMake = true; } ~SoftNull() { gSoft = sv; gNoMake = mk; } };   // null 접근을 예외로 받고, 연관 배열의 없는 원소를 만들지 않는다
 
 struct Gates {   // 같은 게이트를 다시 만들지 않기 위한 표: (종류, 입력 둘) → 출력. 열린 주소법
   vector<u64> k; vector<Lit> v; size_t used = 0;
@@ -377,6 +377,11 @@ struct CS {
   Lit eqK(const BV& iv, bool sg, i64 k) {   // iv == k
     u32 w = (u32)iv.b.size(); if (sg ? w < 64 && (k < -(1ll << (w - 1)) || k >= (1ll << (w - 1))) : k < 0 || (w < 63 && k >= (1ll << w))) return LF;
     Lit r = LT; for (u32 i = 0; i < w; i++) r = And(r, (i < 64 ? k >> i & 1 : k < 0) ? iv.b[i] : iv.b[i] ^ 1); return r; }
+  Lit eqKey(const BV& iv, bool sg, const AKey& k) {   // 인덱스 iv가 연관 배열의 키 k를 가리킨다. mkKey와 같은 규칙이다: 64비트까지는 키 형의 부호로 늘린 값, 더 넓으면 워드 수만큼의 바이트열
+    u32 w = (u32)iv.b.size(); Lit r = LT;
+    if (w > 64) { if (!k.isStr || k.s.size() != (size_t)nW(w) * 8) return LF; for (u32 i = 0; i < (u32)nW(w) * 64; i++) { bool on = (u8)k.s[k.s.size() - 1 - i / 8] >> (i % 8) & 1; if (i < w) r = And(r, on ? iv.b[i] : iv.b[i] ^ 1); else if (on) return LF; } return r; }
+    if (k.isStr || !w) return LF; u64 kv = sg ? k.v ^ (1ull << 63) : k.v;
+    for (u32 i = 0; i < 64; i++) { Lit bit = i < w ? iv.b[i] : sg ? iv.b[w - 1] : LF; r = And(r, kv >> i & 1 ? bit : bit ^ 1); } return r; }
   bool stateIdx(BX* ix, i64& k) { Value q; exOf(ix, 0, 3)->evv(f, q); if (q.k != VK::Int || q.hasX()) return false; k = q.toI64(ix->ty->sg); return true; }
   // b(좌변)가 가리킬 수 있는 자리들. 난수 인덱스면 원소마다 "인덱스가 그 원소를 가리킨다"는 조건이 붙는다. 조건은 서로 겹치지 않고, 어느 것도 참이 아니면 범위 밖이다. px: 인덱스에 x가 있다
   void places(BX* b, vector<Pl>& out, Lit& px) {
@@ -394,8 +399,13 @@ struct CS {
       case BO::Elem: {
         BX *a = b->k[0], *ix = b->k[1]; const Type* at = a->ty; places(a, in, px); bool rnd = hasRand(ix);
         if (at->k == Type::Assoc) {
-          if (rnd) throw Unsup{b->loc, "an index of an associative array"}; Value kq; const Value* kv = exOf(ix, 0, 3)->evp(f, kq); if (kv->k == VK::Int && kv->hasX()) { px = LT; return; }
-          AKey key = mkKey(*kv, at->key && at->key->sg); for (Pl& q : in) { if (q.v->k != VK::Agg) continue; auto it = q.v->g->m->find(key); if (it != q.v->g->m->end()) out.push_back({q.g, &it->second, 0, b->ty->w, false}); } return; }
+          if (rnd) {   // 있는 키마다 "인덱스 == 키"가 조건이다. 없는 키를 가리키면 어느 조건도 참이 아니라 x다(ref)
+            if (!ix->ty->bits()) throw Unsup{b->loc, "an index of an associative array that is not integral"};
+            BV iv = any(ix); px = Or(px, iv.x); bool ksg = at->key && at->key->sg;
+            for (Pl& q : in) { if (q.v->k != VK::Agg) continue; for (auto& e : *q.v->g->m) { Lit m = And(q.g, eqKey(iv, ksg, e.first)); if (m != LF) out.push_back({m, &e.second, 0, b->ty->w, false}); } }
+            return; }
+          Value kq; const Value* kv = exOf(ix, 0, 3)->evp(f, kq); if (kv->k == VK::Int && kv->hasX()) { px = LT; return; }
+          AKey key = mkKey(*kv, at->key); for (Pl& q : in) { if (q.v->k != VK::Agg) continue; auto it = q.v->g->m->find(key); if (it != q.v->g->m->end()) out.push_back({q.g, &it->second, 0, b->ty->w, false}); } return; }
         if (!at->array()) throw Unsup{b->loc, "this expression"};
         BV iv; i64 k = 0; if (rnd) { iv = any(ix); px = Or(px, iv.x); } else if (!stateIdx(ix, k)) { px = LT; return; }
         for (Pl& q : in) {

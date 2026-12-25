@@ -21,7 +21,7 @@ bool IdxEv::get(Frame* f, i64& o) const {   // x나 z가 있으면 false. 너무
   u64* t = WTMP(w); e->evw(f, t); if (wv::hasX(t, w)) return false; u32 n = nW(w); bool neg = sg && (t[(w - 1) / 64] >> ((w - 1) % 64) & 1); u64 fill = neg ? ~0ull : 0; bool big = ((i64)t[0] < 0) != neg; for (u32 i = 1; i < n; i++) if (t[i] != (i == n - 1 ? fill & topMask(w) : fill)) big = true; o = big ? (neg ? -BIG : BIG) : std::clamp((i64)t[0], -BIG, BIG); return true;
 }
 IdxEv Elab::idxEv(BX* b) { IdxEv i; i.e = lower(b); i.sg = b->ty->sg; i.w = b->ty->w; return i; }
-AKey mkKey(const Value& v, bool sg) { AKey k; if (v.k == VK::Str) { k.isStr = true; k.s = v.str(); return k; } if (v.k == VK::Obj) { k.v = (u64)v.o; return k; } if (v.k == VK::Real) { memcpy(&k.v, &v.r, 8); return k; } if (v.w > 64) { k.isStr = true; const u64* w = v.words(); for (int i = nW(v.w) - 1; i >= 0; i--) for (int j = 7; j >= 0; j--) k.s += (char)(w[i] >> (j * 8)); return k; } k.v = sg ? (u64)sext(v.a, v.w) ^ (1ull << 63) : v.a; return k; }   // 부호 있는 키도 순서가 맞게
+AKey mkKey(const Value& v, const Type* kt) { AKey k; bool sg = kt && kt->sg; if (v.k == VK::Str) { k.isStr = true; k.s = v.str(); return k; } if (v.k == VK::Obj) { k.v = (u64)v.o; return k; } if (v.k == VK::Real) { memcpy(&k.v, &v.r, 8); return k; } if (v.w > 64) { k.isStr = true; const u64* w = v.words(); for (int i = nW(v.w) - 1; i >= 0; i--) for (int j = 7; j >= 0; j--) k.s += (char)(w[i] >> (j * 8)); return k; } k.v = sg ? (u64)sext(v.a, kt->w <= 64 ? kt->w : v.w) ^ (1ull << 63) : v.a; return k; }   // 부호 있는 키도 순서가 맞게. 값은 키 형으로 바뀌어 오지만(assocKey) 0으로 늘린 값은 v.w가 좁은 채라서 키 형의 폭으로 본다
 Value keyVal(const AKey& k, const Type* t) {
   if (t && t->k == Type::Str) return Value::mkStr(k.s); if (t && t->handle()) return Value::mkObj((Obj*)k.v); if (t && t->isReal()) { double d; memcpy(&d, &k.v, 8); return Value::mkReal(d); }
   u32 w = t ? t->w : 32; if (w > 64) { vector<u64> v(nW(w) * 2); size_t p = 0; for (int i = nW(w) - 1; i >= 0; i--) for (int j = 7; j >= 0; j--) v[i] |= (u64)(u8)k.s[p++] << (j * 8); return Value::mkWide(w, v.data()); }
@@ -175,7 +175,7 @@ Ex* Elab::lowerV(BX* b) {   // 정수 외의 종류, 또는 공통 접근 노드
     case BO::Prop: return W(new PropEx(lower(b->k[0]), (u32)b->n, b->loc));
     case BO::VifSig: return W(new VifEx(lower(b->k[0]), b->name, b->loc, t->k == Type::VIf));
     case BO::Elem: {
-      BX* a = b->k[0]; Type* at = a->ty; Ex* x = lower(a); Value dv = !t->four && t->bits() ? Value::mkInt(t->w, 0) : defVal(t); if (at->k == Type::Assoc) return W(new AssocEx(x, lower(b->k[1]), at->key ? at->key->sg : false, dv, at));
+      BX* a = b->k[0]; Type* at = a->ty; Ex* x = lower(a); Value dv = !t->four && t->bits() ? Value::mkInt(t->w, 0) : defVal(t); if (at->k == Type::Assoc) return W(new AssocEx(x, lower(b->k[1]), dv, at));
       return W(new ElemEx(x, idxEv(b->k[1]), at, dv)); }
     case BO::Field: return W(b->k[0]->ty->isUnion && !b->flag ? unionField(b) : new FieldEx(lower(b->k[0]), (u32)b->n));
     case BO::TaggedE: case BO::Match: return W(lowerMatch(b));

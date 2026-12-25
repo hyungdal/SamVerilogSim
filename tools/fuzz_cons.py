@@ -13,6 +13,7 @@ randomize()가 0을 돌려주는 것은 맞는 동작이고 "xonly"로 센다. �
 --arr: 배열 제약을 본다(18.5.8). 난수 변수는 a, c, 고정 배열 v[3], 동적 배열 dy(크기 0~2)이고 제약은
   - 식 안의 난수 인덱스(v[c], a[c]), 축약 메서드(sum, product, and, or, xor와 with), dy.size()
   - foreach (v[j]) 식, foreach (dy[j]) 식, unique {…}
+  - 연관 배열의 난수 인덱스: 상태 배열 am[int](키 서너 개)과 난수 배열 ra[bit signed [2:0]](키 둘). 없는 키를 읽으면 x다(am.exists로 센다)
 이다. 범위를 벗어난 인덱스도 x를 만들므로 나눗수처럼 "x 없는 해"를 따로 센다. 크기는 원소보다 먼저 정해지지만(18.5.8.1)
 풀이기가 실패한 크기를 빼고 다시 고르므로, 해가 있는 크기가 하나라도 있으면 1을 돌려줘야 한다.
 
@@ -59,6 +60,15 @@ def index(n):   # 크기 n인 배열의 인덱스. 난수면 범위를 벗어날
     clean.append("(int'(%s) inside {[0:%d]})" % (e, n - 1) if isinstance(n, int) else "(int'(%s) >= 0 && int'(%s) < %s)" % (e, e, n))
     return e
 
+AMK = []; RAK = []   # 이 클래스의 연관 배열 am, ra에 있는 키
+def akey(arr):   # 연관 배열의 인덱스. 키 형으로 바뀌므로(7.8.2) ra에서는 3비트로 잘린다
+    k = R.randrange(8)
+    if k < 1: e = str(R.choice(AMK if arr == "am" else RAK))
+    elif loopv and k < 3: e = loopv[-1][0]
+    elif k < 7: e = R.choice(["c", "a", "(a + c)", "(c - 1)", "(a - 2)", "(a ^ c)", "{a[0], c}", "(c * 2)", "-a", "(a - c)", "v[0]", "(v[1] - 1)", "v[c[0]]"])
+    else: e = R.choice(["k3", "(k1 & 3)", "k2"])
+    clean.append("%s.exists(%s)" % (arr, e)); return e
+
 def reduce_(arr):
     m = R.choice(["sum", "sum", "sum", "product", "and", "or", "xor"]); k = R.randrange(5)
     if k < 2: return "%s.%s()" % (arr, m)
@@ -70,7 +80,8 @@ def reduce_(arr):
     return "(%s.%s() with (%s))" % (arr, m, w)
 
 def aleaf():   # 배열이 든 잎
-    k = R.randrange(14)
+    k = R.randrange(17)
+    if k >= 14: arr = "am" if k < 16 else "ra"; return "%s[%s]" % (arr, akey(arr))
     if loopv and k < 4: n, arr, _ = loopv[-1]; return R.choice(["%s[%s]" % (arr, n), n, "%s[%s]" % (arr, n), "(%s + 1)" % n])
     if k < 4: return "v[%s]" % index(3)
     if k < 5: return "v[%s][%s]" % (index(3), R.choice(["0", "1", "c[0]"]))
@@ -188,11 +199,13 @@ def arr_items():   # 제약 항목들: (제약 글, 절차 코드로 같은 검�
 
 def arr_class(i):
     global inexact
+    AMK[:] = R.sample(range(-2, 6), R.randrange(2, 5)); RAK[:] = R.sample(range(-4, 4), 2)
     while True:
         divs.clear(); clean.clear(); cstmts.clear(); inexact = False; its = arr_items(); txt = " ".join(c for c, _ in its)
-        if any(n in txt for n in ("a", "c", "v", "dy")): break
+        if any(n in txt for n in ("a", "c", "v", "dy", "ra")): break
     print("class C%d;" % i)
-    print("  rand bit [1:0] a, c; rand bit [1:0] v[3]; rand bit dy[];")
+    print("  rand bit [1:0] a, c; rand bit [1:0] v[3]; rand bit dy[]; int am[int]; rand bit ra[bit signed [2:0]];")
+    print("  function new(); %s ra[%d] = 0; ra[%d] = 0; endfunction" % (" ".join("am[%d] = %d;" % (k, R.randrange(-2, 5)) for k in AMK), RAK[0], RAK[1]))
     print("  int k1 = %d; bit [3:0] k2 = %d; bit signed [2:0] k3 = %d; logic [3:0] k4 = %d; int st[4] = '{%s};" % (R.randrange(-3, 12), R.randrange(16), R.randrange(8), R.randrange(16), ", ".join(str(R.randrange(-2, 5)) for _ in range(4))))
     print("  constraint sz { dy.size() <= 2; }")
     print("  constraint cc { %s }" % txt)
@@ -200,12 +213,12 @@ def arr_class(i):
     print("  function bit clean(); %sreturn %d; endfunction" % ("".join(c + " " for c in cstmts), not inexact))
     print("  function void run();")
     print("    int n = 0, nc = 0, ok;")
-    print("    for (int ia = 0; ia < 4; ia++) for (int ic = 0; ic < 4; ic++) for (int iv = 0; iv < 64; iv++) for (int nd = 0; nd <= 2; nd++) for (int id = 0; id < (1 << nd); id++) begin")
-    print("      a = ia; c = ic; foreach (v[p]) v[p] = iv >> (2 * p); dy = new[nd]; foreach (dy[p]) dy[p] = id >> p; if (holds()) begin n++; nc += clean(); end end")
+    print("    for (int ia = 0; ia < 4; ia++) for (int ic = 0; ic < 4; ic++) for (int iv = 0; iv < 64; iv++) for (int nd = 0; nd <= 2; nd++) for (int id = 0; id < (1 << nd); id++) for (int ir = 0; ir < 4; ir++) begin")
+    print("      a = ia; c = ic; foreach (v[p]) v[p] = iv >> (2 * p); dy = new[nd]; foreach (dy[p]) dy[p] = id >> p; ra[%d] = ir[0]; ra[%d] = ir[1]; if (holds()) begin n++; nc += clean(); end end" % (RAK[0], RAK[1]))
     print("    if (nc > 0) nsat++; else if (n > 0) nxonly++; else nunsat++;")
     print("    repeat (3) begin ok = randomize();")
     print("      if (ok ? n == 0 : nc > 0) begin fails++; $display(\"C%d: randomize=%%0d but %%0d solutions (%%0d without x)\", ok, n, nc); break; end" % i)
-    print("      if (ok && (!holds() || dy.size() > 2)) begin fails++; $display(\"C%d: a=%%0d c=%%0d v=%%p dy=%%p does not hold\", a, c, v, dy); break; end" % i)
+    print("      if (ok && (!holds() || dy.size() > 2 || ra.num() != 2)) begin fails++; $display(\"C%d: a=%%0d c=%%0d v=%%p dy=%%p ra=%%p does not hold\", a, c, v, dy, ra); break; end" % i)
     print("    end")
     print("  endfunction")
     print("endclass")

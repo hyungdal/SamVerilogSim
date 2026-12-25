@@ -123,7 +123,7 @@ extern Loc* gLhs;                         // 복합 대입에서 평가 중인 �
 Value* subValue(Signal* s, u32 leaf, const Type* t);
 struct IdxEv { Ex* e = nullptr; bool sg = false; u32 w = 0; bool get(Frame* f, i64& o) const; };
 inline void setInt(Value& o, u32 w, V2 v) { if (o.k == VK::Int && o.w == w) { o.a = v.a; o.b = v.b; } else { o.clear(); o.k = VK::Int; o.w = w; o.a = v.a; o.b = v.b; } }
-AKey mkKey(const Value& v, bool sg); Value keyVal(const AKey& k, const Type* t);
+AKey mkKey(const Value& v, const Type* kt); Value keyVal(const AKey& k, const Type* t);
 struct Lx { virtual void loc(Frame* f, Loc& l) = 0; virtual ~Lx() {} };   // 좌변
 
 struct Runnable { virtual void run() = 0; virtual ~Runnable() {} };
@@ -208,7 +208,7 @@ void callFunction(FuncInfo* fn, Frame* f);     // 함수 본문을 끝까지 실
 void waitRef(vector<ThreadRef>& v, Thread* t);
 void triggerEvent(EventObj* e);
 void addSens(Signal* s, const Sens& e); void addDep(const Dep& d, Waiter* w, u8 edge = 0); void delSens(Signal* s, Waiter* w); void notifyAny(Signal* s, u32 leaf); void sigPre(Signal* s); void vcdMark(Signal* s); const Value& sampledVal(Signal* s);
-struct NullSoft {}; extern bool gSoft;   // gSoft: null 접근을 예외로 알린다
+struct NullSoft {}; extern bool gSoft, gNoMake;   // gSoft: null 접근을 예외로 알린다. gNoMake: 연관 배열의 없는 원소를 좌변으로 짚어도 만들지 않는다(제약 풀이기가 자리만 알아볼 때)
 [[noreturn]] void rtFatal(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void rtError(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 void qWarn(SrcLoc l, const string& s); string qType(const Type* t, bool wide); string qVal(const Value& v); void missWarn(const Loc& l, const Value* v);

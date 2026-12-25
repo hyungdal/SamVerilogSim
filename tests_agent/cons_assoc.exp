@@ -1,0 +1,3 @@
+WARNING: tests_agent/cons_assoc.sv:88: randomize() failed: the constraint at tests_agent/cons_assoc.sv:30 cannot be satisfied
+WARNING: tests_agent/cons_assoc.sv:115: randomize() failed: the constraint at tests_agent/cons_assoc.sv:53 cannot be satisfied (an expression has x or z bits)
+fails=0
