@@ -47,5 +47,5 @@
 - `rand.cpp`: rand/randc 변수, `randomize()`, `std::randomize()`, `rand_mode()`, `constraint_mode()`, 객체의 난수 상태. 배열 크기 제약의 재시도(`solveAll`)도 여기 있다.
 - `randseq.cpp`: randsequence(18.17). 생성 규칙 하나가 서브루틴 하나다.
 - `cons.h`: 제약 풀이기와 `randomize()` 사이의 약속(SolveVar, SolveArr, ConsUse, `solveCons`).
-- `cons.cpp`: 제약 풀이기(18.5, 18.7). 제약을 묶고(ConsProg), 호출마다 비트 단위 CNF로 바꿔 SAT로 푼다. 지난 호출의 기록을 제약 블록별로 둔다(`Memo`).
-- `sat.h`, `sat.cpp`: 제약 풀이기가 쓰는 CDCL SAT 풀이기. 받은 절의 순서를 기록해 같은 순서가 다시 오면 상태를 되살린다(`Tape`, `begin`, `commit`).
+- `cons.cpp`: 제약 풀이기(18.5, 18.7). 제약을 묶고(ConsProg), 호출마다 비트 단위 CNF로 바꿔 SAT로 푼다. 지난 호출의 기록을 제약 블록별로 둔다(`Memo`). 큰 합은 마디의 구간을 절로 넣고 마디를 원소보다 먼저 굳힌다(`prepTree`, `nodeFirst`).
+- `sat.h`, `sat.cpp`: 제약 풀이기가 쓰는 CDCL SAT 풀이기. 받은 절의 순서를 기록해 같은 순서가 다시 오면 상태를 되살린다(`Tape`, `begin`, `commit`). 전파만으로 값의 한계를 구하는 `probe`, 굳힌 뒤 묶음을 다시 나누는 `split`(걸친 배운 절은 지운다)도 여기 있다.
