@@ -16,6 +16,7 @@ struct Sat {
   bool val(int lit) const { return (model[(size_t)lit >> 1] != 0) != ((lit & 1) != 0); }   // 그 변수의 묶음이 마지막으로 풀린 답
   int fixed(int lit) const { size_t x = (size_t)lit >> 1; return as[x] == 0 ? -1 : (as[x] > 0) != ((lit & 1) != 0); }   // 가정 없이도 정해진 값(모르면 -1). 풀고 있지 않을 때만 쓴다
   void shuffle(const vector<int>& scope);         // 다음 solve가 다른 답을 찾도록 결정 방향과 순서를 섞는다
+  void hint(int lit, double pri) { size_t x = (size_t)lit >> 1; phase[x] = !(lit & 1); act[x] = inc * pri; }   // 다음 solve가 이 변수를 먼저(pri가 클수록), lit이 참인 쪽으로 결정하게 한다
   size_t vars() const { return as.size(); }
   bool ok = true;                                 // false면 가정 없이도 풀 수 없다
   u64 conflicts = 0, limit = 400000;              // solve 한 번의 conflict 한도

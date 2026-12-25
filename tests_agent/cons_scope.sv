@@ -47,7 +47,7 @@ module t;
     chk("w1", b.randomize() with { x == local::x; y > 100; }); chk("w1v", b.x == 30 && b.y > 100);
     chk("w2", b.randomize() with (y) { y == x; }); chk("w2v", b.y == 30);          // 목록에 y만: x는 여기의 x(30)
     chk("w3", b.randomize() with { this.x == 9; it.v == 15; }); chk("w3v", b.x == 9 && b.it.v == 15);
-    chk("w4", b.inner(40)); chk("w4v", b.x < 40 && b.y == 40);
+    chk("w4", b.inner(40)); chk("w4v", b.x < 50 && b.y == 40);   // with 안의 lim은 클래스의 lim(50)이다(18.7). 인자 lim(40)은 local::lim
     chk("w5", !b.randomize() with { x == 60; });                                    // cb와 어긋난다
     // 꺼 둔 제약, 꺼 둔 변수
     b.cb.constraint_mode(0); chk("m1", b.randomize() with { x == 60; }); chk("m1v", b.x == 60); b.cb.constraint_mode(1);

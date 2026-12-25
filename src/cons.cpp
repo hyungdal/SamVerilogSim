@@ -637,18 +637,37 @@ struct CS {
   int quick(const vector<int>& as, const vector<int>& scope) {
     if (sat.conflicts >= stop) { hard = true; return -1; }
     u64 lim = sat.limit; sat.limit = stop - sat.conflicts; int r = sat.solve(as, scope); sat.limit = lim; if (r < 0) hard = true; return r; }
-  int tryVal(const SolveVar& v, const Value& c, const vector<int>& scope) {   // v == c로 풀리는가
-    vector<int> as; for (u32 i = 0; i < v.w; i++) { Lit l = v.bits[i]; bool want = bitOf(c, i); int fx = sat.fixed(l); if (fx >= 0) { if ((fx != 0) != want) return 0; continue; } as.push_back(want ? l : l ^ 1); }
-    return quick(as, scope); }
-  Value bound(const SolveVar& v, bool mx, const vector<int>& scope) {   // 지금 가질 수 있는 가장 큰(작은) 값. 끝나면 마지막 답이 그 값이다
-    Value c = Value::mkInt(v.w, 0); vector<int> as; bool sg = v.ty->sg;
+  void aim(const SolveVar& v, const Value& c, u32 n) {   // 다음 풀이가 v의 아래 n비트를 윗자리부터, c의 비트 쪽으로 먼저 결정하게 한다. 답이 c에 가까워져 walk가 다시 풀 일이 준다
+    for (u32 i = 0; i < n; i++) { Lit l = v.bits[i]; if (sat.fixed(l) < 0) sat.hint(bitOf(c, i) ? l : l ^ 1, 1e6 + i); } }
+  int tryTop(const SolveVar& v, const Value& c, u32 k, const vector<int>& scope) {   // v의 k번째부터 위의 비트가 c와 같게 풀리는가
+    vector<int> as; for (u32 i = v.w; i-- > k;) { Lit l = v.bits[i]; bool want = bitOf(c, i); int fx = sat.fixed(l); if (fx >= 0) { if ((fx != 0) != want) return 0; continue; } as.push_back(want ? l : l ^ 1); }
+    if (k) aim(v, c, k); return quick(as, scope); }
+  int tryVal(const SolveVar& v, const Value& c, const vector<int>& scope) { return tryTop(v, c, 0, scope); }   // v == c로 풀리는가
+  // c 쪽으로 내려간다: k번째부터 위는 c와 같고(방금 tryTop이 그렇게 풀었다), 그 아래는 윗자리부터 c의 비트로 풀리면 그것을, 아니면 반대를 고른다. 끝나면 마지막 답이 그 값이다
+  // lo, hi(가장 작은 해와 큰 해)를 알면 그 밖으로 나가는 쪽은 묻지 않는다: "hi보다 큰 해는 없다"를 풀이기가 증명하는 것은 나눗셈에서 아주 느리다. tl, th: 지금까지 고른 윗부분이 lo, hi의 것과 같다
+  Value walk(const SolveVar& v, const Value& c, u32 k, const vector<int>& scope, const Value* lo = nullptr, const Value* hi = nullptr) {
+    Value r = Value::mkInt(v.w, 0); vector<int> as; bool tl = true, th = true;
     for (u32 i = v.w; i-- > 0;) {
-      Lit l = v.bits[i]; bool want = mx != (sg && i + 1 == v.w), got; int fx = sat.fixed(l);
+      Lit l = v.bits[i]; bool want = bitOf(c, i), got, lb = lo && bitOf(*lo, i), hb = lo && bitOf(*hi, i); int fx = sat.fixed(l);
+      if (lo) { if (tl && th) { if (lb == hb) want = lb; } else if (th) { if (!hb) want = false; } else if (tl) { if (lb) want = true; } }
       if (fx >= 0) got = fx != 0;
+      else if (i >= k) { as.push_back(want ? l : l ^ 1); got = want; }
       else if (hard) got = sat.val(l);
-      else { as.push_back(want ? l : l ^ 1); got = want; if (sat.val(l) != want && quick(as, scope) != 1) { as.back() ^= 1; got = !want; } }   // 풀리지 않으면(한도를 넘겨도) 지난 답이 반대쪽의 증인이다
-      if (got) setBit(c, i); }
-    return c; }
+      else { as.push_back(want ? l : l ^ 1); got = want; if (sat.val(l) != want) { aim(v, c, i); if (quick(as, scope) != 1) { as.back() ^= 1; got = !want; } } }   // 풀리지 않으면(한도를 넘겨도) 지난 답이 반대쪽의 증인이다
+      if (tl && th) { tl = got == lb; th = got == hb; } else if (th) th = got == hb; else if (tl) tl = got == lb;
+      if (got) setBit(r, i); }
+    return r; }
+  Value bound(const SolveVar& v, bool mx, const vector<int>& scope) {   // 지금 가질 수 있는 가장 큰(작은) 값
+    Value c = Value::mkInt(v.w, 0); for (u32 i = 0; i < v.w; i++) if (mx != (v.ty->sg && i + 1 == v.w)) setBit(c, i);
+    return walk(v, c, v.w, scope); }
+  // 드문드문한 해: 후보 c의 윗부분만 맞추고 아래 k비트(2, 4, 8, …)는 풀이기에 맡겨, 풀리는 가장 작은 토막 안에서 c에 가장 가까운 쪽으로 내려간다. top: c가 자유로운 비트 수(그 위는 이미 같다)
+  // 어느 토막도 안 풀리면 해가 아주 드문 것이다({1, 9, 1 << 20}). 그때는 c 쪽이 아니라 비트마다 고르게 뽑은 쪽으로 내려간다: 구간에서 뽑은 c는 윗자리가 치우쳐 늘 같은 해로 간다
+  bool near(SolveVar& v, Value c, u32 top, const vector<int>& scope, const Value& lo, const Value& hi) {
+    for (u32 k = 2; k < top; k *= 2) {
+      int r = tryTop(v, c, k, scope); if (r < 0) return false;
+      if (r == 1) { fix(v, walk(v, c, k, scope)); return true; } }
+    for (u32 i = 0; i < top; i++) if ((rnd64() & 1) != bitOf(c, i)) c.words()[i / 64] ^= 1ull << (i % 64);
+    fix(v, walk(v, c, top, scope, &lo, &hi)); return true; }
   void fix(SolveVar& v, const Value& c) { for (u32 i = 0; i < v.w; i++) sat.add({bitOf(c, i) ? v.bits[i] : v.bits[i] ^ 1}); v.out = c; v.solved = true; }
   Value cand(const SolveVar& v) {   // 제약이 없을 때 고를 값
     if (v.ty->k == Type::Enum && !v.ty->en.empty()) return v.ty->en[rnd64() % v.ty->en.size()].v;
@@ -656,23 +675,28 @@ struct CS {
     for (u32 i = 0; i < v.w; i++) { int fx = sat.fixed(v.bits[i]); if (fx >= 0) q[i / 64] = (q[i / 64] & ~(1ull << (i % 64))) | (u64)(fx != 0) << (i % 64); }   // 이미 정해진 비트(x < 1000의 윗자리)는 그 값으로: 헛된 후보가 준다
     return c; }
   enum { SizeCap = 10000 };   // 위쪽이 열린 크기 제약(size() > 3)이 큰 배열을 만들지 않도록, 크기는 가능한 가장 작은 값과 이 값 사이에서 고른다
-  void pick(SolveVar& v, bool size = false) {
+  bool pick(SolveVar& v, bool size, bool may) {   // may: 후보를 넣어 보는 것부터 어려우면(x % y == k의 x: 약수를 찾아야 한다) 정하지 않고 false. 다른 변수를 먼저 정하면 쉬워진다
     vector<int>& scope = scopes[sat.group(v.bits[0])];
     scope.erase(std::remove_if(scope.begin(), scope.end(), [&](int x) { return sat.fixed(2 * x) >= 0; }), scope.end());   // 정해진 변수는 더 풀 것이 없다
     const u64 budget = 500;
-    hard = false; stop = sat.conflicts + budget;
-    for (int t = 0; t < 3 && !hard && !size; t++) { Value c = cand(v); if (tryVal(v, c, scope) == 1) { fix(v, c); return; } }
+    u64 from = sat.conflicts; hard = false; stop = from + (may ? budget / 5 : budget);
+    for (int t = 0; t < 3 && !hard && !size; t++) { Value c = cand(v); if (tryVal(v, c, scope) == 1) { fix(v, c); return true; } }
+    if (may) { if (hard) return false; stop = from + budget; }
     Value lo = bound(v, false, scope), hi = bound(v, true, scope);
     if (size && !hard && hi.a > SizeCap) hi = Value::mkInt(32, std::max<u64>(lo.a, SizeCap));
     bool same = true; for (u32 i = 0; i < v.w && same; i++) same = bitOf(lo, i) == bitOf(hi, i);
-    for (int t = 0; t < 24 && !same && !hard; t++) {   // [lo, hi]에서 고른다. 64비트가 넘으면 lo와 hi가 같은 윗부분만 맞춘다
+    u32 top = 0; for (u32 i = 0; i < v.w; i++) if (bitOf(lo, i) != bitOf(hi, i)) top = i + 1;
+    auto draw = [&] {
+        // [lo, hi]에서 고른다. 64비트가 넘으면 lo와 hi가 같은 윗부분만 맞춘다
       Value c = Value::mkInt(v.w, 0);
       if (v.w <= 64) { u64 bias = v.ty->sg ? 1ull << (v.w - 1) : 0, a = lo.a ^ bias, z = hi.a ^ bias, span = z - a + 1, r = rnd64(); c.a = ((span ? a + r % span : r) ^ bias) & maskW(v.w); }
       else { bool diff = false; for (u32 i = v.w; i-- > 0;) { diff = diff || bitOf(lo, i) != bitOf(hi, i); if (diff ? rnd64() & 1 : bitOf(lo, i)) setBit(c, i); } }
-      if (tryVal(v, c, scope) == 1) { fix(v, c); return; } }
-    if (size && !hard && tryVal(v, lo, scope) == 1) { fix(v, lo); return; }   // 크기는 가장 작은 값으로
+      return c; };
+    for (int t = 0; t < 8 && !same && !hard; t++) { Value c = draw(); if (tryVal(v, c, scope) == 1) { fix(v, c); return true; } }
+    if (!same && !hard && !size && near(v, draw(), top, scope, lo, hi)) return true;   // 구간 안에서도 드물면 토막을 골라 그 안에서 정한다
+    if (size && !hard && tryVal(v, lo, scope) == 1) { fix(v, lo); return true; }   // 크기는 가장 작은 값으로
     if (!same || hard) { sat.shuffle(scope); stop = sat.conflicts + budget; quick({}, scope); }   // 그래도 없으면 풀이기가 찾은 답을 쓴다(실패하면 지난 답이 그대로 남아 있다)
-    fix(v, valOf(v)); }
+    fix(v, valOf(v)); return true; }
   int ask(Lit l) {   // l을 더해도 풀리는가. 풀리면 굳힌다
     if (l == LT) return 1; if (l == LF || sat.fixed(l) == 0) return 0; if (sat.fixed(l) == 1) return 1;
     int r = sat.solve({l}, scopes[sat.group(l)]); if (r == 1) sat.add({l}); return r; }
@@ -711,12 +735,17 @@ struct CS {
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { if (!only) order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
     if (sizing) for (SolveVar* v : order) need.insert(sat.group(v->bits[0]));
-    for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) { sat.shuffle(s.second); int r = sat.solve({}, s.second); if (r != 1) return r; }
+    for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) {
+      // 같은 문제도 처음 고른 결정 순서에 따라 conflict 수가 수십 배 다르다(x % y == k: 보통 수백, 가끔 2만). 한도를 작게 시작해, 넘으면 순서를 새로 섞고 한도를 두 배로 늘려 다시 푼다(배운 절은 남는다)
+      u64 lim = sat.limit; int r = -1; for (u64 l = 500; r < 0; l *= 2) { sat.shuffle(s.second); sat.limit = std::min(l, lim); r = sat.solve({}, s.second); if (l >= lim) break; }
+      sat.limit = lim; if (r != 1) return r; }
     for (size_t i = order.size(); i > 1; i--) std::swap(order[i - 1], order[rnd64() % i]);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다
     this->order(order); prefer(sizing);
     if (only) { std::unordered_set<const SolveVar*> keep(only->begin(), only->end()); order.erase(std::remove_if(order.begin(), order.end(), [&](SolveVar* v) { return !keep.count(v); }), order.end()); }
-    for (SolveVar* v : order) pick(*v, sizing);
+    vector<SolveVar*> late; bool may = !sizing && befores.empty() && order.size() > 1;   // 순서가 정해져 있으면(solve before, randc) 미루지 않는다
+    for (SolveVar* v : order) if (!pick(*v, sizing, may && !v->cyc)) late.push_back(v);
+    for (SolveVar* v : late) pick(*v, sizing, false);
     if (sizing) for (SolveArr& a : arrs) if (a.pend) { a.sized = true; a.n = a.sz.solved ? (u32)a.sz.out.a : (u32)a.at->g->size(); }   // 크기를 쓴 제약이 모두 미뤄졌으면 지금 크기로 굳힌다
     return sat.ok ? 1 : 0; }
 };
