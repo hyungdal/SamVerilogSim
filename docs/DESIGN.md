@@ -36,6 +36,14 @@
 - randsequence의 생성 규칙은 같은 Code 안의 서브루틴이다(`Op::RandSeq`). 프레임의 0번 칸(`RsLink`)에 부른 프레임과 돌아갈 곳이 있고 `up`은 바깥 프레임이라, 재귀와 disable이 따로 처리 없이 된다. rand join은 항목 하나마다 `RS_NEXT`에서 `RS_JOIN`으로 돌아간다.
 - 타입 비교(`tyMatch`, 6.22.1)와 대입·인자에 쓰는 동등(`tyEquiv`, 6.22.2)은 다르다.
 
+## 난수화 (18장, `rand.cpp`)
+- randomize(), std::randomize(), rand_mode(), constraint_mode(), srandom(), get/set_randstate()는 모두 `BO::Randomize`인 BX다(`BX::n`이 종류 `RK_*`, `aux`가 `RandCall`). `lowerRandomize`가 `FnEx`로 바꾼다. 이 이름들은 클래스에 멤버로 선언돼 있지 않아서 `bindMethod` → `randMethod`로 오고, 클래스 안에서 이름만 쓴 호출은 `bindCall`이 `this`를 붙인다(`randBuiltin`). 정의하지 않은 pre/post_randomize 호출은 빈 문장이다.
+- 객체의 난수 상태는 `ClassObj::rng`다. `new` 식이 만든 스레드의 다음 난수로 정한다(`rngFork`, 18.14.3). 객체의 randomize()는 맨 위 객체의 `rng`만 쓰고(객체 멤버도 같이), std::randomize()는 스레드의 난수를 쓴다. 얕은 복사는 `rng`와 `rs`도 복사한다(8.12).
+- `ClassObj::rs`(`RandState`)는 rand_mode, constraint_mode, randc 순환을 처음 쓸 때 만든다. 정적 속성과 정적 제약의 상태는 `gStatic` 하나다. rand_mode는 `p3[2].1`(속성 번호, 원소의 위치, 멤버 번호) 꼴의 경로로 두고, 경로에 없으면 바깥 것을 따른다. 변수에 쓰면 그 아래 원소의 상태는 지운다. 큐의 원소는 위치로 보므로 넣고 빼면 가리키는 원소가 달라진다.
+- randomize() 순서(`randomizeObj`): `preObj`가 pre_randomize를 부르고 켜져 있는 rand 객체 멤버로 내려가 객체 목록을 만든다(고리는 `seen`으로 끊는다) → 켜져 있는 제약이 있으면 한 번 경고(`consNotice`) → 객체마다 rand 변수의 값을 복사해 `walk`로 난수 자리를 채우고 `storeVal`로 쓴다(기다리는 프로세스가 깬다) → post_randomize. randomize(a, b)와 randomize(null)은 맨 위 객체에만 적용된다(`RandRt`).
+- 형별 규칙(18.4): 정수는 x, z 없는 값, enum은 이름 있는 값, 배열은 크기를 그대로 두고 원소만, unpacked 구조체는 rand가 붙은 멤버만, 객체 핸들은 바꾸지 않고 가리키는 객체를 같이 난수화한다. randc는 값이 65536개 이하면 순열을 한 칸씩 섞어 가며 내고(`RandCycle::perm`), 넘으면 지나온 값을 모아 둔다(`used`).
+- 제약은 아직 풀지 않는다. 풀이기가 쓸 것은 이미 있다: 클래스의 제약 목록 `ClassType::cons`(같은 이름은 기반 클래스의 것을 바꾼다), with 절 `RandCall::cons/withIds/sc`, 켜짐 여부 `consOn`. 값을 정하는 자리는 `randomizeObj`의 가운데 단계다.
+
 ## 경로 지연과 포트 (`-gspecify`)
 - 경로 지연은 출력 포트 신호의 드라이버(`CaTarget::mp` → `MpDrv`)에 걸린다. 비트마다 새 값의 도착 시각을 `ModPath::at`이 정한다: 가장 최근에 바뀐 입력들의 경로 중 조건이 참인 것의 최소 지연. `ifnone`은 같은 (입력, 출력)의 조건 경로가 모두 거짓일 때만 쓴다. 지연보다 짧은 펄스는 없앤다.
 - 입력 변화 시각은 `watch`가 sens 목록 맨 앞에서 기록한다. 경로가 있는 출력 포트는 부모 net과 합치지 않고 `TranLink(port)`나 연속 대입으로 잇는다.

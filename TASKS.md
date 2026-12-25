@@ -81,8 +81,10 @@ system task
 - [ ] sequence event (9.4.2.4, SVA와 함께)
 
 ## 이후 단계
-- [ ] M5-1 randomize 뼈대: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·randstate, `std::randomize`
+- [x] M5-1 randomize 뼈대: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·randstate, `std::randomize` (src/rand.cpp, tests_agent/rand_*.sv. 제약은 경고하고 무시한다)
 - [ ] M5-2 제약 풀이기: inside, dist, ->, if, foreach, unique, solve before, soft, `with`
+  - with 절의 이름 찾기(객체의 클래스 먼저, `local::`, `with (이름 목록)`, 18.7), 동적 배열과 큐의 `size()` 제약, randomize(null)과 인자 없는 std::randomize()의 검사 결과(지금은 늘 1)
+  - 거부할 것(sv-tests의 NOERR 3개): randc 변수를 `solve ... before`(18.5.10), `soft`(18.5.14), `dist`(18.5.4)에 쓴 것
 - [ ] M5-3 clocking, `##` 지연
 - [ ] M5-4 SVA: sampled 함수, sequence, property, sequence event (16장, 9.4.2.4)
 - [ ] M5-5 covergroup (19장)

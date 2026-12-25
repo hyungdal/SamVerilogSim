@@ -1,0 +1,6 @@
+static elem events 1, ss.a set 1, ss.b 33
+static elem off: cafe 0 1
+static member off: 11
+static randc 1111 0
+queue of handles: 1 1 1 size 5
+queue elem handle off: 4242, obj mode 1

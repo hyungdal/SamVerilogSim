@@ -1,34 +1,33 @@
 # HANDOFF (덮어쓰기, 60줄 이내)
 
-갱신: 2026-12-25 (UTC), 세션 9. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
+갱신: 2026-12-25 (UTC), 세션 10. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-세션 9까지의 작업은 **`main`**에 있고, 그 뒤의 포트 버퍼 코드 정리(/simplify, 동작은 그대로)는 브랜치 **`claude/cool-mendel-aqi7s3`**에 있다. `main`에 아직 합쳐지지 않았으면 그 브랜치에서 시작한다.
+세션 9까지의 작업은 **`main`**에 있고, 세션 10의 작업(포트 버퍼 코드 정리, 스트리밍 포트 연결 수정, randomize 뼈대)은 브랜치 **`claude/adoring-gates-jyxwk2`**에 있다(`claude/cool-mendel-aqi7s3`의 커밋도 여기에 들어 있다). `main`에 아직 합쳐지지 않았으면 그 브랜치에서 시작한다.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
-2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다). 포트 연결이나 포트 버퍼를 고쳤으면 `exec build/vsim -gspecify -ginterconnect "$@"` 한 줄짜리 래퍼로 `tools/run_ivtest.py --sim 래퍼 .`(정규식을 주면 결과 파일을 덮어쓰지 않고 테스트별 결과를 찍는다)를 돌려 `-gspecify`만 붙인 래퍼의 결과와 같은지 본다(세션 9에서는 같았다)
+2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다). 포트 연결이나 포트 버퍼를 고쳤으면 `exec build/vsim -gspecify -ginterconnect "$@"` 한 줄짜리 래퍼로 `tools/run_ivtest.py --sim 래퍼 .`(정규식을 주면 결과 파일을 덮어쓰지 않고 테스트별 결과를 찍는다)를 돌려 `-gspecify`만 붙인 래퍼의 결과와 같은지 본다(세션 10에서도 같았다)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
 4. 실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim). src/는 줄이 매우 길어 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다.
 
 ## 현재 상태
-M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았다. 작업 트리에 하다 만 코드는 없다. 표의 점수는 인계할 때 다시 잰 값이다. 세션 9: `-ginterconnect -gspecify`면 모듈 포트에 버퍼(`IcDrv`, src/net.cpp)를 두고 SDF의 INTERCONNECT, PORT 지연을 비트별로 적용한다(`Sdf::interconnect`, 설계는 DESIGN.md "경로 지연과 포트", 테스트는 tests_agent/sdf_interconnect*.v).
+M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았다. M5는 randomize 뼈대까지 했다. 작업 트리에 하다 만 코드는 없다. 표의 점수는 인계할 때 다시 잰 값이다. 세션 10: randomize(), std::randomize(), rand/randc, pre/post_randomize, rand_mode, constraint_mode, 객체의 난수 상태(srandom, get/set_randstate)를 넣었다(src/rand.cpp, 설계는 DESIGN.md "난수화", 테스트는 tests_agent/rand_*.sv와 reject/ 17개). 제약은 아직 풀지 않고 경고한다. `-ginterconnect`에서 스트리밍 포트 연결의 비트 순서도 고쳤다(tests_agent/port_stream_ic.sv).
 
-| 채점 | 세션 8 | 지금 | Icarus 12 |
+| 채점 | 세션 9 | 지금 | Icarus 12 |
 |---|---|---|---|
 | ivtest vlg / sv | 1757/1776, 897/918 | **1757/1776, 897/918** | 1731/1775, 808/918 |
-| ivtest vvp | 1387/1565 | **1419/1565** | 491/1565 |
-| sv-tests | 897/1028 | **897/1028** | 609/1028 |
-| verify.sh | 129/129 | **131/131** | |
+| ivtest vvp | 1419/1565 | **1420/1565** | 491/1565 |
+| sv-tests | 897/1028 | **909/1028** | 609/1028 |
+| verify.sh | 131/131 | **154/154** | |
 
 vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다. `tools/run_tchk.py --sdf`는 237개 중 200개 통과, 21개는 비교할 시각이 없고, 16개는 원인을 확인했다: VPI로 한계를 바꿈 2(*_hdl_vpi_put), 도구가 세지 못하는 체크 4(period_hdl_objects, period/width_hdl_sdf_units, recrem_delayed_enable), 나머지 10은 아래 "타이밍 체크"의 차이.
 
 ## 다음 할 일 (한 세션에 하나씩, 위에서부터)
-1. **randomize 뼈대**: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·get/set_randstate, `std::randomize`. stub은 `bindRandomize`, `randMethod`, `lowerRandomize`(src/stubs.cpp). 난수는 `rtRandom() curRng() seedRng rngText rngFrom`이 이미 있고, `ClassObj::rs`, `ClassType::randInfo`는 자리만 있다.
-2. **제약 풀이기**: AST(`ConsItem`)는 끝났고 `ClassType::cons`는 비어 있다. 18장 실패 약 70개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 거의 오르지 않는다. UVM의 전제다.
-3. **clocking과 `##` 지연**, 4. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 5. **covergroup**, 6. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개).
+1. **제약 풀이기**: 값을 정하는 자리는 src/rand.cpp `randomizeObj`의 가운데 단계다. 지금은 `consNotice`와 `bindRandomize`가 경고만 한다. 재료: 클래스의 제약 목록 `ClassType::cons`(`layout`이 채운다. AST는 `ConsItem`), with 절은 `RandCall::cons/withIds/sc`, 켜짐 여부는 `consOn`. 세부 항목은 TASKS.md M5-2(with의 이름 찾기, `size()` 제약, randomize(null)의 검사 결과, randc를 solve·soft·dist에 쓴 것 거부). 18장의 남은 실패 66개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 3개쯤 오른다. UVM의 전제다.
+2. **clocking과 `##` 지연**, 3. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 4. **covergroup**, 5. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개. 지금 uvm_pkg.sv는 `reg/uvm_reg_model.svh:300`의 `negative value for unsigned enum 'UVM_CVR_ALL'`에서 먼저 멈춘다. 원인은 아직 보지 않았다).
 
 ## 아직 stub인 기능 (src/stubs.cpp, 쓰면 컴파일 오류를 낸다)
-randomize(std::randomize 포함), covergroup, clocking, concurrent assertion, DPI, wait_order, `##` 지연, sampled value 함수.
-경고만 내는 것: PATHPULSE$, pulsestyle/showcancelled, SDF의 NETDELAY, RETAIN, TIMINGENV, 펄스 한계와 `-ginterconnect` 없이 읽은 INTERCONNECT·PORT, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환). 작은 제한: randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다. INTERCONNECT는 한 부하 비트에 출발 포트마다 다른 지연을 따로 두지 못하고(마지막 값, 경고), 버퍼가 없는 포트(inout, 이어지지 않은 포트, 식·상수 연결, 바깥에 다른 드라이버가 있는 output, 경로 지연의 목적지 output)가 부하면 `Could not find intermodpath!`라고 한다. VPI로 intermodpath를 보는 테스트는 채점 목록에 없다. `-ginterconnect`에서 output 포트에 이은 스트리밍 연결은 비트 순서가 틀린다(TASKS.md, 아직 고치지 않음).
+covergroup, clocking, concurrent assertion, DPI, wait_order, `##` 지연, sampled value 함수.
+경고만 내는 것: constraint 블록과 `randomize() with`(무시하고 제약이 없는 것처럼 값을 고른다. randomize(null)과 인자 없는 std::randomize()는 늘 1), PATHPULSE$, pulsestyle/showcancelled, SDF의 NETDELAY, RETAIN, TIMINGENV, 펄스 한계와 `-ginterconnect` 없이 읽은 INTERCONNECT·PORT, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환). 작은 제한: randomize()의 인자는 속성 이름만 되고, randc는 64비트까지이며, 큐 원소의 rand_mode는 위치를 따른다. randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다. INTERCONNECT는 한 부하 비트에 출발 포트마다 다른 지연을 따로 두지 못하고(마지막 값, 경고), 버퍼가 없는 포트(inout, 이어지지 않은 포트, 식·상수·스트리밍 연결, 바깥에 다른 드라이버가 있는 output, 경로 지연의 목적지 output)가 부하면 `Could not find intermodpath!`라고 한다. VPI로 intermodpath를 보는 테스트는 채점 목록에 없다. `-ginterconnect`에서 output 포트에 이은 스트리밍 연결은 비트 순서가 틀린다(TASKS.md, 아직 고치지 않음).
 
 ## 실패한 접근과 이유
 - `connect()` 전에 컴파일한 함수를 그대로 쓰면 alias가 바뀐 신호를 가리킨다. connect 뒤에 다시 컴파일해야 한다.
@@ -57,4 +56,5 @@ SystemVerilog
 - virtual interface를 `@(vif.x)`로 기다리는 중에 핸들이 바뀌면 다시 계산한다(9.4.2, sv_vif_event). 이름은 선언 뒤에만 보이고(6.21), 파일별 컴파일 단위는 `-u`로 나눈다.
 - 매개변수가 있는 클래스를 `C::x`처럼 이름만으로 밖에서 쓰면 거부한다. `C#()::x`로 써야 한다(8.25.1, sv_class_param_scope_res, _static_call, _static_inherit). 정의되지 않은 forward typedef도 거부한다(6.18).
 - `type(a) == type(b)`는 동등이 아니라 일치로 본다(6.23, 6.22.1). `$ungetc`는 성공하면 0이다(21.3.4.1).
+- 객체의 `srandom()`은 실제로 시드를 정한다(Icarus는 경고하고 무시한다, br_gh439). rand로 선언한 unpacked 구조체는 rand가 붙은 멤버만 난수로 만들고, `new`마다 스레드의 난수를 하나 쓰며(18.4, 18.14.3 [기억]), `rand_mode(2)`는 인자가 `bit`라 끈다(18.8).
 - Verilog-AMS(약 15개), `$vpi_tree`, 새 버전 문구(eofmt_percent, br_gh1242 등)는 지원하지 않는다.
