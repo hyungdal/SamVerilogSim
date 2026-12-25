@@ -5,7 +5,7 @@ class U;
   int am[int];
   rand bit [1:0] i;
   function int f(int x); return x + 1; endfunction
-  constraint c1 { b == f(a); }       // 난수 인자의 함수 호출: 아직 안 된다(경고하고 무시)
+  constraint c1 { b == f(a); }       // 난수 인자의 함수 호출: 이제 된다(18.5.12, cons_func.sv). 이 줄은 아래 경고의 줄 번호를 지키려고 남겼다
   constraint c2 { am[i] == 3; }      // 연관 배열의 난수 인덱스: 아직 안 된다(다른 배열은 된다: cons_array.sv)
   constraint c3 { a < 10; }
 endclass
@@ -13,7 +13,7 @@ module t;
   U u = new; int fails = 0;
   initial begin
     u.am[1] = 3;
-    repeat (3) begin if (!u.randomize()) fails++; if (!(u.a < 10)) fails++; end
+    repeat (3) begin if (!u.randomize()) fails++; if (!(u.a < 10) || u.b != u.a + 1) fails++; end
     $display("fails=%0d", fails);
   end
 endmodule

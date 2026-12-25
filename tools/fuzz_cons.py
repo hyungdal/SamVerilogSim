@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """제약 풀이기 퍼저: 무작위 제약 식을 만들고, 풀이기의 결과를 전수 탐색과 견준다.
 
-사용: tools/fuzz_cons.py [--seed N] [--n 클래스 수] [--depth 깊이] [--arr] > f.sv && build/vsim f.sv
+사용: tools/fuzz_cons.py [--seed N] [--n 클래스 수] [--depth 깊이] [--arr | --soft | --fn] > f.sv && build/vsim f.sv
 만든 테스트는 클래스마다 제약 식 하나를 두고
   - 난수 변수의 모든 값 조합에 대해 같은 식을 절차 코드로 계산해 해의 수를 세고(시뮬레이터의 식 계산이 기준이다)
   - randomize()가 해가 있을 때만 1을 돌려주는지, 돌려준 값이 식을 만족하는지 본다.
@@ -20,6 +20,9 @@ randomize()가 0을 돌려주는 것은 맞는 동작이고 "xonly"로 센다. �
 마지막 것은 가끔 with 절에 둔다), 가끔 `disable soft 변수`, `변수 dist {…}`(가중치 0인 항목은 고를 수 없다), `solve 변수 before 변수`를 둔다.
 지켜야 할 soft는 전수 탐색으로 정한다: 우선순위가 높은 것부터, 이미 지키기로 한 것과 함께 해가 있으면 지킨다.
 randomize()의 결과가 꼭 지킬 제약과 그 soft들을 모두 만족하는지 본다. 0으로 나누는 식은 쓰지 않는다(해의 집합이 분명해야 한다).
+
+--fn: 식 안에 난수 인자의 함수 호출을 넣는다(18.5.12: 함수 f1, f2와 메서드 m1, 풀이기가 펴지 못하는 $clog2). 인자의 변수가 먼저 정해지므로
+해가 있어도 randomize()가 0을 돌려줄 수 있다. 그래서 "해가 없으면 0"과 "1이면 식을 만족한다"만 보고, 해가 있는데 0인 수는 ordered로 센다.
 """
 import argparse, random, re
 
@@ -30,6 +33,7 @@ ap.add_argument("--depth", type=int, default=3)
 ap.add_argument("--arr", action="store_true", help="배열 제약: 난수 인덱스, foreach, 축약 메서드, unique, size()")
 ap.add_argument("--x", action="store_true", help="상태 변수에 x, z를 넣는다. 풀이기는 x가 든 값을 통째로 x로 보므로 '해가 있는데 0'이 나올 수 있다")
 ap.add_argument("--soft", action="store_true", help="soft와 disable soft, dist, solve-before")
+ap.add_argument("--fn", action="store_true", help="난수 인자의 함수 호출")
 args = ap.parse_args()
 R = random.Random(args.seed)
 
@@ -117,7 +121,13 @@ def binary(d):
 
 def expr(d):
     if d <= 0 or R.randrange(8) == 0: return leaf()
-    k = R.randrange(23)
+    k = R.randrange(27 if args.fn else 23)
+    if k >= 23:   # 난수 인자의 호출 (18.5.12)
+        f = R.randrange(4)
+        if f == 0: return "f1(%s)" % expr(d - 1)
+        if f == 1: return "f2(%s, %s)" % (expr(d - 1), expr(d - 1))
+        if f == 2: return "m1(%s)" % expr(d - 1)
+        return "$clog2(%s)" % expr(d - 1)
     if k < 11: return binary(d - 1)
     if k < 13: return "(%s(%s))" % (R.choice(UN), expr(d - 1))
     if k == 13: return "(%s ? %s : %s)" % (expr(d - 1), expr(d - 1), expr(d - 1))
@@ -234,8 +244,11 @@ def soft_class(i):
     print("  endfunction")
     print("endclass")
 
-print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --soft" if args.soft else ""))
-print("int fails = 0, nsat = 0, nunsat = 0, nxonly = 0;")
+print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --soft" if args.soft else " --fn" if args.fn else ""))
+print("int fails = 0, nsat = 0, nunsat = 0, nxonly = 0, nord = 0;")
+if args.fn:
+    print("function automatic int f1(int v); return v * 3 - 1; endfunction")
+    print("function automatic bit [3:0] f2(bit [3:0] p, bit signed [2:0] q); if (p > 9) return q; return p ^ q; endfunction")
 for i in range(args.n):
     if args.arr: arr_class(i); continue
     if args.soft: soft_class(i); continue
@@ -249,6 +262,7 @@ for i in range(args.n):
         v = str(R.randrange(-3, 12) if t == "int" else R.randrange(0, 16))
         if n == "k4" and args.x and R.randrange(4) == 0: v = "4'b1x0z"; xs = True
         print("  %s %s = %s;" % (t, n, v))
+    if args.fn: print("  function int m1(bit [2:0] v); return v + k1; endfunction")
     print("  constraint cc { %s; }" % e)
     print("  function bit holds(); if (%s) return 1; return 0; endfunction" % e)
     exact = not xs and None not in divs
@@ -258,6 +272,7 @@ for i in range(args.n):
     print("    for (int ia = 0; ia < 8; ia++) for (int ib = 0; ib < 16; ib++) for (int ic = 0; ic < 4; ic++) for (int id = 0; id < 8; id++) begin a = ia; b = ib; c = ic; d = id; if (holds()) begin n++; nc += clean(); end end")
     print("    if (nc > 0) nsat++; else if (n > 0) nxonly++; else nunsat++;")
     print("    repeat (3) begin ok = randomize();")
+    if args.fn: print("      if (!ok && nc > 0) begin nord++; continue; end")
     print("      if (ok ? n == 0 : nc > 0) begin fails++; $display(\"C%d: randomize=%%0d but %%0d solutions (%%0d without x)\", ok, n, nc); break; end" % i)
     print("      if (ok && !holds()) begin fails++; $display(\"C%d: a=%%0d b=%%0d c=%%0d d=%%0d does not hold\", a, b, c, d); break; end" % i)
     print("    end")
@@ -266,6 +281,6 @@ for i in range(args.n):
 print("module fuzz;")
 print("  initial begin")
 for i in range(args.n): print("    begin C%d o = new; o.run(); end" % i)
-print("    $display(\"fails=%0d (solvable %0d, unsolvable %0d, xonly %0d)\", fails, nsat, nunsat, nxonly);")
+print("    $display(\"fails=%0d (solvable %0d, unsolvable %0d, xonly %0d, ordered %0d)\", fails, nsat, nunsat, nxonly, nord);")
 print("  end")
 print("endmodule")

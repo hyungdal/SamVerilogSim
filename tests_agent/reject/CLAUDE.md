@@ -109,6 +109,7 @@
 - `cons_solve_randc.v`: randc 변수는 `solve ... before`에 쓸 수 없다(18.5.10).
 - `cons_soft_randc.v`: randc 변수에는 soft 제약을 걸 수 없다(18.5.14).
 - `cons_dist_randc.v`: randc 변수에는 dist를 쓸 수 없다(18.5.4).
+- `cons_func_output.v`: 제약에 쓰는 함수는 output, inout, ref 인자를 가질 수 없다(18.5.12).
 - `extern_constraint_missing.v`: extern으로 선언한 제약의 정의가 없다(18.5.1).
 - `pure_constraint_missing.v`: 물려받은 pure constraint를 정의하지 않았다(18.5.2).
 - `pure_constraint_nonvirtual.v`: pure constraint는 virtual class에만 둘 수 있다(18.5.2).

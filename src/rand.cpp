@@ -198,10 +198,10 @@ struct Resized {
 static bool solveAll(vector<SolveVar>& sv, const vector<ConsUse>& uses, u64* rng, SrcLoc l, bool quiet, const std::function<void(const ArrLeaf*)>& collect) {
   Resized rz; vector<SolveArr> arrs; vector<SizeSet> tried; string why;
   for (int attempt = 0;; attempt++) {
-    int ok, round = 0; SizeSet first; string msg;
+    int ok, round = 0; SizeSet first; string msg; vector<SolveVar> held;
     do {
       sv.clear(); arrs.clear(); ArrLeaf note = rz.note(arrs); collect(&note);
-      ok = solveCons(sv, arrs, uses, rng, l, quiet, round ? nullptr : &tried, &msg);
+      ok = solveCons(sv, arrs, uses, rng, l, quiet, round ? nullptr : &tried, &msg, &held);
       if (ok == 2) { if (!round) for (SolveArr& a : arrs) if (a.sized) first.push_back({a.at, a.n}); rz.apply(arrs); }
       round++;
     } while (ok == 2);

@@ -29,12 +29,18 @@ static const Symbol* randcIn(const BX* b) {   // 식에 쓰인 randc 변수
   for (const BX* k : b->k) if (const Symbol* y = randcIn(k)) return y; return nullptr;
 }
 static void noRandc(Elab* E, const BX* b, SrcLoc l, const char* what) { if (const Symbol* y = randcIn(b)) { E->err(l, "randc variable '%s' cannot be used in %s", y->name->c_str(), what); throw CompileError{}; } }
+static void noOutArgs(Elab* E, const BX* b) {   // 18.5.12: 제약에 쓰는 함수는 output, inout, ref 인자를 가질 수 없다(const ref는 된다)
+  if (!b) return;
+  if (b->op == BO::Call && b->fn) for (auto& a : b->fn->args) if (a.dir == Dir::Out || a.dir == Dir::InOut || a.dir == Dir::Ref) { E->err(b->loc, "function '%s' cannot be called in a constraint: it has an output, inout or ref argument", b->fn->name->c_str()); throw CompileError{}; }
+  for (const BX* k : b->k) noOutArgs(E, k);
+  if (b->op == BO::Method && b->aux) noOutArgs(E, ((WithInfo*)b->aux)->e);
+}
 static BX* consExpr(Elab* E, Expr* e, Scope* s) {
   if (e->k == EK::Dist) {   // 조건 자리의 dist(문법 밖): 목록에 있는 값인지만 본다
     warnAt(e->loc, "'dist' used as a condition is treated as 'inside' (its weights are ignored)");
     Expr* in = new Expr; in->k = EK::Inside; in->loc = e->loc; in->a.push_back(e->a[0]); for (size_t i = 1; i < e->a.size(); i++) if (e->a[i]->a[0]->k != EK::Default) in->a.push_back(e->a[i]->a[0]); e = in; }
   if (hasCaseEq(e)) { E->err(e->loc, "'===' and '!==' cannot be used in a constraint"); throw CompileError{}; }   // 18.3
-  return E->toBool(E->bind(e, s));
+  BX* b = E->bind(e, s); noOutArgs(E, b); return E->toBool(b);
 }
 static void bindItems(Elab* E, const vector<ConsItem*>& in, Scope* s, vector<CItem*>& out) {
   for (ConsItem* c : in) {
@@ -74,7 +80,7 @@ static void bindItems(Elab* E, const vector<ConsItem*>& in, Scope* s, vector<CIt
       default: break; }
     auto* it = new CItem; it->k = c->k; it->loc = c->loc; it->soft = c->soft;
     if (c->k == ConsItem::ExprC && c->e->k == EK::Dist) {   // 18.5.4: 항목마다 "식 inside {항목}"과 가중치를 둔다
-      Expr* d = c->e; it->e = E->bind(d->a[0], s); if (!it->e->ty->bits()) { E->err(d->loc, "'dist' needs an integral expression"); throw CompileError{}; } noRandc(E, it->e, d->loc, "a 'dist' constraint");
+      Expr* d = c->e; it->e = E->bind(d->a[0], s); noOutArgs(E, it->e); if (!it->e->ty->bits()) { E->err(d->loc, "'dist' needs an integral expression"); throw CompileError{}; } noRandc(E, it->e, d->loc, "a 'dist' constraint");
       Expr* all = new Expr; all->k = EK::Inside; all->loc = d->loc; all->a.push_back(d->a[0]); bool dflt = false;
       for (size_t i = 1; i < d->a.size(); i++) {
         Expr *x = d->a[i], *v = x->a[0]; DItem di; di.per = x->op != T::ColonSlash;
@@ -148,6 +154,7 @@ struct BV { vector<Lit> b; Lit x = LF; };   // b[0]이 LSB. x: 값에 x나 z가 
 struct B3 { Lit t, f; };                    // 분명히 참, 분명히 거짓. 둘 다 아니면 x
 struct Unsup { SrcLoc loc; const char* what; };   // 아직 풀지 못하는 식
 struct Defer {};                                  // 크기가 아직 정해지지 않은 배열의 원소를 본 제약: 크기를 정한 다음 번에 편다
+struct Wait {};                                   // 난수 인자의 함수 호출이 있는 제약: 인자의 변수(CS::waits)를 먼저 정한 다음 번에 편다 (18.5.12)
 struct Pl { Lit g; Value* v; i64 lsb; u32 w; bool part; };   // 좌변이 가리킬 수 있는 자리 하나와 그 조건
 static bool isSize(const BX* b) { return b->op == BO::Method && b->name && *b->name == "size" && b->k.size() == 1 && (b->k[0]->ty->k == Type::Dyn || b->k[0]->ty->k == Type::Queue); }
 struct SoftNull { bool sv = gSoft; SoftNull() { gSoft = true; } ~SoftNull() { gSoft = sv; } };   // null 접근을 예외로 받는다
@@ -174,7 +181,7 @@ struct CS {
   vector<std::pair<vector<SolveVar*>, vector<SolveVar*>>> befores; SrcLoc bloc{};      // solve a before b (18.5.10)
   static Work* take() { if (gWork.empty()) return new Work; Work* w = gWork.back(); gWork.pop_back(); return w; }
   CS(vector<SolveVar>& v, vector<SolveArr>& ar, u64* r) : wk(take()), sat(wk->sat), gh(wk->gh), vars(v), arrs(ar), rng(r) {
-    sat.reset(seed(r)); gh.clear(); for (size_t i = 0; i < v.size(); i++) { v[i].bits.clear(); v[i].solved = v[i].newCyc = false; at[v[i].at].push_back((int)i); }
+    sat.reset(seed(r)); gh.clear(); for (size_t i = 0; i < v.size(); i++) { v[i].bits.clear(); if (v[i].pre) continue; v[i].solved = v[i].newCyc = false; at[v[i].at].push_back((int)i); }
     for (size_t i = 0; i < ar.size(); i++) { ar[i].sz.bits.clear(); ar[i].seen = ar[i].sized = false; if (!ar[i].fixed) arrAt[ar[i].at] = (int)i; } }
   ~CS() { gWork.push_back(wk); }
   static u64 seed(u64* r) { u64 h = rngNext(r); return h << 32 | rngNext(r); }
@@ -308,6 +315,50 @@ struct CS {
     for (BX* k : b->k) if (hasRand(k)) return true;
     if (b->op == BO::Method && b->aux) return hasRand(((WithInfo*)b->aux)->e); if (b->op == BO::Agg && b->aux) return hasRand((BX*)b->aux);
     return false; }
+
+  // ---- 난수 인자의 함수 호출 (18.5.12): 함수는 풀기 전에 부르고 결과는 상태다. 그래서 인자에 쓰인 난수 변수를 먼저 정한다.
+  // 호출을 만난 제약은 이번에는 빼고(Wait), 인자의 변수를 waits에 모은다. solveCons가 나머지 제약으로 그 변수만 정해 상태로 굳힌 뒤 처음부터 다시 편다.
+  // 호출 안에 또 호출이 있으면(f(g(x) + y)) 가장 안쪽 호출의 인자(x)부터다
+  // 순서: 호출의 인자인 변수는 그 제약의 다른 변수보다 먼저다(a[i] == f(a[i-1])이면 a[0], a[1], … 순). 그래서 미룬 제약마다 (인자의 변수, 다른 변수)를 적어 두고,
+  // 어느 미룬 제약에서도 "다른 변수"가 아닌 인자 변수만 이번에 정한다(stage). 그런 변수가 없으면 순환이다
+  vector<SolveVar*> waits; bool sizeWait = false; size_t waitFrom = 0; struct WaitC { vector<SolveVar*> a, o; }; vector<WaitC> waitcs; SrcLoc wloc{};
+  void itemVars(CItem* it) {   // 제약 항목에 나온 난수 변수를 waits 뒤에 모은다
+    argVars(it->e, false); for (BX* b : it->list) argVars(b, false); for (BX* b : it->list2) argVars(b, false);
+    for (DItem& d : it->dist) { argVars(d.in, false); argVars(d.wt, false); argVars(d.lo, false); argVars(d.hi, false); }
+    for (FDim& d : it->dims) argVars(d.arr, false);
+    for (CItem* k : it->a) itemVars(k); for (CItem* k : it->b) itemVars(k); }
+  void waited(CItem* it) {   // 항목 it이 Wait로 미뤄졌다
+    WaitC w; w.a.assign(waits.begin() + (std::ptrdiff_t)waitFrom, waits.end()); size_t n = waits.size(); wloc = it->loc;
+    try { itemVars(it); } catch (Unsup&) {} catch (Defer&) {} catch (Wait&) {}
+    std::unordered_set<const SolveVar*> as(w.a.begin(), w.a.end()); for (size_t i = n; i < waits.size(); i++) if (!as.count(waits[i])) w.o.push_back(waits[i]);
+    waits.resize(n); waitcs.push_back(std::move(w)); }
+  vector<SolveVar*> stage() {
+    std::unordered_set<const SolveVar*> later; for (WaitC& w : waitcs) later.insert(w.o.begin(), w.o.end());
+    vector<SolveVar*> all = waits, now; std::sort(all.begin(), all.end()); all.erase(std::unique(all.begin(), all.end()), all.end());
+    for (SolveVar* v : all) if (!later.count(v)) now.push_back(v);
+    if (!now.empty()) return now;
+    if (told().insert({wloc.file, wloc.line}).second) rtWarn(wloc, "the function calls in the constraints create a circular ordering of the random variables; their arguments are solved together");   // 18.5.12는 오류라고 한다
+    return all; }
+  static bool sysGate(const BX* b) { const string& n = b->name ? *b->name : string(); return (n == "$countones" || n == "$onehot" || n == "$onehot0") && b->k.size() == 1 && b->k[0]->ty->bits(); }   // 논리식으로 펴는 system function
+  void argVars(BX* b, bool sizes = true) {   // 식 b가 기대는 난수 변수. sizes: 호출의 인자를 본다(난수인 배열 크기를 만나면 크기를 정하는 단계가 필요하다고 적는다). 아니면 호출 밖의 변수만 모은다
+    if (!b || !hasRand(b)) return;
+    if (!sizes && (b->op == BO::Call || (b->op == BO::Sys && !sysGate(b)))) return;   // 호출의 인자는 "다른 변수"가 아니다
+    if (b->op == BO::Sig && !alias.empty()) { auto it = alias.find(b->sig); if (it != alias.end()) { Loc L; L.v = it->second.v; L.lsb = it->second.lsb; L.w = it->second.w; L.part = it->second.part; under(L.v, L.part ? &L : nullptr, waits); return; } }
+    if (isSize(b)) { if (!sizes) return; if (Value* v = arrOf(b->k[0])) if (SolveArr* a = randArr(v)) { sizeBV(*a); sizeWait = true; } return; }   // 크기는 배열 크기를 정하는 단계가 정한다
+    if ((b->op == BO::Sig || b->op == BO::Local || b->op == BO::Prop || b->op == BO::Elem || b->op == BO::Field || b->op == BO::Sel || b->op == BO::Slice) && gElab->isLv(b) && !walked(b)) { Loc L; if (locOf(b, L) && L.v) under(L.v, L.part ? &L : nullptr, waits); return; }
+    for (BX* k : b->k) argVars(k, sizes);
+    if (b->op == BO::Method && b->aux) argVars(((WithInfo*)b->aux)->e, sizes); if (b->op == BO::Agg && b->aux) argVars((BX*)b->aux, sizes); }
+  bool inner(BX* b) {   // b 안에 난수 인자의 호출이 있으면 가장 안쪽 것의 인자 변수를 모은다
+    if (!b || !hasRand(b)) return false;
+    bool in = false; for (BX* k : b->k) in = inner(k) || in;
+    if (b->op == BO::Method && b->aux) in = inner(((WithInfo*)b->aux)->e) || in;
+    if (in) return true;
+    if (b->op != BO::Call && (b->op != BO::Sys || sysGate(b))) return false;
+    for (BX* k : b->k) argVars(k); return true; }
+  [[noreturn]] void call(BX* b, const char* what) {
+    size_t n = waits.size(); sizeWait = false; inner(b);
+    if (waits.size() > n) { waitFrom = n; throw Wait{}; } if (sizeWait) throw Defer{};
+    throw Unsup{b->loc, what}; }
 
   // ---- 난수 변수에 의존하는 식. ctx, self는 lower.cpp의 lowerCtx, lowerSelf와 같은 규칙이다
   BV any(BX* b) { if (!b->ty->bits()) throw Unsup{b->loc, "a value that is not integral"}; return ctx(b, b->ty->w, b->ty->sg); }
@@ -452,8 +503,8 @@ struct CS {
           BV a = any(b->k[0]), res; res.x = a.x; Vec cnt(32, LF); for (Lit l : a.b) { if (l == LF) continue; Vec one(32, LF); one[0] = l; cnt = addv(cnt, one, LF); }
           if (ones) { res.b = cnt; res.b.resize(w, LF); return res; }
           Lit hi = LF; for (size_t i = 1; i < cnt.size(); i++) hi = Or(hi, cnt[i]); res.b = {hot ? And(cnt[0], hi ^ 1) : hi ^ 1}; return res; }
-        throw Unsup{b->loc, "this system function with an argument"}; }
-      case BO::Call: throw Unsup{b->loc, "a function call with an argument"};
+        call(b, "this system function with an argument"); }
+      case BO::Call: call(b, "a function call with an argument");
       case BO::Method: { if (!isSize(b)) return reduce(b); Value* v = arrOf(b->k[0]); SolveArr* a = v ? randArr(v) : nullptr; if (!a) throw Unsup{b->loc, "this method call on a value"}; return sizeBV(*a); }
       default: throw Unsup{b->loc, "this expression"};
     }
@@ -553,7 +604,7 @@ struct CS {
         vector<SolveVar*> vs; named(it->e, vs); softs.push_back({LT, grp, seq++, true, {vs.begin(), vs.end()}}); return LT; }
       if (!it->soft) return plain(it);
       Tr tr(*this); Lit l = plain(it); for (Lit e : esc) l = Or(l, e); softs.push_back({l, grp, seq++, false, tr.got}); return LT;
-    } catch (Unsup& u) { esc.resize(mark); return skip(u); } catch (Defer&) { esc.resize(mark); return LT; }
+    } catch (Unsup& u) { esc.resize(mark); return skip(u); } catch (Defer&) { esc.resize(mark); return LT; } catch (Wait&) { esc.resize(mark); waited(it); return LT; }
   }
 
   // ---- 값 고르기
@@ -636,24 +687,40 @@ struct CS {
       used.clear(); randcUsed(*v.cyc, v.ty, used); if (used.empty()) continue; Lit act = sat.newVar(false); vector<int> cl;
       for (u64 u : used) { if (v.w < 64 && u >> v.w) continue; cl.assign(1, act ^ 1); for (u32 i = 0; i < v.w; i++) cl.push_back(u >> i & 1 ? v.bits[i] ^ 1 : v.bits[i]); sat.addClause(cl); }
       cycs.push_back({&v, act}); } }
-  int sample(bool sizing) {   // sizing: 배열의 크기만 정한다. 크기와 이어지지 않은 묶음은 풀지 않는다
+  int sample(bool sizing, const vector<SolveVar*>* only = nullptr) {   // sizing: 배열의 크기만 정한다. 크기와 이어지지 않은 묶음은 풀지 않는다. only: 다 풀되 값은 이 변수들만 정한다(함수의 인자)
     vector<SolveVar*> order; std::unordered_set<int> need; if (!sizing) cycles();
     for (SolveVar& v : vars) if (!v.bits.empty()) { if (!sizing) order.push_back(&v); for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]); }
-    for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
+    for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { if (!only) order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
     if (sizing) for (SolveVar* v : order) need.insert(sat.group(v->bits[0]));
     for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) { sat.shuffle(s.second); int r = sat.solve({}, s.second); if (r != 1) return r; }
     for (size_t i = order.size(); i > 1; i--) std::swap(order[i - 1], order[rnd64() % i]);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다
     this->order(order); prefer(sizing);
+    if (only) { std::unordered_set<const SolveVar*> keep(only->begin(), only->end()); order.erase(std::remove_if(order.begin(), order.end(), [&](SolveVar* v) { return !keep.count(v); }), order.end()); }
     for (SolveVar* v : order) pick(*v, sizing);
     if (sizing) for (SolveArr& a : arrs) if (a.pend) { a.sized = true; a.n = a.sz.solved ? (u32)a.sz.out.a : (u32)a.at->g->size(); }   // 크기를 쓴 제약이 모두 미뤄졌으면 지금 크기로 굳힌다
     return sat.ok ? 1 : 0; }
 };
 }
 
-int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsUse>& uses, u64* rng, SrcLoc at, bool quiet, const vector<SizeSet>* tried, string* why) {
+namespace {
+struct Poked {   // 먼저 정한 변수의 값을 푸는 동안만 그 자리에 써 둔다(함수가 읽는다). 끝나면 되돌린다: 값을 쓰는 일은 randomize()가 한다
+  vector<std::pair<Value*, Value>> old;
+  void put(SolveVar& v) {
+    Value& d = *v.at; if (d.k != VK::Int) return; bool had = false; for (auto& o : old) had = had || o.first == &d; if (!had) old.push_back({&d, d});
+    if (v.lsb == 0 && v.w == d.w) { d = v.out; return; }
+    u64* q = d.words(); u32 n = nW(d.w); const u64* c = v.out.words();
+    for (u32 i = 0; i < v.w; i++) { u64 p = (u64)v.lsb + i, m = 1ull << (p % 64); if (c[i / 64] >> (i % 64) & 1) q[p / 64] |= m; else q[p / 64] &= ~m; q[n + p / 64] &= ~m; } }
+  ~Poked() { for (size_t i = old.size(); i-- > 0;) *old[i].first = old[i].second; }
+};
+static void valuesIn(const Value* v, std::unordered_set<const Value*>& out) { out.insert(v); if (v->k != VK::Agg) return; Agg* g = v->g; if (g->k == Agg::Assoc) { for (auto& e : *g->m) valuesIn(&e.second, out); } else for (size_t i = 0; i < g->size(); i++) valuesIn(&g->at(i), out); }
+}
+
+int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsUse>& uses, u64* rng, SrcLoc at, bool quiet, const vector<SizeSet>* tried, string* why, vector<SolveVar>* held) {
   for (SolveArr& a : arrs) { a.pend = false; a.sz.solved = false; }
+  Poked poked;
+  if (held) for (const SolveVar& h : *held) for (SolveVar& v : vars) if (v.at == h.at && v.lsb == h.lsb && v.w == h.w) { v.pre = v.solved = true; v.out = h.out; v.newCyc = h.newCyc; poked.put(v); break; }   // 앞선 호출(배열의 크기를 정하기 전)에서 먼저 정한 변수
   for (;;) {   // 원소를 이미 본 배열의 크기가 뒤에서 난수로 쓰이면(redo) 그 배열을 미루도록 하고 처음부터 다시 편다
     CS s(vars, arrs, rng); const CItem* bad = nullptr; bool sizing = false;
     for (const ConsUse& u : uses) {
@@ -661,12 +728,22 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
       for (CItem* it : u.p->items) { Lit l = s.item(it); if (l == LF && !bad) bad = it; s.sat.add({l}); }
       if (!u.f) release(f); }
     if (s.redo) continue;
+    int r = 1;
+    if (!s.waits.empty()) {   // 함수의 인자인 변수를 나머지 제약으로 먼저 정해 상태로 굳히고 다시 편다 (18.5.12)
+      vector<SolveVar*> now = s.stage();
+      for (SolveVar* v : now) s.bitsOf(*v);
+      r = bad || !s.sat.ok ? 0 : s.sample(false, &now);
+      if (r == 1) { for (SolveVar* v : now) { v->pre = true; poked.put(*v); } continue; } }
     for (SolveArr& a : arrs) sizing = sizing || a.pend;
     if (sizing && tried) for (const SizeSet& t : *tried) {   // 이미 해 본 크기 조합은 다시 고르지 않는다
       vector<int> cl; bool all = true;
       for (auto& e : t) { SolveArr* a = s.randArr(e.first); if (!a) { all = false; break; } if (a->sz.bits.empty()) continue; for (u32 i = 0; i < 32; i++) cl.push_back(e.second >> i & 1 ? a->sz.bits[i] ^ 1 : a->sz.bits[i]); }
       if (all) s.sat.addClause(cl); }
-    int r = bad || !s.sat.ok ? 0 : s.sample(sizing);
+    if (r == 1) r = bad || !s.sat.ok ? 0 : s.sample(sizing);
+    if (r == 1 && sizing && held) {   // 크기가 바뀔 배열 안의 변수는 자리가 달라지므로 넘기지 않는다(크기를 정한 뒤 다시 정한다)
+      held->clear(); std::unordered_set<const Value*> moved; bool any = false; for (SolveVar& v : vars) any = any || v.pre;
+      if (any) for (SolveArr& a : arrs) if (a.sized) valuesIn(a.at, moved);
+      for (SolveVar& v : vars) if (v.pre && !moved.count(v.at)) { held->push_back(v); held->back().bits.clear(); } }
     if (r == 1) return sizing ? 2 : 1;
     for (SolveVar& v : vars) v.solved = false;
     string msg;
