@@ -84,10 +84,13 @@ system task
 - [x] M5-1 randomize 뼈대: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·randstate, `std::randomize` (src/rand.cpp, tests_agent/rand_*.sv. 제약은 경고하고 무시한다)
 - [ ] M5-2 제약 풀이기 (src/cons.cpp, src/sat.cpp. 설계는 DESIGN.md "제약 풀이")
   - [x] 1a 뼈대와 식 제약: 제약 바인딩, with 절의 이름 찾기(18.7, `local::`, `with (이름 목록)`), 식·`inside`·`->`·`if-else`, 객체 멤버의 제약, 비트 단위 SAT 풀이, 풀 수 없으면 0, randomize(null)과 std::randomize() with (tests_agent/cons_*.sv, reject/cons_*.v, 퍼저 tools/fuzz_cons.py)
-  - [ ] 1b 배열: `foreach`, 동적 배열·큐의 `size()` 제약(18.5.8.1), 배열 축약 메서드(18.5.8.2), `unique`, 난수 변수로 고르는 인덱스
+  - [x] 1b 배열: `foreach`, 동적 배열·큐의 `size()` 제약(18.5.8.1), 배열 축약 메서드(18.5.8.2), `unique`(18.5.5), 난수 변수로 고르는 인덱스 (tests_agent/cons_foreach.sv, cons_array.sv, cons_size.sv, reject/cons_foreach_*.v, cons_unique_*.v, 퍼저의 `--arr`)
   - [ ] 1c 분포와 순서: `dist`의 가중치(지금은 `inside`처럼 고른다), `solve ... before`, `soft`와 `disable soft`, 제약이 걸린 randc의 순환
     - 거부할 것(sv-tests의 NOERR 3개): randc 변수를 `solve ... before`(18.5.10), `soft`(18.5.14), `dist`(18.5.4)에 쓴 것
-  - [ ] 1d 나머지: 난수 인자의 함수 호출(18.5.12), 난수 지수의 `**`, 드문 해의 분포와 속도(`x % 상수 == k`가 호출당 1~7ms, 64비트나 난수 나눗수는 30~100ms), 호출 사이에 펼친 논리식 재사용
+  - [ ] 1d 나머지: 난수 인자의 함수 호출(18.5.12), 난수 지수의 `**`, 연관 배열의 난수 인덱스, 드문 해의 분포와 속도(`x % 상수 == k`가 호출당 1~7ms, 64비트나 난수 나눗수는 30~100ms), 호출 사이에 펼친 논리식 재사용
+    - 큰 배열의 속도(세션 12 실측, 호출당): 원소 1000개에 `a[i] < 1000`과 `a[i] >= a[i-1]` 0.8초(여기에 `a[idx] > 10`을 더하면 3.5초), 바이트 64~256개의 `sum() with (int'(item)) == 100` 2.4초, 8비트 64개의 `unique` 0.2초, 원소 100개는 0.06초. 변수마다 SAT를 여러 번 부르고 한 번이 묶음 전체에 비례하는 것이 원인이다(원소 수의 제곱)
+    - 크기와 원소를 함께 건 제약은 크기를 먼저 정하고 실패하면 다른 크기로 다시 한다(16번까지). 크기의 가짓수가 그보다 많고 풀리는 크기가 드물면 실패한다. 크기를 원소와 함께 푸는 방법은 아직 없다
+    - 줄어든 배열에서 빠진 객체도 pre/post_randomize가 불리고 그 제약이 풀이에 들어간다(크기를 정하기 전에 객체 목록을 만든다)
 - [ ] M5-3 clocking, `##` 지연
 - [ ] M5-4 SVA: sampled 함수, sequence, property, sequence event (16장, 9.4.2.4)
 - [ ] M5-5 covergroup (19장)

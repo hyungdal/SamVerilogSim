@@ -1,0 +1,85 @@
+# tests_agent/ 파일별 역할
+
+에이전트가 더한 회귀 테스트. `./verify.sh`가 채점한다(사용자 소유인 `tests/`와 따로 둔다).
+
+- `이름.v`, `이름.sv`: 테스트 하나. 첫 줄이 `// args:`로 시작하면 그 옵션을 준다.
+- `이름.exp`: 기대 출력. 있으면 이것과 비교하고, 없으면 Icarus Verilog의 출력과 비교한다. Icarus가 지원하지 않거나 일부러 다르게 한 동작에 둔다. 아래에서 **[exp]**로 표시했다.
+- `*.sdf`: 테스트가 `$sdf_annotate`로 읽는 SDF 파일.
+- `reject/`: 컴파일 오류로 거부해야 하는 소스. 목록은 `reject/CLAUDE.md`.
+
+테스트를 더하거나 지우면 이 목록도 고친다. 테스트를 약하게 만들지 않는다.
+
+## 식, 선언, 이름
+- `const_context.v`: 상수식의 문맥 부호와 폭, x가 든 범위 선택.
+- `expr_selfdet.v`: 자기 결정 문맥, 거듭제곱 부호, 범위 밖 비트 선택, case 폭 맞춤, 0번 반복, 파라미터 문자열.
+- `hier_names.v`: task 안 변수, 이름 있는 블록의 parameter, generate 안 defparam, 상위 모듈 이름, 암시적 net.
+- `implicit_net_order.v`: 암시적 net은 가장 먼저 쓰인 자리에서 선언된다(6.10).
+- `decl_order.sv` [exp]: 이름은 선언된 뒤에만 보인다(6.21, 26.3).
+- `sv_scopes.sv` [exp]: 중첩 모듈, package export, 상수 함수의 static 변수, foreach 생략, 이름 붙은 반복문, soft union, enum 범위.
+- `type_match.sv` [exp]: 형 비교(6.23), 배열 slice 대입, `$ungetc`, 코드 커버리지 함수, interface class의 이름 충돌.
+- `array_index.sv` [exp]: 고정 배열의 `item.index`(7.12.4), 복합 대입의 대상은 한 번만 정한다(11.4.1).
+- `compound_once.sv` [exp]: 복합 대입의 왼쪽 첨자는 한 번만 계산한다. 2-state 대상의 x, z.
+- `tagged_union.sv` [exp]: union, tagged union, 패턴 매칭(7.3, 11.9, 12.6).
+
+## 스케줄링과 시각 0
+- `finish_slot.v`: `$finish`를 부른 시각의 `$strobe`, `$monitor`, 다른 스레드의 처리.
+- `nba_event.v`: `a <= [repeat(n)] @(이벤트) b`.
+- `sens_disable.v`: `@*` 감시 목록, 함수 안의 disable, static 함수의 중첩 호출.
+- `t0_const_event.v`: 시각 0에 상수 net의 변화가 내는 이벤트와 always의 대기 순서.
+- `t0_propagate.v`: 연속 대입의 여러 식 모양이 값 변화를 전파하는 시점.
+- `t0_thread_order.v`: 시각 0의 initial 실행 순서(계층, generate, 인스턴스 배열).
+
+## net, 강도, 포트
+- `net_delay.v`: net 선언 대입의 지연, 변수 지연, 게이트의 상승/하강 지연, 짧은 펄스 제거.
+- `net_delay_decl.v` [exp]: net 선언의 지연은 연속 대입의 지연에 더해진다(28.16).
+- `strength.v`: 스위치와 다중 드라이버의 강도.
+- `resistive.v` [exp]: 저항성 소자의 강도 감소(28.13).
+- `tran_delay.v`: tranif 지연과 처음의 x, 분리된 포트를 지나가는 force.
+- `port_width.v`: 폭이 다른 포트 연결, 안에서 구동하는 input.
+- `port_concat.v` [exp]: 이어 붙인 포트의 방향별 연결(23.2.2.1), `$fclose`와 `$fmonitor`.
+- `port_stream_ic.sv` [exp]: `-ginterconnect`에서도 스트리밍 포트 연결의 순서가 유지된다.
+
+## 경로 지연과 SDF (`-gspecify`)
+- `port_path.v`: 모듈 경로 지연. 전체·병렬 연결, 상승/하강/z 지연, 조건, 에지.
+- `sdf_annotate.v` + `sdf_slash.sdf`: `$sdf_annotate`로 IOPATH 지연을 바꾼다(DIVIDER `/`).
+- `sdf_forms.v` [exp] + `sdf_dot.sdf`: DIVIDER, COND, CONDELSE, INCREMENT, 와일드카드 INSTANCE.
+- `sdf_cond.v` [exp] + `sdf_cond.sdf`, `sdf_syntax.sdf`, `sdf_cut.sdf`: COND는 같은 조건의 경로에만 적용한다(32.4.1). 문법 오류와 중간에 잘린 파일의 처리.
+- `sdf_interconnect.v` [exp] + `sdf_interconnect.sdf`: INTERCONNECT와 PORT(32.4.4).
+- `sdf_interconnect_off.v` [exp] + `sdf_interconnect_off.sdf`: `-ginterconnect`가 없으면 경고하고 쓰지 않는다.
+- `sdf_tcheck.v` [exp] + `sdf_tcheck.sdf`: SDF의 TIMINGCHECK가 한계를 바꾼다(32.4).
+- `sdf_tcheck_late.v` [exp] + `sdf_tcheck_late0.sdf`, `sdf_tcheck_late1.sdf`, `sdf_tcheck_late2.sdf`, `sdf_tcheck_bad.sdf`: 값이 전달되는 중에 SDF로 지연을 바꾼다. 단위 변환의 반올림과 잘못된 항목.
+
+## 타이밍 체크 (31장)
+- `tcheck_basic.v` [exp]: 두 신호 체크의 경계, 조건, 에지 목록, 벡터, notifier.
+- `tcheck_skew.v` [exp]: `$skew`, `$timeskew`, `$fullskew`, `$nochange`.
+- `tcheck_delayed.v` [exp]: 음수 한계와 지연 신호(31.9).
+- `tcheck_delayed_off.v` [exp]: `-gspecify`가 없을 때의 지연 신호.
+
+## system task
+- `file_errors.v`: 잘못된 파일 번호, `$ferror`, 읽기 부족, 메모리 파일 인자.
+- `scan_forms.v`: `$sscanf`의 자릿수 규칙과 실수, 시간 형식.
+
+## 클래스와 내장 클래스
+- `class_basic.sv` [exp]: 상속, 가상 메서드, interface class, static, 얕은 복사(8장).
+- `class_param.sv` [exp]: 매개변수 클래스의 특수화(8.25), 클래스 밖 정의(8.24).
+- `vif_class.sv` [exp]: virtual interface를 클래스와 task에서 쓰기(25.9).
+- `std_classes.sv` [exp]: mailbox, semaphore, process(15.3, 15.4, 9.7).
+- `std_classes2.sv` [exp]: 내장 클래스의 상속, 여러 타입의 메시지, 기다린 순서.
+
+## 난수화 (18장)
+- `rand_basic.sv` [exp]: `randomize()`의 뼈대. rand/randc 변수의 형, pre/post_randomize, 객체 멤버.
+- `rand_mode.sv` [exp]: `rand_mode()`, `constraint_mode()`, `randomize(null)`, `randomize(변수 목록)`.
+- `rand_state.sv` [exp]: srandom, get/set_randstate, 객체 안정성.
+- `rand_static.sv` [exp]: 정적 rand 변수와 객체 핸들의 큐.
+- `rand_width.sv` [exp]: 1비트부터 64비트를 넘는 rand 변수, randc의 순환.
+- `randseq.sv` [exp]: randsequence(18.17).
+
+## 제약 풀이기 (18.5, 18.7)
+- `cons_basic.sv` [exp]: 식 제약, inside, `->`, 풀 수 없을 때, `randomize() with`, `randomize(null)`.
+- `cons_ops.sv` [exp]: 제약 식의 연산자. 푼 뒤 같은 식을 다시 계산해 확인한다.
+- `cons_scope.sv` [exp]: 이름 찾기(18.7), 객체 멤버의 제약, 상속, if-else, constraint_mode, rand_mode.
+- `cons_state.sv` [exp]: 상태 식(함수 호출, 실수, 문자열, 배열 원소), guard, 4값 난수 변수.
+- `cons_foreach.sv` [exp]: foreach와 배열 크기 제약(18.5.8.1).
+- `cons_array.sv` [exp]: 난수 변수로 고르는 원소·비트, 배열 축약 메서드(18.5.8.2), unique(18.5.5).
+- `cons_size.sv` [exp]: 배열 크기 제약의 구석. 크기와 원소를 함께 보는 제약, 연관 배열, `$size`, 크기 재시도.
+- `cons_unsup.sv` [exp]: 아직 풀지 못하는 제약은 경고를 내고 그 제약만 뺀다. 지원하게 되면 여기서 빼고 해당 테스트로 옮긴다.

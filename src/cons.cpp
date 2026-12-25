@@ -266,7 +266,10 @@ struct CS {
         if (!hasRand(b->k[0])) return false; if (!gElab->isLv(b)) return true;
         if (int wk = walked(b)) { if (wk == 2) return true; vector<Pl> ps; Lit px = LF; places(b, ps, px); for (Pl& q : ps) if (holdsPl(q)) return true; return false; }
         Loc L; if (!locOf(b, L) || !L.v) return false; touch(L.v); return holdsLoc(L); }
-      case BO::Method: if (isSize(b)) { Value* v = arrOf(b->k[0]); return v && randArr(v); } break;   // 크기를 이미 정한 배열의 size()는 상태다
+      case BO::Method:
+        if (isSize(b)) { Value* v = arrOf(b->k[0]); return v && randArr(v); }   // 크기를 이미 정한 배열의 size()는 상태다
+        if (b->name && !b->k.empty() && b->k[0]->ty->k == Type::Assoc && (*b->name == "num" || *b->name == "size" || *b->name == "exists")) { for (size_t i = 1; i < b->k.size(); i++) if (hasRand(b->k[i])) return true; return false; }   // 연관 배열은 원소만 난수다
+        break;
       default: break; }
     for (BX* k : b->k) if (hasRand(k)) return true;
     if (b->op == BO::Method && b->aux) return hasRand(((WithInfo*)b->aux)->e); if (b->op == BO::Agg && b->aux) return hasRand((BX*)b->aux);
@@ -543,7 +546,7 @@ struct CS {
     for (size_t i = order.size(); i > 1; i--) std::swap(order[i - 1], order[rnd64() % i]);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다
     for (SolveVar* v : order) pick(*v, sizing);
-    if (sizing) for (SolveArr& a : arrs) if (a.sz.solved) { a.sized = true; a.n = (u32)a.sz.out.a; }
+    if (sizing) for (SolveArr& a : arrs) if (a.pend) { a.sized = true; a.n = a.sz.solved ? (u32)a.sz.out.a : (u32)a.at->g->size(); }   // 크기를 쓴 제약이 모두 미뤄졌으면 지금 크기로 굳힌다
     return sat.ok ? 1 : 0; }
 };
 }
@@ -560,7 +563,7 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
     for (SolveArr& a : arrs) sizing = sizing || a.pend;
     if (sizing && tried) for (const SizeSet& t : *tried) {   // 이미 해 본 크기 조합은 다시 고르지 않는다
       vector<int> cl; bool all = true;
-      for (auto& e : t) { SolveArr* a = s.randArr(e.first); if (!a || a->sz.bits.empty()) { all = false; break; } for (u32 i = 0; i < 32; i++) cl.push_back(e.second >> i & 1 ? a->sz.bits[i] ^ 1 : a->sz.bits[i]); }
+      for (auto& e : t) { SolveArr* a = s.randArr(e.first); if (!a) { all = false; break; } if (a->sz.bits.empty()) continue; for (u32 i = 0; i < 32; i++) cl.push_back(e.second >> i & 1 ? a->sz.bits[i] ^ 1 : a->sz.bits[i]); }
       if (all) s.sat.addClause(cl); }
     int r = bad || !s.sat.ok ? 0 : s.sample(sizing);
     if (r == 1) return sizing ? 2 : 1;

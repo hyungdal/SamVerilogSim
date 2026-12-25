@@ -1,0 +1,13 @@
+# tools/ 파일별 역할
+
+채점과 개발을 돕는 스크립트. 모두 저장소 맨 위에서 실행한다. 채점기는 약화시키거나 지우지 않는다(맨 위 CLAUDE.md).
+
+- `fetch_ext.sh`: 외부 채점용 테스트(Icarus의 ivtest, sv-tests)를 `ext/`에 받는다. `ext/`는 저장소에 넣지 않는다.
+- `score.sh`: 빌드한 뒤 ivtest(vlg, sv, vvp), sv-tests, `verify.sh`를 한꺼번에 채점하고 새로 깨진 테스트를 보여 준다. 로그는 `build/score/`.
+- `run_ivtest.py`: ivtest로 채점한다. 결과를 `build/ivtest-<목록>.txt`에 남기고 직전 결과와 비교한다.
+- `run_svtests.py`: sv-tests로 채점한다. 판정 기준은 원본 runner와 같다. 결과는 `build/svtests.txt`.
+- `run_tchk.py`: 타이밍 체크를 Icarus의 VPI 테스트로 확인한다(`run_ivtest.py`가 채점하지 않는 것).
+- `cmp_ivtest.sh`: ivtest 테스트 하나를 vsim과 Icarus로 돌려 출력 차이를 보여 준다.
+- `why.py`: ivtest 실패의 첫 오류나 gold와의 diff를 한 번에 보여 준다.
+- `fuzz_cons.py`: 제약 풀이기 퍼저. 무작위 제약을 만들어 풀이기의 결과를 전수 탐색과 견주는 테스트를 출력한다. `--arr`는 배열 제약(foreach, 크기, 난수 인덱스, 축약 메서드, unique)용이다.
+- `multiedit.py`: 여러 파일의 정확한 문자열 치환을 한 번에 적용한다. 줄이 긴 `src/`를 고칠 때 쓴다.
