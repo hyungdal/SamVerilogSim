@@ -171,7 +171,7 @@ struct CS {
   struct SoftC { Lit l; int grp; u32 seq; bool dis; vector<const SolveVar*> vs; };   // dis: disable soft(vs가 그 변수). 아니면 vs는 제약이 쓴 난수 변수
   vector<SoftC> softs; vector<Lit> esc; int grp = 0; u32 seq = 0; vector<const SolveVar*>* trace = nullptr;   // esc: 지금 펴는 자리를 감싼 조건들("이 중 하나라도 참이면 안쪽 제약은 묻지 않는다")
   struct DistC { vector<Lit> m; vector<double> w; }; vector<DistC> dists;   // dist (18.5.4): 항목마다 "식이 그 항목에 든다"와 가중치
-  vector<std::pair<vector<SolveVar*>, vector<SolveVar*>>> befores;       // solve a before b (18.5.10)
+  vector<std::pair<vector<SolveVar*>, vector<SolveVar*>>> befores; SrcLoc bloc{};      // solve a before b (18.5.10)
   static Work* take() { if (gWork.empty()) return new Work; Work* w = gWork.back(); gWork.pop_back(); return w; }
   CS(vector<SolveVar>& v, vector<SolveArr>& ar, u64* r) : wk(take()), sat(wk->sat), gh(wk->gh), vars(v), arrs(ar), rng(r) {
     sat.reset(seed(r)); gh.clear(); for (size_t i = 0; i < v.size(); i++) { v[i].bits.clear(); v[i].solved = v[i].newCyc = false; at[v[i].at].push_back((int)i); }
@@ -523,7 +523,7 @@ struct CS {
       double w = 1, n = 1;
       if (x.wt) {
         if (hasRand(x.wt)) throw Unsup{it->loc, "a weight of 'dist'"}; Value wv; exOf(x.wt, 0, 3)->evv(f, wv);
-        if (wv.k != VK::Int || wv.hasX()) { sawX = true; w = 0; } else if (x.wt->ty->sg && wv.toI64(true) < 0) { rtWarn(it->loc, "a negative 'dist' weight is treated as 0"); w = 0; } else w = wv.w <= 64 ? (double)wv.a : 1e30; }
+        if (wv.k != VK::Int || wv.hasX()) { sawX = true; w = 0; } else if (x.wt->ty->sg && wv.toI64(true) < 0) { if (told().insert({it->loc.file, it->loc.line}).second) rtWarn(it->loc, "a negative 'dist' weight is treated as 0"); w = 0; } else w = wv.w <= 64 ? (double)wv.a : 1e30; }
       if (x.range && x.per) {   // [lo:hi] := w 는 값마다 w
         i64 lo = 0, hi = 0; bool ok = true;
         if (x.lo) ok = !hasRand(x.lo) && stateIdx(x.lo, lo); else lo = es ? (ew >= 64 ? INT64_MIN : -(1ll << (ew - 1))) : 0;
@@ -547,7 +547,7 @@ struct CS {
     struct Tr { CS& s; vector<const SolveVar*>* old; vector<const SolveVar*> got; Tr(CS& c) : s(c), old(c.trace) { s.trace = &got; } ~Tr() { s.trace = old; if (old) old->insert(old->end(), got.begin(), got.end()); } };
     size_t mark = esc.size();
     try {
-      if (it->k == ConsItem::Solve) { befores.emplace_back(); for (BX* b : it->list) named(b, befores.back().first); for (BX* b : it->list2) named(b, befores.back().second); return LT; }
+      if (it->k == ConsItem::Solve) { bloc = it->loc; befores.emplace_back(); for (BX* b : it->list) named(b, befores.back().first); for (BX* b : it->list2) named(b, befores.back().second); return LT; }
       if (it->k == ConsItem::DisableSoft) {   // 조건이 난수면 버릴지 말지를 풀기 전에 알 수 없다
         if (!esc.empty()) throw Unsup{it->loc, "'disable soft' under a condition"};
         vector<SolveVar*> vs; named(it->e, vs); softs.push_back({LT, grp, seq++, true, {vs.begin(), vs.end()}}); return LT; }
@@ -628,7 +628,7 @@ struct CS {
     if (!any) return;
     std::priority_queue<size_t, vector<size_t>, std::greater<size_t>> q; for (size_t i = 0; i < ord.size(); i++) if (!deg[i]) q.push(i);
     vector<SolveVar*> out; while (!q.empty()) { size_t i = q.top(); q.pop(); out.push_back(ord[i]); for (size_t j : nx[i]) if (!--deg[j]) q.push(j); }
-    if (out.size() != ord.size()) { static bool told = false; if (!told) { told = true; rtWarn(SrcLoc{}, "the 'solve ... before' constraints form a cycle; the ordering of those variables is ignored"); } for (size_t i = 0; i < ord.size(); i++) if (deg[i] > 0) out.push_back(ord[i]); }
+    if (out.size() != ord.size()) { if (told().insert({bloc.file, bloc.line}).second) rtWarn(bloc, "the 'solve ... before' constraints form a cycle; the ordering of those variables is ignored"); for (size_t i = 0; i < ord.size(); i++) if (deg[i] > 0) out.push_back(ord[i]); }
     ord.swap(out); }
   void cycles() {   // 제약에 나온 randc 변수: 이번 순환에서 이미 나온 값을 막는 절을 스위치 리터럴과 함께 넣어 둔다
     vector<u64> used;

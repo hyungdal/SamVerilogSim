@@ -15,8 +15,13 @@ randomize()가 0을 돌려주는 것은 맞는 동작이고 "xonly"로 센다. �
   - foreach (v[j]) 식, foreach (dy[j]) 식, unique {…}
 이다. 범위를 벗어난 인덱스도 x를 만들므로 나눗수처럼 "x 없는 해"를 따로 센다. 크기는 원소보다 먼저 정해지지만(18.5.8.1)
 풀이기가 실패한 크기를 빼고 다시 고르므로, 해가 있는 크기가 하나라도 있으면 1을 돌려줘야 한다.
+
+--soft: soft와 순서를 본다(18.5.14, 18.5.4, 18.5.10). 클래스마다 꼭 지킬 제약 하나에 soft 제약 1~3개(뒤의 것이 우선순위가 높고,
+마지막 것은 가끔 with 절에 둔다), 가끔 `disable soft 변수`, `변수 dist {…}`(가중치 0인 항목은 고를 수 없다), `solve 변수 before 변수`를 둔다.
+지켜야 할 soft는 전수 탐색으로 정한다: 우선순위가 높은 것부터, 이미 지키기로 한 것과 함께 해가 있으면 지킨다.
+randomize()의 결과가 꼭 지킬 제약과 그 soft들을 모두 만족하는지 본다. 0으로 나누는 식은 쓰지 않는다(해의 집합이 분명해야 한다).
 """
-import argparse, random
+import argparse, random, re
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--seed", type=int, default=1)
@@ -24,6 +29,7 @@ ap.add_argument("--n", type=int, default=100)
 ap.add_argument("--depth", type=int, default=3)
 ap.add_argument("--arr", action="store_true", help="배열 제약: 난수 인덱스, foreach, 축약 메서드, unique, size()")
 ap.add_argument("--x", action="store_true", help="상태 변수에 x, z를 넣는다. 풀이기는 x가 든 값을 통째로 x로 보므로 '해가 있는데 0'이 나올 수 있다")
+ap.add_argument("--soft", action="store_true", help="soft와 disable soft, dist, solve-before")
 args = ap.parse_args()
 R = random.Random(args.seed)
 
@@ -184,10 +190,55 @@ def arr_class(i):
     print("  endfunction")
     print("endclass")
 
-print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else ""))
+def soft_expr():   # 0으로 나누지 않는 식
+    while True:
+        divs.clear(); e = expr(args.depth)
+        if not divs and any(n in e for n, _, _ in RAND): return e
+
+def soft_class(i):
+    hard = hard0 = soft_expr(); softs = [soft_expr() for _ in range(R.randrange(1, 4))]; extra = []; dis = None; names = [n for n, _, _ in RAND]
+    if R.randrange(3) == 0:   # dist: 가중치가 0보다 큰 항목의 값만 나온다
+        v = R.choice(["a", "c"]); top = 7 if v == "a" else 3; items = []; ins = []
+        for _ in range(R.randrange(1, 4)):
+            lo = R.randrange(0, top + 1); hi = R.randrange(lo, top + 1); w = R.choice([0, 1, 1, 2, 5, "k2"]); val = "[%d:%d]" % (lo, hi) if R.randrange(2) else str(lo)
+            items.append("%s %s %s" % (val, R.choice([":=", ":/"]), w)); ins.append("(%s) > 0 && %s inside {%s}" % (w, v, val))
+        extra.append("%s dist {%s};" % (v, ", ".join(items))); hard = "(%s) && (%s)" % (hard, " || ".join("(%s)" % x for x in ins))
+    if R.randrange(3) == 0: x, y = R.sample(names, 2); extra.append("solve %s before %s;" % (x, y))
+    if R.randrange(2) == 0:   # 이 자리 앞의 soft 가운데 그 변수를 쓴 것은 버린다. 바로 앞의 soft가 쓴 변수를 골라 버려지는 것이 있게 한다
+        at = R.randrange(0, len(softs) + 1); dis = (at, R.choice([n for n in names if at == 0 or re.search(r"\b%s\b" % n, softs[at - 1])] or names))
+    inwith = len(softs) > 0 and R.randrange(3) == 0 and not (dis and dis[0] == len(softs))
+    live = [j for j, e in enumerate(softs) if not (dis and j < dis[0] and re.search(r"\b%s\b" % dis[1], e))]
+    print("class C%d;" % i)
+    for n, t, _ in RAND: print("  rand %s %s;" % (t, n))
+    for n, t in STATE: print("  %s %s = %s;" % (t, n, R.randrange(-3, 12) if t == "int" else R.randrange(0, 16)))
+    body = ["%s;" % hard0] + extra
+    for j, e in enumerate(softs):
+        if dis and dis[0] == j: body.append("disable soft %s;" % dis[1])
+        if not (inwith and j == len(softs) - 1): body.append("soft %s;" % e)
+    if dis and dis[0] == len(softs): body.append("disable soft %s;" % dis[1])
+    print("  constraint cc { %s }" % " ".join(body))
+    print("  function bit h(); if (%s) return 1; return 0; endfunction" % hard)
+    for j, e in enumerate(softs): print("  function bit s%d(); if (%s) return 1; return 0; endfunction" % (j, e))
+    print("  function bit kept(bit [%d:0] m); %sreturn 1; endfunction" % (len(softs), "".join("if (m[%d] && !s%d()) return 0; " % (j, j) for j in range(len(softs)))))
+    loop = "for (int ia = 0; ia < 8; ia++) for (int ib = 0; ib < 16; ib++) for (int ic = 0; ic < 4; ic++) for (int id = 0; id < 8; id++) begin a = ia; b = ib; c = ic; d = id;"
+    print("  function void run();")
+    print("    int n = 0, cnt, ok; bit [%d:0] m = 0, t;" % len(softs))
+    print("    %s n += h(); end" % loop)
+    for j in reversed(live): print("    t = m; t[%d] = 1; cnt = 0; %s if (h() && kept(t)) cnt++; end if (cnt > 0) m = t;" % (j, loop))
+    print("    if (n > 0) nsat++; else nunsat++;")
+    call = "randomize() with { soft %s; }" % softs[-1] if inwith else "randomize()"
+    print("    repeat (3) begin ok = %s;" % call)
+    print("      if (ok != (n > 0)) begin fails++; $display(\"C%d: randomize=%%0d but %%0d solutions\", ok, n); break; end" % i)
+    print("      if (ok && !(h() && kept(m))) begin fails++; $display(\"C%d: a=%%0d b=%%0d c=%%0d d=%%0d h=%%0d soft %%b\", a, b, c, d, h(), m); break; end" % i)
+    print("    end")
+    print("  endfunction")
+    print("endclass")
+
+print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --soft" if args.soft else ""))
 print("int fails = 0, nsat = 0, nunsat = 0, nxonly = 0;")
 for i in range(args.n):
     if args.arr: arr_class(i); continue
+    if args.soft: soft_class(i); continue
     while True:
         divs.clear(); e = expr(args.depth)
         if any(n in e for n, _, _ in RAND): break

@@ -85,8 +85,8 @@ system task
 - [ ] M5-2 제약 풀이기 (src/cons.cpp, src/sat.cpp. 설계는 DESIGN.md "제약 풀이")
   - [x] 1a 뼈대와 식 제약: 제약 바인딩, with 절의 이름 찾기(18.7, `local::`, `with (이름 목록)`), 식·`inside`·`->`·`if-else`, 객체 멤버의 제약, 비트 단위 SAT 풀이, 풀 수 없으면 0, randomize(null)과 std::randomize() with (tests_agent/cons_*.sv, reject/cons_*.v, 퍼저 tools/fuzz_cons.py)
   - [x] 1b 배열: `foreach`, 동적 배열·큐의 `size()` 제약(18.5.8.1), 배열 축약 메서드(18.5.8.2), `unique`(18.5.5), 난수 변수로 고르는 인덱스 (tests_agent/cons_foreach.sv, cons_array.sv, cons_size.sv, reject/cons_foreach_*.v, cons_unique_*.v, 퍼저의 `--arr`)
-  - [ ] 1c 분포와 순서: `dist`의 가중치(지금은 `inside`처럼 고른다), `solve ... before`, `soft`와 `disable soft`, 제약이 걸린 randc의 순환
-    - 거부할 것(sv-tests의 NOERR 3개): randc 변수를 `solve ... before`(18.5.10), `soft`(18.5.14), `dist`(18.5.4)에 쓴 것
+  - [x] 1c 분포와 순서: `dist`의 가중치(18.5.4), `solve ... before`(18.5.10), `soft`와 `disable soft`(18.5.14), 제약이 걸린 randc의 순환(18.4.2), randc를 solve·soft·dist에 쓰면 거부 (tests_agent/cons_soft.sv, cons_dist.sv, reject/cons_solve_randc.v, cons_soft_randc.v, cons_dist_randc.v, 퍼저의 `--soft`)
+    - 남은 구석: 난수 조건 아래의 `disable soft`(경고하고 무시), 난수에 기대는 dist 가중치(경고), `solve ... before`의 순환은 실행할 때 경고만 한다(컴파일 오류가 아니다), `[lo:hi] := w`의 lo·hi가 난수면 값의 수를 1로 센다, 16비트 randc에 제약이 걸리면 순환 끝 무렵 호출마다 막는 절이 6만 개쯤 된다
   - [ ] 1d 나머지: 난수 인자의 함수 호출(18.5.12), 난수 지수의 `**`, 연관 배열의 난수 인덱스, 드문 해의 분포와 속도(`x % 상수 == k`가 호출당 1~7ms, 64비트나 난수 나눗수는 30~100ms), 호출 사이에 펼친 논리식 재사용
     - 큰 배열의 속도(세션 12 실측, 호출당): 원소 1000개에 `a[i] < 1000`과 `a[i] >= a[i-1]` 0.8초(여기에 `a[idx] > 10`을 더하면 3.5초), 바이트 64~256개의 `sum() with (int'(item)) == 100` 2.4초, 8비트 64개의 `unique` 0.2초, 원소 100개는 0.06초. 변수마다 SAT를 여러 번 부르고 한 번이 묶음 전체에 비례하는 것이 원인이다(원소 수의 제곱)
     - 크기와 원소를 함께 건 제약은 크기를 먼저 정하고 실패하면 다른 크기로 다시 한다(16번까지). 크기의 가짓수가 그보다 많고 풀리는 크기가 드물면 실패한다. 크기를 원소와 함께 푸는 방법은 아직 없다

@@ -82,4 +82,6 @@
 - `cons_foreach.sv` [exp]: foreach와 배열 크기 제약(18.5.8.1).
 - `cons_array.sv` [exp]: 난수 변수로 고르는 원소·비트, 배열 축약 메서드(18.5.8.2), unique(18.5.5).
 - `cons_size.sv` [exp]: 배열 크기 제약의 구석. 크기와 원소를 함께 보는 제약, 연관 배열, `$size`, 크기 재시도.
+- `cons_soft.sv` [exp]: soft 제약의 우선순위(상속, with 절, 담긴 객체), `disable soft`, 조건·foreach 안의 soft, 크기의 soft(18.5.14).
+- `cons_dist.sv` [exp]: `dist` 가중치의 빈도(`:=`, `:/`, default, 상태 변수 가중치, 조건 안), `solve ... before`의 빈도, 제약이 걸린 randc의 순환(18.5.4, 18.5.10, 18.4.2).
 - `cons_unsup.sv` [exp]: 아직 풀지 못하는 제약은 경고를 내고 그 제약만 뺀다. 지원하게 되면 여기서 빼고 해당 테스트로 옮긴다.
