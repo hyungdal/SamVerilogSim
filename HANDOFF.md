@@ -3,7 +3,7 @@
 갱신: 2026-12-25 (UTC), 세션 12. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-세션 11까지의 작업은 **`main`**에 있고, 세션 12의 작업(제약 풀이기 1b, 디렉터리별 CLAUDE.md)은 브랜치 **`claude/wizardly-goodall-gryayu`**에 있다. `main`에 아직 합쳐지지 않았으면 그 브랜치에서 시작한다.
+세션 12까지의 작업(제약 풀이기 1b, 디렉터리별 CLAUDE.md 포함)은 모두 **`main`**에 있다. 새 세션은 `main`에서 시작한다.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
 2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 제약 풀이기를 고쳤으면 `for s in 1 2 3 4 5 6 7 8; do tools/fuzz_cons.py --seed $s --n 300 --depth $((2 + s % 4)) > /tmp/f.sv && build/vsim /tmp/f.sv | tail -1; done`도 돌린다(모두 `fails=0`이어야 한다. `--x`는 상태 변수에 x를 넣는다). 배열 제약은 `--arr`을 붙여 같은 식으로 돌린다(`--n 200 --depth $((1 + s % 4))`, 시드 1~80에서 `fails=0`이고 `not supported` 경고가 없어야 한다). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다). 포트 연결이나 포트 버퍼를 고쳤으면 `exec build/vsim -gspecify -ginterconnect "$@"` 한 줄짜리 래퍼로 `tools/run_ivtest.py --sim 래퍼 .`(정규식을 주면 결과 파일을 덮어쓰지 않고 테스트별 결과를 찍는다)를 돌려 `-gspecify`만 붙인 래퍼의 결과와 같은지 본다(세션 10에서도 같았다)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
