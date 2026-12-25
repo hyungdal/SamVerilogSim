@@ -280,7 +280,7 @@ Ex* Elab::lowerRandomize(BX* b) {
         for (auto& ci : c->cls->cons) if (!cn || ci.name == cn) { if (a) consSet(c, ci, on); else cur = consOn(c, ci); }
         if (a) o.clear(); else o = Value::mkInt(32, cur); }; break; }
     case RK_MODE: { Ex* a = arg(); Symbol* y = rc->var; vector<PathStep> ps;
-      for (BX* q : rc->steps) { PathStep p; if (q->op == BO::Field) p.field = (int)q->n; else { p.at = q->k[0]->ty; if (p.at->k == Type::Assoc) { p.key = lower(q->k[1]); } else p.idx = idxEv(q->k[1]); } ps.push_back(p); }
+      for (BX* q : rc->steps) { PathStep p; if (q->op == BO::Field) p.field = (int)q->n; else { p.at = q->k[0]->ty; if (p.at->k == Type::Assoc) p.key = lower(q->k[1]); else p.idx = idxEv(q->k[1]); } ps.push_back(p); }
       e->fn = [=](Frame* f, Value& o) { Value h; ClassObj* c = ox ? objOf(ox, f, l, h) : nullptr; bool on = a ? (a->ev(f).a & 1) != 0 : false;
         if (!y) { for (auto& v : randInfo(c->cls)->vars) setMode(stateOf(c, v.y), varKey(v.y), on); o.clear(); return; }   // 객체의 모든 rand 변수
         string key = varKey(y); bool ok = pathKey(f, ps, key);

@@ -189,12 +189,14 @@ def flush(wrap=None):
     divs.clear(); clean.clear()
     if st: cstmts.append("foreach (%s[j]) begin %s end" % (wrap, " ".join(st)) if wrap else " ".join(st))
 
+def must(e): return ("%s;" % e, "if (%s) ; else return 0;" % e)   # 늘 지킬 제약 하나: (제약 글, 절차 코드로 같은 검사)
+
 def arr_items():   # 제약 항목들: (제약 글, 절차 코드로 같은 검사)
     out = []
     for _ in range(R.randrange(1, 4)):
         k = R.randrange(10)
         if k < 4:
-            e = expr(args.depth); out.append(("%s;" % e, "if (%s) ; else return 0;" % e)); flush()
+            out.append(must(expr(args.depth))); flush()
         elif k < 7:
             arr = R.choice(["v", "v", "dy"]); loopv.append(("j", arr, "3" if arr == "v" else "dy.size()")); e = expr(max(1, args.depth - 1)); loopv.pop(); flush(arr)
             out.append(("foreach (%s[j]) (%s);" % (arr, e), "foreach (%s[j]) if (%s) ; else return 0;" % (arr, e)))
@@ -260,9 +262,9 @@ def uq_class(i):   # unique {u}와 u의 합(정렬된 쪽으로 푼다, DESIGN.m
     elif k < 8: g = "a[0]"; e = extra(); its.append(("if (%s) unique {u}; else %s;" % (g, e), "if (%s) begin %s end else if (%s) ; else return 0;" % (g, uchk, e)))
     elif k < 9: e = rel(); its.append(("(%s) -> unique {u};" % e, "if (%s) begin %s end" % (e, uchk)))
     else: its.append(("unique {u, a};", uchk + " foreach (u[p]) if (u[p] == a) return 0;"))
-    for _ in range(R.randrange(1, 3)): e = rel(); its.append(("%s;" % e, "if (%s) ; else return 0;" % e))
-    if R.randrange(3) == 0: e = extra(); its.append(("%s;" % e, "if (%s) ; else return 0;" % e))
-    if R.randrange(6) == 0: e = "%s || %s" % (rel(), extra()); its.append(("%s;" % e, "if (%s) ; else return 0;" % e))
+    for _ in range(R.randrange(1, 3)): its.append(must(rel()))
+    if R.randrange(3) == 0: its.append(must(extra()))
+    if R.randrange(6) == 0: its.append(must("%s || %s" % (rel(), extra())))
     R.shuffle(its)
     print("class C%d;" % i)
     print("  rand bit [1:0] a; rand bit [1:0] c; rand %s u[%d]; int k1 = %d;" % (ty, n, k1))

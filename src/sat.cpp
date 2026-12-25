@@ -6,7 +6,7 @@
 void Sat::reset(u64 seed) {
   for (size_t i = 0; i < 2 * as.size(); i++) watch[i].clear();
   as.clear(); phase.clear(); seen.clear(); model.clear(); dec.clear(); neg.clear(); pri.clear(); lvl.clear(); why.clear(); uf.clear(); act.clear(); hpos.clear(); mem.clear(); trail.clear(); lim.clear(); heap.clear();
-  tape = nullptr; cmp = rec = false; cur = 0;
+  tape = nullptr; cmp = false; cur = 0;
   qh = 0; inc = 1; ok = true; conflicts = 0; limit = 400000; rs = seed | 1; newVar(false); as[0] = 1;   // 변수 0 = 참
 }
 
@@ -18,31 +18,30 @@ void Sat::reset(u64 seed) {
 void Sat::begin(Tape* t) {
   tape = t; cur = 0; if (!t) return;
   if (t->full && t->log.size() >= SAT_TAPE_MIN) { cmp = true; return; }   // 작은 제약은 되살리는 것이 더 싸지 않다
-  t->log.clear(); t->full = t->snap = false; rec = true;
+  t->log.clear(); t->full = t->snap = false;
 }
 bool Sat::tap(int head, const int* p, size_t n) {   // true: 기록과 같아서 넣지 않아도 된다
   vector<int>& L = tape->log;
   if (cmp) { if (cur + 1 + n <= L.size() && L[cur] == head && std::equal(p, p + n, L.begin() + (std::ptrdiff_t)cur + 1)) { cur += 1 + n; return true; } diverge(); }
-  if (rec) { L.push_back(head); L.insert(L.end(), p, p + n); }
-  return false;
+  L.push_back(head); L.insert(L.end(), p, p + n); return false;
 }
 void Sat::replay(size_t n) {
   const vector<int>& L = tape->log; vector<int> c;
   for (size_t i = 0; i < n;) { int h = L[i]; if (h >= 0) { c.assign(L.begin() + (std::ptrdiff_t)i + 1, L.begin() + (std::ptrdiff_t)i + 1 + h); addReal(c); i += 1 + (size_t)h; } else if (h == -1) { join(L[i + 1], L[i + 2]); i += 3; } else i += 2; }
 }
-void Sat::diverge() { cmp = false; tape->full = tape->snap = false; tape->log.resize(cur); replay(cur); rec = true; }   // 기록과 달라졌다: 같았던 데까지를 실제로 넣고 거기서부터 새로 기록한다
+void Sat::diverge() { cmp = false; tape->full = tape->snap = false; tape->log.resize(cur); replay(cur); }   // 기록과 달라졌다: 같았던 데까지를 실제로 넣고 거기서부터 새로 기록한다
 void Sat::commit() {
   Tape* t = tape; if (!t) return;
   if (cmp && cur != t->log.size()) diverge();   // 이번이 더 짧다
   if (cmp && t->snap) {
-    as = t->as; why = t->why; uf = t->uf; trail = t->trail; mem = t->mem; qh = t->qh; ok = t->ok;
+    copyState(*this, *t);
     for (size_t l = 0; l + 1 < t->woff.size(); l++) watch[l].assign(t->wdat.begin() + t->woff[l], t->wdat.begin() + t->woff[l + 1]); }
   else if (cmp) {   // 같은 기록이 두 번째다: 실제로 넣고 그 상태를 떠 둔다
     cmp = false; replay(t->log.size());
-    t->as = as; t->why = why; t->uf = uf; t->trail = trail; t->mem = mem; t->qh = qh; t->ok = ok; t->woff.assign(1, 0); t->wdat.clear();
+    copyState(*t, *this); t->woff.assign(1, 0); t->wdat.clear();
     for (size_t l = 0; l < 2 * as.size(); l++) { t->wdat.insert(t->wdat.end(), watch[l].begin(), watch[l].end()); t->woff.push_back((int)t->wdat.size()); }
     t->snap = true; }
-  t->full = true; tape = nullptr; cmp = rec = false;
+  t->full = true; tape = nullptr; cmp = false;
 }
 u32 Sat::rnd() { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (u32)(rs >> 16); }
 
