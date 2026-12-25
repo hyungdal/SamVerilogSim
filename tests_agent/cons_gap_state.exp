@@ -1,0 +1,5 @@
+limits: bad=0
+pins: bad=0
+rand_mode: bad=0
+mode: bad=0 unordered=1
+seed: bad=0 same=1

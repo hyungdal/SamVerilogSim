@@ -1,0 +1,14 @@
+WARNING: tests_agent/cons_gap_fail.sv:18: randomize() failed: the constraints cannot be satisfied together
+range: bad=0 fails=1 kept=1
+WARNING: tests_agent/cons_gap_fail.sv:24: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_gap_fail.sv:25: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_gap_fail.sv:26: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_gap_fail.sv:27: randomize() failed: the constraints cannot be satisfied together
+pins: bad=0 fails=4 kept=1
+WARNING: tests_agent/cons_gap_fail.sv:33: randomize() failed: the constraints cannot be satisfied together
+loop: bad=0 fails=1
+WARNING: tests_agent/cons_gap_fail.sv:38: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_gap_fail.sv:40: randomize() failed: the constraints cannot be satisfied together
+ends: bad=0 fails=2
+WARNING: tests_agent/cons_gap_fail.sv:45: randomize() failed: the constraints cannot be satisfied together
+bytes: bad=0 fails=1

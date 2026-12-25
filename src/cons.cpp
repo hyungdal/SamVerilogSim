@@ -238,6 +238,8 @@ struct CS {
   Lit andv(const Vec& a) { Lit r = LT; for (Lit l : a) r = And(r, l); return r; }
   Lit xorv(const Vec& a) { Lit r = LF; for (Lit l : a) r = Xor(r, l); return r; }
   Lit eqv(const Vec& a, const Vec& b) { Lit r = LT; for (size_t i = 0; i < a.size(); i++) r = And(r, Xor(a[i], b[i]) ^ 1); return r; }
+  struct Cmp { Vec a, b; bool sg; Lit o; }; vector<Cmp> cmps;   // 제약에 나온 견주기 a < b와 그 결과(orderGraph가 읽는다). 확인을 미루는 호출에서만 모은다
+  Lit ltc(const Vec& a, const Vec& b, bool sg) { Lit o = ltv(a, b, sg); if (lazy && !a.empty() && a.size() <= 64) cmps.push_back({a, b, sg, o}); return o; }
   Lit ltv(const Vec& a, const Vec& b, bool sg) {   // a < b
     Lit lt = LF; for (size_t i = 0; i < a.size(); i++) { Lit x = a[i], y = b[i]; if (sg && i + 1 == a.size()) std::swap(x, y); lt = Or(And(x ^ 1, y), And(Xor(x, y) ^ 1, lt)); } return lt; }
   void udivmod(const Vec& n, const Vec& d, Vec& q, Vec& r) {   // 부호 없는 나눗셈 회로: 윗자리부터 한 비트씩 내려 받아 빼 본다. n과 d가 정해지면 전파만으로 q, r이 나온다. d가 0일 때의 값은 쓰이지 않는다
@@ -632,7 +634,7 @@ struct CS {
         y = ctx(r, cw, cs);
         switch (op) {
           case T::EqEq: case T::CaseEq: case T::WildEq: o = eqv(x.b, y.b); break; case T::NotEq: case T::CaseNe: case T::WildNe: o = eqv(x.b, y.b) ^ 1; break;
-          case T::Lt: o = ltv(x.b, y.b, cs); break; case T::Ge: o = ltv(x.b, y.b, cs) ^ 1; break; case T::Gt: o = ltv(y.b, x.b, cs); break; case T::Le: o = ltv(y.b, x.b, cs) ^ 1; break;
+          case T::Lt: o = ltc(x.b, y.b, cs); break; case T::Ge: o = ltc(x.b, y.b, cs) ^ 1; break; case T::Gt: o = ltc(y.b, x.b, cs); break; case T::Le: o = ltc(y.b, x.b, cs) ^ 1; break;
           default: throw Unsup{b->loc, "this operator"}; }
         BV res; res.b = {o}; res.x = Or(x.x, y.x); return res; }
       case BO::Un: {
@@ -870,6 +872,44 @@ struct CS {
       for (u32 k = 0; k < v.w; k++) { u32 i = v.w - 1 - k; want[k] = one(i) ? v.bits[i] : v.bits[i] ^ 1; }
       sat.probe(want, got);
       for (u32 k = 0; k < v.w; k++) { u32 i = v.w - 1 - k; if (got[k] ? one(i) : !one(i)) setBit(r, i); } } }
+  // 순서 그래프(DESIGN.md "확인 미루기"의 "자리 세기"): 늘 참이거나 늘 거짓으로 정해진 견주기(a < b, a <= b)를 변으로 둔다. 마디는 난수 변수 전체(폭과 부호가 견주기와 같은 것)나 상수다
+  // 엄격한 사슬(a[i] > a[i-1])에서 굳은 두 이웃 사이에 원소가 m개 남았으면 그 사이의 값은 이웃에서 자기까지의 원소 수만큼 떨어져 있어야 한다. 전파는 이것을 세지 못해 자리가 모자란 값을 받고, 끝의 확인이 실패해 호출을 통째로 다시 풀었다
+  struct ONode { SolveVar* v; u64 c; vector<std::pair<int, int>> in, out; };   // c: 상수의 값(부호가 있으면 맨 위 비트를 뒤집어 순서대로 둔 것). in, out: (마디, 엄격하면 1)
+  vector<ONode> ond; std::unordered_map<const SolveVar*, int> onOf; vector<u64> odist; vector<u32> ostamp; u32 ocur = 0;
+  void orderGraph() {
+    bool strict = false; for (const Cmp& c : cmps) if (c.o == LT || (c.o > 1 && sat.fixed(c.o) == 1)) { strict = true; break; }
+    if (!strict) return;   // 엄격한 견주기가 없으면 전파가 보는 범위와 같다
+    std::unordered_map<Lit, SolveVar*> byBit; for (SolveVar& v : vars) if (!v.bits.empty() && v.w <= 64) byBit[v.bits[0]] = &v;
+    auto node = [&](const Vec& x, bool sg) -> int {
+      bool cst = true; u64 c = 0; for (size_t i = 0; i < x.size() && cst; i++) { if (x[i] > 1) cst = false; else if (x[i] == LT) c |= 1ull << i; }
+      if (cst) { ond.push_back({nullptr, c ^ (sg ? 1ull << (x.size() - 1) : 0), {}, {}}); return (int)ond.size() - 1; }
+      auto it = byBit.find(x[0]); if (it == byBit.end()) return -1;
+      SolveVar* v = it->second; if (v->w != x.size() || v->ty->sg != sg || v->bits != x) return -1;   // 늘리거나 자른 값, 부호가 다른 견주기는 보지 않는다
+      auto f = onOf.find(v); if (f != onOf.end()) return f->second;
+      ond.push_back({v, 0, {}, {}}); return onOf[v] = (int)ond.size() - 1; };
+    for (const Cmp& c : cmps) {
+      int fx = c.o == LT ? 1 : c.o == LF ? 0 : sat.fixed(c.o); if (fx < 0) continue;   // 조건에 따라 달라지는 견주기
+      int a = node(c.a, c.sg); if (a < 0) continue; int b = node(c.b, c.sg); if (b < 0 || a == b || (!ond[(size_t)a].v && !ond[(size_t)b].v)) continue;
+      if (fx) { ond[(size_t)a].out.push_back({b, 1}); ond[(size_t)b].in.push_back({a, 1}); }   // a < b
+      else { ond[(size_t)b].out.push_back({a, 0}); ond[(size_t)a].in.push_back({b, 0}); } }      // b <= a
+    odist.assign(ond.size(), 0); ostamp.assign(ond.size(), 0); }
+  // 그래프로 본 v의 범위로 [lo, hi]를 좁힌다: 아래쪽은 "굳은 마디(나 상수, 형의 가장 작은 값) + 거기서 v까지 엄격한 변의 수"의 최대, 위쪽도 같다. 해는 모두 그 안에 있으므로 뽑히는 분포는 그대로고 막다른 후보만 준다
+  // 굳은 값끼리 이미 어긋나 있으면(자리가 없다) 좁히지 않는다: 뒤의 확인이 실패해 다시 푼다. 일은 마디 수의 4배까지만 한다(그때까지 찾은 한계도 맞는 한계다)
+  void tighten(const SolveVar& v, Value& lo, Value& hi) {
+    auto it = onOf.find(&v); if (it == onOf.end()) return;
+    const u64 M = maskW(v.w), bias = v.ty->sg ? 1ull << (v.w - 1) : 0; u64 L = lo.a ^ bias, H = hi.a ^ bias; bool dead = false;
+    vector<std::pair<int, u64>> st;
+    for (int up = 0; up < 2; up++) {
+      ocur++; st.assign(1, {it->second, 0}); ostamp[(size_t)it->second] = ocur; odist[(size_t)it->second] = 0;
+      for (size_t work = 0, cap = 4 * ond.size() + 64; !st.empty() && work < cap; work++) {
+        auto [n, d] = st.back(); st.pop_back(); if (odist[(size_t)n] > d) continue;   // 더 긴 길로 이미 다시 넣었다
+        for (auto& e : up ? ond[(size_t)n].out : ond[(size_t)n].in) {
+          const ONode& p = ond[(size_t)e.first]; const u64 nd = d + (u64)e.second; const bool known = !p.v || p.v->solved || openBit(sat, *p.v) < 0;   // 전파로 값이 다 정해진 변수(a[0] == k)도 굳은 것이다
+          const u64 base = !known ? (up ? M : 0) : p.v ? ((p.v->solved ? p.v->out.a : valOf(*p.v).a) ^ bias) & M : p.c;
+          if (up) { if (base < nd) { dead = true; continue; } H = std::min(H, base - nd); } else { if (nd > M - base) { dead = true; continue; } L = std::max(L, base + nd); }
+          if (!known && (ostamp[(size_t)e.first] != ocur || nd > odist[(size_t)e.first])) { ostamp[(size_t)e.first] = ocur; odist[(size_t)e.first] = nd; st.push_back({e.first, nd}); } } } }
+    if (dead || L > H) return;
+    lo.a = L ^ bias; hi.a = H ^ bias; }
   bool agrees(const SolveVar& v, const Value& c) { for (u32 i = 0; i < v.w; i++) { int fx = sat.fixed(v.bits[i]); if (fx >= 0 && (fx != 0) != bitOf(c, i)) return false; } return true; }   // 이미 정해진 비트와 어긋나지 않는다
   bool pick1(SolveVar& v, bool size, bool may, int key, vector<int>& scope, bool& lz) {   // may: 후보를 넣어 보는 것부터 어려우면(x % y == k의 x: 약수를 찾아야 한다) 정하지 않고 false. 다른 변수를 먼저 정하면 쉬워진다. lz: 확인을 미루고 굳혔다(묶음을 나누지 않는다)
     Value lo, hi;
@@ -884,7 +924,7 @@ struct CS {
     bool tried = false;   // 미루는 후보 셋이 전파에서 충돌했다: 풀이로 넣어 보는 후보 셋은 건너뛴다
     if (lazy && !size && !v.cyc && scope.size() >= LazyMin && !hardScope.count(key)) {
       u32 fr = 0; for (u32 i = 0; i < v.w; i++) fr += sat.fixed(v.bits[i]) < 0;
-      span(v, lo, hi); bool narrow = true;
+      span(v, lo, hi); if (v.w <= 64 && !ond.empty()) tighten(v, lo, hi); bool narrow = true;
       if (v.w <= 64) { u64 bias = v.ty->sg ? 1ull << (v.w - 1) : 0, sp = (hi.a ^ bias) - (lo.a ^ bias) + 1; narrow = sp && (fr >= 64 || sp < 1ull << fr); }
       for (int t = 0, n = 0; t < 3 && n < 24; n++) { Value c = narrow ? draw() : cand(v); if (narrow && !agrees(v, c)) continue; t++; if (passes(v, c)) { fix(v, c); stale.insert(key); lz = true; if (!sat.ok) lazyBad = true; return true; } }
       tried = true; }
@@ -1048,7 +1088,7 @@ struct CS {
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) members[sat.group(a.sz.bits[0])].push_back(&a.sz);
     if (sizing) for (SolveVar* v : order) need.insert(sat.group(v->bits[0]));
     const bool lateFirst = lazy && cycs.empty() && softs.empty() && dists.empty();   // 첫 풀이의 답을 읽는 것(prefer)이 없으면 첫 풀이도 미룬다
-    if (lazy) for (Lit l : tough) if (sat.fixed(l) < 0) hardScope.insert(sat.group(l));
+    if (lazy) { for (Lit l : tough) if (sat.fixed(l) < 0) hardScope.insert(sat.group(l)); orderGraph(); }
     for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) {
       if (lateFirst) { virgin.insert(s.first); continue; }
       int r = firstSolve(s.second, big.count(s.first) != 0, canSort ? 4000 : 0); if (r < 0 && canSort) return 3;
