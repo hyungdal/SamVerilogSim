@@ -5,6 +5,7 @@
 cd "$(dirname "$0")/.." || exit 1
 sim=${1:-build/vsim}; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 run() {
+  local r='생성 실패(fuzz_cons.py가 시험 파일을 만들지 못했다)'  # 지난 실행의 결과가 남아 통과로 보이지 않게 한다.
   tools/fuzz_cons.py "$@" > "$tmp/f.sv" && r=$("$sim" "$tmp/f.sv" 2>&1)
   echo "$* :: $(echo "$r" | tail -1) warn=$(echo "$r" | grep -v 'randomize() failed' | grep -c -i 'warning')"
 }
