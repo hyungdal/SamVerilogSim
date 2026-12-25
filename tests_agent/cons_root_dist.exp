@@ -1,0 +1,10 @@
+free sum: valid PASS
+free sum: mean PASS
+free sum: width PASS
+free sum: element values even PASS
+far below the mean: valid PASS
+far below the mean: near the limit PASS
+far above the mean: valid PASS
+far above the mean: near the limit PASS
+window around the mean: valid PASS
+window around the mean: middle more often PASS

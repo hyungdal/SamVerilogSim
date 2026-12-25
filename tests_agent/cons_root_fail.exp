@@ -1,0 +1,16 @@
+WARNING: tests_agent/cons_root_fail.sv:19: randomize() failed: the constraint at tests_agent/cons_root_fail.sv:6 cannot be satisfied
+WARNING: tests_agent/cons_root_fail.sv:20: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_root_fail.sv:21: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_root_fail.sv:22: randomize() failed: the constraints cannot be satisfied together
+unreachable limits PASS
+WARNING: tests_agent/cons_root_fail.sv:30: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_root_fail.sv:31: randomize() failed: the constraints cannot be satisfied together
+parity PASS
+WARNING: tests_agent/cons_root_fail.sv:39: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_root_fail.sv:41: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_root_fail.sv:42: randomize() failed: the constraints cannot be satisfied together
+with contradictions PASS
+WARNING: tests_agent/cons_root_fail.sv:48: randomize() failed: the constraint at tests_agent/cons_root_fail.sv:11 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_root_fail.sv:49: randomize() failed: the constraint at tests_agent/cons_root_fail.sv:11 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_root_fail.sv:50: randomize() failed: the constraint at tests_agent/cons_root_fail.sv:11 cannot be satisfied
+x and zero limits PASS

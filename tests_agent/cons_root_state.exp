@@ -1,0 +1,9 @@
+moving limit PASS
+WARNING: tests_agent/cons_root_state.sv:25: randomize() failed: the constraints cannot be satisfied together
+frozen elements PASS
+WARNING: tests_agent/cons_root_state.sv:34: randomize() failed: the constraint at tests_agent/cons_root_state.sv:6 cannot be satisfied
+limit turned into state PASS
+constraint_mode PASS
+array size changes PASS
+two objects in turn PASS
+same seed, same answer PASS

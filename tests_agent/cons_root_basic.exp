@@ -1,0 +1,20 @@
+less than: constraint PASS
+less than: answers differ PASS
+less than: sums differ PASS
+less than: spread PASS
+greater than: constraint PASS
+greater than: answers differ PASS
+greater than: sums differ PASS
+greater than: spread PASS
+inside: constraint PASS
+inside: answers differ PASS
+inside: sums differ PASS
+inside: spread PASS
+at most: constraint PASS
+at most: answers differ PASS
+at most: sums differ PASS
+at most: spread PASS
+at least: constraint PASS
+at least: answers differ PASS
+at least: sums differ PASS
+at least: spread PASS

@@ -1,0 +1,8 @@
+equal to a ranged variable PASS
+equal to a dist variable PASS
+equal to an expression PASS
+below a random limit PASS
+under a random condition PASS
+two sums over one array PASS
+queue with a soft limit PASS
+randomize with PASS

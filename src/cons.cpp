@@ -996,7 +996,8 @@ struct CS {
   // 마디 n의 값을 [A, B]에서 고른다. 부모의 값을 두 가지의 열린 원소들이 고르게 나눠 가진 것처럼 평균 mu 둘레에 표준편차 sd로 몰아 뽑는다. 구간에서 고르게 뽑으면 단마다 한쪽으로 쏠려 원소가 양 끝의 값만 갖는다
   // 퍼짐은 열린 원소만으로 센다: 굳은 원소까지 세면 남은 몇 원소가 가질 수 있는 조합의 끝 쪽이 나오지 않는다. sd < 0이면 고르게 뽑는다(두 가지에 열린 원소가 하나씩일 때: 조합마다 확률이 같다)
   // false: 고르지 못했다(다른 제약 때문에 뽑은 값들이 안 되거나 어렵다). 그 아래는 전처럼 원소를 바로 고른다
-  bool nodePick(int n, I128 A, I128 B, double mu, double sd) {
+  // lam > 0이면(뿌리를 고를 때 평균이 구간 밖에 있다) 평균에 가까운 끝에서 지수 분포(자리마다 e^-lam배)로 떨어진 값을 뽑는다
+  bool nodePick(int n, I128 A, I128 B, double mu, double sd, double lam = 0) {
     const Vec& b = rnodes[(size_t)n].full; u32 W = (u32)b.size(); int f = -1; for (u32 i = 0; i < W && f < 0; i++) if (sat.fixed(b[i]) < 0) f = (int)i;
     if (f < 0) return true; if (A > B || !oneGroup(b)) return false;
     nvars.emplace_back(); SolveVar& v = nvars.back(); v.w = W; v.ty = tyBit; v.bits = b;
@@ -1005,6 +1006,7 @@ struct CS {
     for (int t = 0; t < 4 && !hard && !ok; t++) {
       u64 off = 0;
       if (sd < 0) off = std::min<u64>(span, (u64)(rnd01() * ((double)span + 1)));
+      else if (lam > 0) { double e = std::floor(-std::log(1 - rnd01()) / lam); u64 d = e >= (double)span ? span : (u64)e; off = mu < (double)A ? d : span - d; }
       else if (span) {
         double c = std::min(std::max(mu - (double)A, 0.0), (double)span), x = c;   // 평균이 구간 밖이면 가까운 끝에서 퍼뜨린다. 구간을 벗어난 값은 다시 뽑고, 여덟 번 다 벗어나면 끝으로 당긴다
         for (int r = 0; r < 8; r++) { double g = -6; for (int i = 0; i < 12; i++) g += rnd01(); x = std::floor(c + g * sd + 0.5); if (x >= 0 && x <= (double)span) break; }
@@ -1015,7 +1017,7 @@ struct CS {
   // 합 하나를 준비한다(sample이 묶음을 만들기 전에 부른다): 항과 마디의 구간을 구해 절로 넣는다. false면 이 합에는 쓰지 않는다
   bool prepTree(int root) {
     u32 W = (u32)rnodes[(size_t)root].full.size(); if (W < 2 || W > 64 || !sat.ok) return false;
-    for (Lit l : rnodes[(size_t)root].full) if (sat.fixed(l) < 0) return false;   // 뿌리의 값이 정해져 있을 때만(sum() == 상수나 상태 변수)
+    bool rootOpen = false; for (Lit l : rnodes[(size_t)root].full) if (sat.fixed(l) < 0) rootOpen = true;   // 뿌리의 값이 정해지지 않은 합(sum() < k, sum() == 난수 변수)은 rootFirst가 뿌리부터 고른다
     if (nleaf[(size_t)root] < PrepMin) return false;
     niv.resize(rnodes.size()); tiv.resize(rterms.size());
     vector<int> ord, st{root};
@@ -1026,7 +1028,7 @@ struct CS {
     for (size_t i = ord.size(); i-- > 0;) { const RNode& N = rnodes[(size_t)ord[i]]; NIv a = ivOf(N.kid[0]), b = ivOf(N.kid[1]); NIv r{a.lo + b.lo, a.hi + b.hi}; if (r.lo < mn || r.hi > mx) return false; niv[(size_t)ord[i]] = r; }   // 폭을 넘으면 합이 잘려서 돈다: 구간으로 셈할 수 없다
     nst.resize(rnodes.size()); for (size_t i = ord.size(); i-- > 0;) { const RNode& N = rnodes[(size_t)ord[i]]; NSt a = stOf(N.kid[0]), b = stOf(N.kid[1]); nst[(size_t)ord[i]] = {a.mu + b.mu, a.var + b.var, a.open + b.open}; }
     for (int n : ord) {
-      const RNode& N = rnodes[(size_t)n]; if (n != root) within(N.full, niv[(size_t)n]);
+      const RNode& N = rnodes[(size_t)n]; if (n != root || rootOpen) within(N.full, niv[(size_t)n]);
       if (N.full.back() > 1) sat.top(N.full.back()); for (int c : N.kid) if (c < 0) { const Vec& t = rterms[(size_t)(-1 - c)]; within(t, tiv[(size_t)(-1 - c)]); if (t.back() > 1) sat.top(t.back()); } }
     // 자식은 부모보다 클 수 없다(둘 다 가장 작은 값에서 잰 크기로). 덧셈 회로의 전파만으로는 윗자리를 정할 때 이것이 보이지 않아, 자식에 너무 큰 값을 준 결정이 아랫자리까지 다 정한 뒤에야 충돌한다
     // 자리마다 덧셈에서 따라 나오는 절 넷을 더한다(새 변수 없음): 나가는 올림이 없고 합의 비트가 0이면 두 항의 비트와 들어오는 올림도 0이다. 윗자리부터 값을 정해 내려갈 때 전파가 끊기지 않는다
@@ -1044,8 +1046,22 @@ struct CS {
       for (u32 k = 0; k < Wm; k++) { Lit pk = d[k], ck = (u64)(-lo1) >> k & 1 ? LT : LF; d[k] = Xor(Xor(pk, ck), c); c = Maj(pk, ck, c); Lit a = d[k], b = y[k]; if (k + 1 == Wm) std::swap(a, b); lt = Maj(a ^ 1, b, lt); }
       sat.add({lt ^ 1}); }
     return sat.ok; }
+  // 뿌리의 값이 열려 있는 준비된 합: 원소를 고르기 전에 뿌리의 값(합)부터 고른다. 그러면 뿌리가 굳은 합과 같아져 nodeFirst가 마디를 굳혀 내려간다
+  // 합의 값은 원소가 저마다 구간에서 고르게 나올 때의 분포(평균 mu, 분산 var의 종 모양)를 따라 뽑는다: 해마다 확률이 같으면 합은 해가 많은 값에 몰린다(18.5)
+  // 다른 제약이 허락하는 구간 [A, B](전파만으로 본 것)가 평균을 담지 않으면 해의 수는 평균에 가까운 끝에서 멀어질수록 급히 줄어든다. 줄어드는 비율은 종 모양의 꼬리(d/var), 그 반쪽의 폭(1/sd),
+  // 합이 구간의 끝에 가까울 때의 비율(여유 s를 열린 원소 k개가 나눠 갖는 가짓수는 s가 하나 줄 때 s/(s+k)배) 가운데 가장 급한 것을 쓴다
+  void rootFirst(int root) {
+    const Vec& b = rnodes[(size_t)root].full; bool open = false; for (Lit l : b) if (sat.fixed(l) < 0) open = true;
+    if (!open) return; Lit l0 = openLit(root); if (l0 < 0 || !bigScope(l0)) return;
+    NIv r = termRange(b), s = niv[(size_t)root]; I128 A = std::max(r.lo, s.lo), B = std::min(r.hi, s.hi); NSt t = nst[(size_t)root];
+    double sd = std::sqrt(t.var), lam = 0;
+    if (t.var > 0 && (t.mu < (double)A || t.mu > (double)B)) {
+      bool below = t.mu > (double)B; double d = below ? t.mu - (double)B : (double)A - t.mu, edge = below ? (double)(B - s.lo) : (double)(s.hi - A);
+      lam = std::max(d / t.var, 1 / sd); if (edge > 0) lam = std::max(lam, std::log1p((double)t.open / edge)); else lam = 1e9; }
+    nodePick(root, A, B, t.mu, sd, lam); }
   void nodeFirst(int root) {
     if (!nprep.count(root)) return;
+    for (Lit l : rnodes[(size_t)root].full) if (sat.fixed(l) < 0) return;   // 뿌리를 고르지 못했다: 전의 방식
     Lit l0 = openLit(root); if (l0 < 0 || !bigScope(l0)) return;
     vector<int> st{root}; int stuck = 0;
     while (!st.empty()) {
@@ -1129,6 +1145,7 @@ struct CS {
     auto sorted = [&] { for (SolveVar* v : sv) pick(*v, false, false); sv.clear(); };
     if (only) { std::unordered_set<const SolveVar*> keep(only->begin(), only->end()); order.erase(std::remove_if(order.begin(), order.end(), [&](SolveVar* v) { return !keep.count(v); }), order.end()); }
     vector<SolveVar*> late; bool may = !sizing && befores.empty() && order.size() > 1;   // 순서가 정해져 있으면(solve before, randc) 미루지 않는다
+    if (nf) for (size_t i = 0; i < rnodes.size(); i++) if (nprep.count((int)i)) rootFirst((int)i);
     size_t tried = 0; for (SolveVar* v : order) { if (nf && !v->cyc && !v->solved) nodeFirstFor(*v); tried++; if (!pick(*v, sizing, may && !v->cyc)) { late.push_back(v); if (late.size() >= 3 && 2 * late.size() >= tried) { if (canSort) return 3; sorted(); } } if (lazyBad) return bad(); }
     if (!late.empty()) sorted(); for (SolveVar* v : late) { pick(*v, sizing, false); if (lazyBad) return bad(); }
     while (!stale.empty() || !virgin.empty()) { int k = stale.empty() ? *virgin.begin() : *stale.begin(); if (!fresh(k, scopes[k])) return bad(); }   // 확인을 미룬 묶음과 아직 풀지 않은 묶음을 한 번씩 푼다

@@ -1,0 +1,7 @@
+forced ends PASS
+one above the minimum PASS
+narrow windows PASS
+loose bounds PASS
+negative range PASS
+range across zero PASS
+31, 32, 33 terms PASS
