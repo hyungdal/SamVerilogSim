@@ -14,6 +14,7 @@ static const char* kUsage =
   "  -f <파일>          명령행 인자를 파일에서 읽기\n"
   "  -g1995|2001|2005|2009|2012|2017|2023   언어 세대 (기본 2017)\n"
   "  -gspecify          specify 블록의 경로 지연/타이밍 체크 사용\n"
+  "  -ginterconnect     모듈 포트에 버퍼를 두어 SDF의 INTERCONNECT, PORT 지연을 적용 (-gspecify와 함께)\n"
   "  -Tmin|-Ttyp|-Tmax  min:typ:max 선택\n"
   "  -u                 파일마다 따로 컴파일 단위($unit)를 둔다\n"
   "  -dumpfile=<파일>   $dumpfile이 없을 때의 덤프 파일 이름\n"
@@ -67,7 +68,8 @@ static void parseArgs(const vector<string>& a) {
       string g = s.substr(2);
       if (g == "1995" || g == "1") opt.gen = 1995; else if (g == "2001" || g == "2001-noconfig" || g == "2") opt.gen = 2001; else if (g == "2005") opt.gen = 2005; else if (g == "2005-sv") opt.gen = 2006;
       else if (g == "2009") opt.gen = 2009; else if (g == "2012") opt.gen = 2012; else if (g == "2017" || g == "2x") opt.gen = 2017; else if (g == "2023") opt.gen = 2023;
-      else if (g != "xtypes" && g != "interconnect" && g != "strict-ca-eval" && g != "strict-expr-width" && g != "shared-loop-index" && g != "no-icarus-misc" && g != "no-verilog-ams") fprintf(stderr, "warning: option %s is not supported and is ignored\n", s.c_str());
+      else if (g == "interconnect") opt.interconnect = true; else if (g == "no-interconnect") opt.interconnect = false;
+      else if (g != "xtypes" && g != "strict-ca-eval" && g != "strict-expr-width" && g != "shared-loop-index" && g != "no-icarus-misc" && g != "no-verilog-ams") fprintf(stderr, "warning: option %s is not supported and is ignored\n", s.c_str());
     }
     else if (s.rfind("-I", 0) == 0) opt.incdirs.push_back(val(2));
     else if (s.rfind("-D", 0) == 0) addDef(val(2));

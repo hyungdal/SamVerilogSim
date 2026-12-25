@@ -44,6 +44,7 @@ struct Options {
   int gen = 2017;            // 언어 세대 (1995, 2001, 2005, 2009, 2012, 2017, 2023)
   bool preprocOnly = false, parseOnly = false, compileOnly = false;
   bool specify = false;      // specify 블록 지연 사용
+  bool interconnect = false; // -ginterconnect: 모듈 포트를 바깥 net과 합치지 않아 INTERCONNECT 지연을 줄 수 있다
   bool strictNV = true, strictParam = true;   // 선언 전에 쓴 net·변수, parameter를 오류로 볼지
   bool xtypes = true;        // wire real, wire bit 같은 Icarus 확장을 받을지
   bool ioRange = true;       // 스칼라 포트에 벡터 선언을 오류로 볼지(-gno-io-range-error면 경고)
