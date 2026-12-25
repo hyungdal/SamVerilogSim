@@ -452,9 +452,15 @@ struct CS {
           return o; }
         case T::Shl: case T::Shr: case T::AShl: case T::AShr: { BV x = ctx(l, W, S), y = any(r), o; o.x = Or(x.x, y.x); o.b = shiftv(x.b, y.b, b->t == T::Shl || b->t == T::AShl, b->t == T::AShr && S); return o; }
         case T::StarStar: {
-          if (hasRand(r)) throw Unsup{b->loc, "'**' with an exponent"}; Value ev; exOf(r, 0, 3)->evv(f, ev); BV x = ctx(l, W, S), o; o.x = x.x; if (ev.k != VK::Int || ev.hasX()) { o.b.assign(W, LF); o.x = LT; sawX = true; return o; }
-          if (r->ty->sg && ev.toI64(true) < 0) throw Unsup{b->loc, "'**' with a negative exponent"};
-          u64 e = ev.words()[0]; Vec res(W, LF), base = x.b; res[0] = LT; while (e) { if (e & 1) res = mulv(res, base); e >>= 1; if (e) base = mulv(base, base); } o.b = res; return o; }
+          // 지수의 비트마다 제곱을 곱한다. 음수 지수와 0의 음수 제곱(x)은 wv::pow와 같다 (표 11-4). 지수가 상태면 상수가 접혀 그 값만큼만 곱한다
+          BV x = ctx(l, W, S), y = any(r), o; u32 yw = (u32)y.b.size(); bool ys = r->ty->sg, xs = S && l->ty->sg; Lit neg = ys ? y.b[yw - 1] : LF;
+          u32 L = W > 2 ? W - 2 : W - 1; while (L < 6 && (1u << L) < W) L++;   // 2^i >= W이고 i >= W-2인 지수 비트 i: 밑의 2^i 제곱은 밑이 짝수면 0, 홀수면 1이다
+          int top = -1; Lit hi = LF; for (u32 i = 0; i < yw; i++) { if (y.b[i] == LF) continue; if (i < L) top = (int)i; else hi = Or(hi, y.b[i]); }
+          Vec res(W, LF), base = x.b; res[0] = LT; for (int i = 0; i <= top; i++) { if (y.b[i] != LF) res = muxv(y.b[i], mulv(res, base), res); if (i < top) base = mulv(base, base); }
+          Lit kill = And(hi, x.b[0] ^ 1); for (Lit& q : res) q = And(q, kill ^ 1);
+          o.x = Or(x.x, y.x);
+          if (neg != LF) { Lit xz = orv(x.b) ^ 1, one = And(x.b[0], orv(Vec(x.b.begin() + 1, x.b.end())) ^ 1), m1 = xs ? andv(x.b) : LF; Vec nr(W, And(m1, y.b[0])); nr[0] = Or(one, m1); res = muxv(neg, nr, res); o.x = Or(o.x, And(neg, xz)); }
+          if (o.x == LT) sawX = true; o.b = res; return o; }
         default: break; } }
     if (b->op == BO::Un && b->k[0]->ty->bits() && (b->t == T::Plus || b->t == T::Minus || b->t == T::Tilde)) { BV x = ctx(b->k[0], W, S); if (b->t == T::Minus) x.b = negv(x.b); else if (b->t == T::Tilde) x.b = notv(x.b); return x; }
     if (b->op == BO::Cond && b->k[1]->ty->bits() && b->k[2]->ty->bits()) { B3 c = cond(b->k[0]); BV x = ctx(b->k[1], W, S), y = ctx(b->k[2], W, S), o; o.b = muxv(c.t, x.b, y.b); o.x = Or(And(c.t ^ 1, c.f ^ 1), Mux(c.t, x.x, y.x)); return o; }
@@ -469,7 +475,7 @@ struct CS {
         u32 cw = std::max(l->ty->w, r->ty->w); bool cs = l->ty->sg && r->ty->sg; BV x = ctx(l, cw, cs), y; Lit o;
         if ((op == T::WildEq || op == T::WildNe) && !hasRand(r)) {   // 오른쪽의 x, z 비트는 비교하지 않는다 (11.4.6)
           Value v; exOf(r, cw, cs)->evv(f, v); if (v.k != VK::Int) throw Unsup{b->loc, "a comparison of values that are not integral"}; const u64* q = v.words(); u32 n = nW(v.w); o = LT;
-          for (u32 i = 0; i < cw && i < v.w; i++) { if (q[n + i / 64] >> (i % 64) & 1) continue; o = And(o, x.b[i] ^ (q[i / 64] >> (i % 64) & 1 ? 0 : 1)); }
+          for (u32 i = 0; i < cw && v.w; i++) { u32 j = i < v.w ? i : v.w - 1; bool in = i < v.w || cs; if (in && (q[n + j / 64] >> (j % 64) & 1)) continue; o = And(o, x.b[i] ^ (in && (q[j / 64] >> (j % 64) & 1) ? 0 : 1)); }   // 폭이 모자란 값(빈 배열의 sum 등)은 문맥의 부호대로 늘린다
           BV res; res.b = {op == T::WildEq ? o : o ^ 1}; res.x = x.x; return res; }
         y = ctx(r, cw, cs);
         switch (op) {

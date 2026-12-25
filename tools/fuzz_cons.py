@@ -42,7 +42,7 @@ STATE = [("k1", "int"), ("k2", "bit [3:0]"), ("k3", "bit signed [2:0]"), ("k4", 
 
 if args.arr: RAND = [("a", "bit [1:0]", 2), ("c", "bit [1:0]", 2)]
 cat = 0      # 연결식 안에서는 폭 없는 상수를 쓸 수 없다
-divs = []    # 이 식의 나눗수. None이 있으면 "0으로 나누지 않는 해"를 셀 수 없다
+divs = []    # 이 식에서 x가 생기지 않을 조건(절차 코드): 나눗수가 0이 아니다, 0의 음수 제곱이 아니다. None이 있으면 "x 없는 해"를 셀 수 없다
 clean = []   # x가 생기지 않을 조건(절차 코드): 인덱스가 범위 안이다
 loopv = []   # 지금 쓸 수 있는 반복 변수: (이름, 배열, 크기 식)
 
@@ -116,8 +116,17 @@ def binary(d):
     op = R.choice(BIN); l = expr(d)
     if op not in ("/", "%"): return "(%s %s %s)" % (l, op, expr(d))
     if R.randrange(3) == 0: divs.append(None); return "(%s %s %s)" % (l, op, expr(d))
-    r = expr(d); divs.append(r)   # 캐스트의 피연산자는 문맥과 무관하게 계산되므로 unsigned'(r) != 0 으로 똑같이 검사할 수 있다
+    r = expr(d); divs.append("unsigned'(%s) != 0" % r)   # 캐스트의 피연산자는 문맥과 무관하게 계산되므로 unsigned'(r) != 0 으로 똑같이 검사할 수 있다
     return "(%s %s %s'(%s))" % (l, op, R.choice(["signed", "unsigned"]), r)
+
+def power(d):   # 지수는 자기 폭으로 계산된다. 부호 있는 지수가 음수고 밑이 0이면 x다 (표 11-4)
+    l = expr(d); k = R.randrange(6)
+    if k < 2: return "(%s ** %s)" % (l, R.choice(["0", "1", "2", "3", "2'd2", "k2"]) if not cat else "2'd%d" % R.randrange(4))
+    e = expr(d)
+    if k == 2: divs.append(None); return "(%s ** %s)" % (l, e)
+    if k == 3: return "(%s ** unsigned'(%s))" % (l, e)
+    divs.append("!(unsigned'(%s) == 0 && signed'(%s) < 0)" % (l, e))   # 캐스트의 피연산자는 문맥과 무관하게 계산된다
+    return "(%s'(%s) ** signed'(%s))" % (R.choice(["signed", "unsigned"]), l, e)
 
 def expr(d):
     if d <= 0 or R.randrange(8) == 0: return leaf()
@@ -141,7 +150,7 @@ def expr(d):
     if k == 17: return "%s'(%s)" % (R.choice(["signed", "unsigned", "3", "6", "int"]), expr(d - 1))
     if k == 18: return "%s(%s)" % (R.choice(["$countones", "$onehot", "$onehot0"]), expr(d - 1))
     if k == 20: return "(%s %s 4'b%s)" % (expr(d - 1), R.choice(["==?", "!=?"]), "".join(R.choice("01xz?") for _ in range(4)))   # 오른쪽의 x, z는 "아무 값"이다
-    if k == 21: return "(%s ** %s)" % (expr(d - 1), R.choice(["0", "1", "2", "3", "2'd2", "k2"]) if not cat else "2'd%d" % R.randrange(4))   # 지수는 상태 식만 된다
+    if k == 21: return power(d - 1)
     return "(%s %s %s)" % (expr(d - 1), R.choice(["==", "<", "!=", ">=", "&&", "||"]), expr(d - 1))
 
 cstmts = []   # clean()의 본문. 반복 변수를 쓰는 조건은 같은 foreach로 감싼다
@@ -152,7 +161,7 @@ def flush(wrap=None):
     st = []
     for r in divs:
         if r is None: inexact = True
-        else: st.append("if (unsigned'(%s) != 0) ; else return 0;" % r)
+        else: st.append("if (%s) ; else return 0;" % r)
     st += ["if (%s) ; else return 0;" % c for c in clean]
     divs.clear(); clean.clear()
     if st: cstmts.append("foreach (%s[j]) begin %s end" % (wrap, " ".join(st)) if wrap else " ".join(st))
@@ -266,7 +275,7 @@ for i in range(args.n):
     print("  constraint cc { %s; }" % e)
     print("  function bit holds(); if (%s) return 1; return 0; endfunction" % e)
     exact = not xs and None not in divs
-    print("  function bit clean(); %sreturn %d; endfunction" % ("".join("if (unsigned'(%s) != 0) ; else return 0; " % r for r in divs if r), exact))
+    print("  function bit clean(); %sreturn %d; endfunction" % ("".join("if (%s) ; else return 0; " % r for r in divs if r), exact))
     print("  function void run();")
     print("    int n = 0, nc = 0, ok;")
     print("    for (int ia = 0; ia < 8; ia++) for (int ib = 0; ib < 16; ib++) for (int ic = 0; ic < 4; ic++) for (int id = 0; id < 8; id++) begin a = ia; b = ib; c = ic; d = id; if (holds()) begin n++; nc += clean(); end end")
