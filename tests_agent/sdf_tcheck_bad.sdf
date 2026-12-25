@@ -1,0 +1,8 @@
+(DELAYFILE (SDFVERSION "3.0") (TIMESCALE 1ps)
+ (CELL (CELLTYPE "prec") (INSTANCE p) (DELAY (ABSOLUTE (IOPATH a y (35)))) (TIMINGCHECK (SETUP a (posedge c) (35)) (SETUPHOLD a (posedge c) (-25) (65))))
+ (CELL (CELLTYPE "bad") (INSTANCE b) (TIMINGCHECK
+  (SETUP d (posedge c) (-3)) (HOLD d (negedge c) (3)) (SETUP e (posedge c) (3)) (SETUP (COND d d) (posedge c) (3)) (WIDTH (posedge c) (-1)) (WIDTH (negedge c) (4))
+  (HOLD d (posedge c) (1e30)) (SETUP d (posedge c)) (PERIOD (rise c) (3)) (PERIOD (posedge c) (7)) (SETUPHOLD d (posedge c) (4) (-9)) (LATENCY d (3))))
+ (CELL (CELLTYPE "other") (INSTANCE b) (TIMINGCHECK (PERIOD (posedge c) (70))))
+ (CELL (CELLTYPE "loop") (INSTANCE l) (TIMINGCHECK (SETUPHOLD d (posedge c) (-10) (20)) (SETUPHOLD e (posedge c) (20) (-10)) (SETUPHOLD e (posedge d) (-4) (9))))
+)

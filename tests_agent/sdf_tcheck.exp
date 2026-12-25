@@ -1,0 +1,40 @@
+-- setup 15, recovery 12
+Timing violation: $setup at 100 (module units), interval=15 limit=20, tests_agent/sdf_tcheck.v:5, scope=t.u1
+Timing violation: $recovery at 100 (module units), interval=12 limit=15, tests_agent/sdf_tcheck.v:5, scope=t.u1
+Timing violation: $setup at 100 (module units), interval=15 limit=20, tests_agent/sdf_tcheck.v:5, scope=t.u2
+Timing violation: $recovery at 100 (module units), interval=12 limit=15, tests_agent/sdf_tcheck.v:5, scope=t.u2
+Timing violation: $setuphold setup at 100 (module units), interval=15 limit=20, tests_agent/sdf_tcheck.v:8, scope=t.u3
+Timing violation: $recrem recovery at 100 (module units), interval=12 limit=15, tests_agent/sdf_tcheck.v:8, scope=t.u3
+Timing violation: $setuphold setup at 100 (module units), interval=15 limit=20, tests_agent/sdf_tcheck.v:8, scope=t.u4
+-- setup 25, hold 8, removal 6, width 11, period 80
+Timing violation: $removal at 336 (module units), interval=6 limit=7, tests_agent/sdf_tcheck.v:5, scope=t.u1
+Timing violation: $removal at 336 (module units), interval=6 limit=7, tests_agent/sdf_tcheck.v:5, scope=t.u2
+Timing violation: $recrem removal at 336 (module units), interval=6 limit=7, tests_agent/sdf_tcheck.v:8, scope=t.u3
+Timing violation: $recrem removal at 336 (module units), interval=6 limit=7, tests_agent/sdf_tcheck.v:8, scope=t.u4
+Timing violation: $hold at 338 (module units), interval=8 limit=9, tests_agent/sdf_tcheck.v:5, scope=t.u2
+Timing violation: $setuphold hold at 338 (module units), interval=8 limit=9, tests_agent/sdf_tcheck.v:8, scope=t.u3
+Timing violation: $width at 341 (module units), width=11 limit=12 threshold=0, tests_agent/sdf_tcheck.v:5, scope=t.u1
+Timing violation: $period at 410 (module units), period=80 limit=90, tests_agent/sdf_tcheck.v:5, scope=t.u1
+-- select: rise 15
+Timing violation: $setup at 555 (module units), interval=15 limit=20, tests_agent/sdf_tcheck.v:12, scope=t.s
+Timing violation: $setup at 555 (module units), interval=15 limit=30, tests_agent/sdf_tcheck.v:13, scope=t.s
+Timing violation: $setup at 555 (module units), interval=15 limit=40, tests_agent/sdf_tcheck.v:14, scope=t.s
+Timing violation: $setuphold setup at 555 (module units), interval=15 limit=60, tests_agent/sdf_tcheck.v:16, scope=t.s
+Timing violation: $setup at 555 (module units), interval=15 limit=25, tests_agent/sdf_tcheck.v:17, scope=t.s
+Timing violation: $setup at 555 (module units), interval=15 limit=25, tests_agent/sdf_tcheck.v:17, scope=t.s
+-- select: fall 45, en 0
+Timing violation: $setup at 740 (module units), interval=45 limit=50, tests_agent/sdf_tcheck.v:15, scope=t.s
+-- skew 45
+Timing violation: $timeskew at 910 (module units), no data event within limit=30, tests_agent/sdf_tcheck.v:21, scope=t.k
+Timing violation: $fullskew at 920 (module units), no data event within limit=40, tests_agent/sdf_tcheck.v:21, scope=t.k
+Timing violation: $skew at 925 (module units), interval=45 limit=20, tests_agent/sdf_tcheck.v:21, scope=t.k
+Timing violation: $fullskew at 975 (module units), no reference event within limit=50, tests_agent/sdf_tcheck.v:21, scope=t.k
+Timing violation: $nochange at 1025 (module units), data event at 925, tests_agent/sdf_tcheck.v:21, scope=t.k
+-- skew 45, data first
+Timing violation: $skew at 1125 (module units), interval=245 limit=20, tests_agent/sdf_tcheck.v:21, scope=t.k
+Timing violation: $timeskew at 1200 (module units), no data event within limit=30, tests_agent/sdf_tcheck.v:21, scope=t.k
+Timing violation: $nochange at 1280 (module units), data event at 1180, tests_agent/sdf_tcheck.v:21, scope=t.k
+-- nochange
+Timing violation: $skew at 1380 (module units), interval=210 limit=20, tests_agent/sdf_tcheck.v:21, scope=t.k
+Timing violation: $timeskew at 1414 (module units), no data event within limit=30, tests_agent/sdf_tcheck.v:21, scope=t.k
+Timing violation: $nochange at 1436 (module units), data event at 1380, tests_agent/sdf_tcheck.v:21, scope=t.k

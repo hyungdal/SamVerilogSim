@@ -53,9 +53,9 @@ system task
 
 타이밍 체크와 SDF
 - [x] `$setup $hold $setuphold $recovery $removal $recrem $skew $timeskew $fullskew $width $period $nochange`와 notifier, 음수 한계와 지연 신호 (pr1520314, vvp 82개)
-- [ ] SDF TIMINGCHECK (vvp 약 17개, `tools/run_tchk.py --sdf`의 약 80개)
-- [ ] SDF COND의 나머지 (sdf_cond_* 8개), sdf_escaped_*, br_gh1248
-- [ ] SDF INTERCONNECT, PATHPULSE$ (sdf_interconnect* 등 29개)
+- [x] SDF TIMINGCHECK (`tools/run_tchk.py --sdf`: 237개 중 200개 통과, 나머지는 HANDOFF의 차이 참고)
+- [ ] SDF COND의 나머지 (sdf_cond_* 8개), sdf_escaped_missing, sdf_instance_malformed
+- [ ] SDF INTERCONNECT, PATHPULSE$ (sdf_interconnect* 등 29개), sdf_escaped_generate, sdf_escaped_interconnect*, br_gh1248
 
 거부해야 할 코드
 - [x] vlg의 NOERR. 남은 것은 event_array(HANDOFF의 차이 참고)

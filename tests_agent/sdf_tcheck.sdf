@@ -1,0 +1,17 @@
+(DELAYFILE (SDFVERSION "3.0") (DIVIDER /) (TIMESCALE 1ps)
+ (CELL (CELLTYPE "single") (INSTANCE u1) (TIMINGCHECK
+  (SETUP d (posedge c) (10:20:30)) (HOLD d (posedge c) (::9))
+  (RECOVERY r (posedge c) (15)) (REMOVAL r (posedge c) (7))
+  (WIDTH (posedge c) (12)) (PERIOD (posedge c) (90))))
+ // 묶은 항목이 단독 체크를, 단독 항목이 묶은 체크를 바꾼다. 빈 값은 그대로 둔다
+ (CELL (CELLTYPE "single") (INSTANCE u2) (TIMINGCHECK (SETUPHOLD d (posedge c) (20) (9)) (RECREM r (posedge c) (15) (7))))
+ (CELL (CELLTYPE "pair") (INSTANCE u3) (TIMINGCHECK (SETUP d (posedge c) (20)) (HOLD d (posedge c) (9)) (RECOVERY r (posedge c) (15)) (REMOVAL r (posedge c) (7))))
+ (CELL (CELLTYPE "pair") (INSTANCE u4) (TIMINGCHECK (SETUPHOLD d (posedge c) (20) ()) (RECREM r (posedge c) () (7))))
+ // 에지와 조건, 비트
+ (CELL (CELLTYPE "sel") (INSTANCE s) (TIMINGCHECK
+  (SETUP (posedge d[0]) (posedge c) (20)) (SETUP d[1] (posedge c) (30))
+  (SETUP (COND en === 1'b1 d[2]) (posedge c) (40)) (SETUP d[3] (COND "off" !en (posedge c)) (50))
+  (SETUPHOLD d[4] (posedge c) (60) (0) (SCOND en) (CCOND q)) (SETUP e (posedge c) (25))))
+ (CELL (CELLTYPE "skews") (INSTANCE k) (TIMINGCHECK
+  (SKEW (posedge a) (posedge b) (20)) (TIMESKEW (posedge a) (posedge b) (30)) (BIDIRECTSKEW (posedge a) (posedge b) (40) (50)) (NOCHANGE (posedge a) b (5) (-3))))
+)

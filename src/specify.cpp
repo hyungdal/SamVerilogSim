@@ -49,7 +49,7 @@ static void fill12(u64* d, size_t n) {   // 표 30-3, 30-4: 적게 준 지연을
   if (n == 12) return; if (n == 1) for (int i = 1; i < 6; i++) d[i] = d[0]; else if (n == 2) { d[2] = d[3] = d[0]; d[4] = d[5] = d[1]; } else if (n == 3) { u64 z = d[2]; d[3] = d[0]; d[4] = z; d[5] = d[1]; }
   d[6] = std::min(d[0], d[2]); d[7] = std::max(d[0], d[3]); d[8] = std::min(d[1], d[4]); d[9] = std::max(d[1], d[5]); d[10] = std::max(d[4], d[2]); d[11] = std::min(d[3], d[5]);
 }
-static string condKey(const Expr* e) {   // 조건식이 같은지 비교하는 글. 괄호와 한 비트 상수의 표기 차이는 무시한다
+string condKey(const Expr* e) {   // 조건식이 같은지 비교하는 글. 괄호와 한 비트 상수의 표기 차이는 무시한다
   if (!e) return ""; if (e->k == EK::Number && e->name) { string s; for (char c : *e->name) if (c != '_') s += (char)tolower(c); if (s == "1'b1" || s == "'b1" || s == "1'h1" || s == "1'd1") s = "1"; if (s == "1'b0" || s == "'b0" || s == "1'h0" || s == "1'd0") s = "0"; return s; }
   string r = e->name ? *e->name : ""; if (e->op != T::Eof) r += string("<") + tokName(e->op) + ">"; if (r.empty()) r = "#" + std::to_string((int)e->k); if (e->a.empty()) return r; r += "("; for (auto* x : e->a) r += condKey(x) + ","; return r + ")";
 }
@@ -93,8 +93,8 @@ void Elab::finishSpecify() {   // 드라이버를 정한 뒤, 감시를 등록�
 namespace {
 struct SdfErr {};
 struct Sdf {
-  string txt, file; size_t i = 0; int line = 1; Scope* top; int mtm; char div = '.'; double unit = 1e-9; string cellType; vector<Scope*> cells; bool wild = false, incr = false; std::unordered_set<string> told;
-  struct Port { string name; bool sel = false; i64 idx = 0; u8 edge = 0; bool odd = false; }; struct Val { bool ok = false; double v = 0; };
+  string txt, file; size_t i = 0; int line = 1; Scope* top; int mtm; char div = '.'; double unit = 1; int unitE = -9; string cellType; vector<Scope*> cells; bool wild = false, incr = false, typeOk = false; std::unordered_set<string> told;   // typeOk: 고른 인스턴스의 모듈이 CELLTYPE과 같다
+  struct Port { string name; bool sel = false; i64 idx = 0; u8 edge = 0; bool odd = false, hier = false; }; struct Val { bool ok = false; double v = 0; };
   void say(int l, const char* kind, const string& m) { outStr(1, string("SDF ") + kind + ": " + file + ":" + std::to_string(l) + ": " + m + "\n"); }
   void info(int l, const string& m) { if (opt.sdfInfo) say(l, "INFO", m); }
   void once(int l, const string& m) { if (opt.sdfWarn) say(l, "WARNING", m); else if (told.insert(m).second && !diag.noWarn) fprintf(stderr, "SDF WARNING: %s:%d: %s\n", file.c_str(), l, m.c_str()); }   // 지원하지 않는 항목은 컴파일 경고처럼 stderr에 낸다
@@ -108,7 +108,7 @@ struct Sdf {
   void rest() { for (int d = 1; d;) { char c = peek(); if (!c) throw SdfErr{}; if (c == '"') { str(); continue; } i++; if (c == '\\') i++; else if (c == '(') d++; else if (c == ')') d--; } }   // 닫는 괄호까지 건너뛴다
   bool num(double& v) { ws(); size_t a = i; if (txt[a] == '+' || txt[a] == '-') a++; if (a >= txt.size() || !(isdigit((u8)txt[a]) || txt[a] == '.')) return false; const char* s = txt.c_str() + i; char* e; v = strtod(s, &e); i += (size_t)(e - s); return true; }
   vector<string> path() { vector<string> r{word()}; for (;;) { if (i < txt.size() && txt[i] == '[') { size_t e = txt.find(']', i); if (e == string::npos || e + 1 >= txt.size() || txt[e + 1] != div) return r; r.back() += txt.substr(i, e + 1 - i); i = e + 1; } if (i < txt.size() && txt[i] == div) { i++; r.push_back(word()); } else return r; } }
-  Port port() { Port p; for (auto& x : path()) p.name += (p.name.empty() ? "" : ".") + x; if (is('[')) { double v; if (!num(v)) throw SdfErr{}; p.sel = true; p.idx = (i64)v; if (is(':')) { if (!num(v)) throw SdfErr{}; p.odd = true; } need(']'); } return p; }
+  Port port() { Port p; for (auto& x : path()) { p.hier = !p.name.empty(); p.name += (p.hier ? "." : "") + x; } if (is('[')) { double v; if (!num(v)) throw SdfErr{}; p.sel = true; p.idx = (i64)v; if (is(':')) { if (!num(v)) throw SdfErr{}; p.odd = true; } need(']'); } return p; }
   Port portSpec() {   // 에지가 붙은 포트. odd: 아직 지원하지 않는 모양
     if (!is('(')) return port(); ws(); string e; if (isdigit((u8)txt[i])) { e = txt.substr(i, 2); i += 2; } else e = kw(); if (e == "COND") { rest(); Port p; p.odd = true; return p; } for (char& c : e) c = (char)toupper(c); Port p = port(); need(')'); p.edge = e == "POSEDGE" || e == "01" ? E_POS : e == "NEGEDGE" || e == "10" ? E_NEG : E_BOTH; return p; }
   Val triple() { Val v[3]; int n = 0; for (;; n++) { if (n > 2) throw SdfErr{}; v[n].ok = num(v[n].v); if (!is(':')) break; } return n ? v[mtm] : v[0]; }
@@ -118,10 +118,10 @@ struct Sdf {
   static bool isInst(Scope* s) { return s->k == Scope::Module || s->k == Scope::Interface || s->k == Scope::Program; }
   static void walk(Scope* s, const std::function<void(Scope*)>& f) { if (isInst(s)) f(s); for (Scope* c : s->kids) if (isInst(c) || c->k == Scope::GenBlk) walk(c, f); }
   void select(int l) {
-    cells.clear(); wild = false; need('('); if (kw() != "INSTANCE") throw SdfErr{}; if (is('*')) { need(')'); wild = true; Atom n = intern(cellType); walk(top, [&](Scope* s) { if (s->mod->name == n) cells.push_back(s); }); if (cells.empty()) once(l, "No instance of " + cellType + " in " + hierName(top) + "."); return; }
+    cells.clear(); wild = false; typeOk = true; need('('); if (kw() != "INSTANCE") throw SdfErr{}; if (is('*')) { need(')'); wild = true; Atom n = intern(cellType); walk(top, [&](Scope* s) { if (s->mod->name == n) cells.push_back(s); }); if (cells.empty()) once(l, "No instance of " + cellType + " in " + hierName(top) + "."); return; }
     Scope* s = top; if (peek() != ')') { vector<string> p = path(); while (i < txt.size() && txt[i] == '[') { size_t e = txt.find(']', i); if (e == string::npos) throw SdfErr{}; p.back() += txt.substr(i, e + 1 - i); i = e + 1; } string full; for (auto& x : p) full += (full.empty() ? "" : ".") + x;
       for (auto& x : p) { Scope* n = nullptr; for (Scope* c : s->kids) if ((isInst(c) || c->k == Scope::GenBlk) && c->name && *c->name == x) n = c; if (!n) { say(l, "ERROR", "Cannot find " + x + " in scope " + hierName(s) + "."); say(l, "ERROR", "Unable to find " + full + " in scope " + hierName(top) + "."); need(')'); return; } s = n; }
-      if (!isInst(s)) say(l, "ERROR", "Scope " + p.back() + " in " + hierName(s) + " is not a module."); else if (*s->mod->name != cellType) say(l, "ERROR", "Module " + p.back() + " in " + hierName(s) + " is not a " + cellType + "; it is a " + *s->mod->name); }
+      typeOk = isInst(s) && *s->mod->name == cellType; if (!isInst(s)) say(l, "ERROR", "Scope " + p.back() + " in " + hierName(s) + " is not a module."); else if (!typeOk) say(l, "ERROR", "Module " + p.back() + " in " + hierName(s) + " is not a " + cellType + "; it is a " + *s->mod->name); }
     need(')'); cells.push_back(s); }
   static vector<PathSrc*> explode(Scope* c, PathSrc* p) {   // 벡터 경로를 비트별 경로로 나눈다
     auto& all = scopePaths[c]; vector<PathSrc*> r; ModPath* m = gElab->specPorts[gElab->findIn(c, p->t.name)]; auto pick = [](Term& t, u32 i) { t.off += i; t.w = 1; t.sel = true; t.idx = t.ty->k == Type::PArray ? (t.ty->l > t.ty->r ? t.ty->r + (i64)t.off : t.ty->r - (i64)t.off) : 0; };
@@ -134,11 +134,12 @@ struct Sdf {
     for (Scope* c : cells) { bool hit = false; auto same = [](const Port& a, const Term& b) { return b.name && a.name == *b.name; }; auto range = [](const Port& a, const Term& b, u32 w) { if (!a.sel || b.sel) return !a.sel || a.idx == b.idx; i64 o = b.ty->k == Type::PArray ? (b.ty->l > b.ty->r ? a.idx - b.ty->r : b.ty->r - a.idx) : a.idx; return o >= b.off && o < (i64)b.off + w; };
       auto ok = [&](PathSrc* p) { return same(s, p->s) && same(t, p->t) && range(s, p->s, p->s.w) && range(t, p->t, p->dw) && (!s.edge || s.edge == p->edge) && (!ifnone || p->ifnone) && (!key || p->key == *key); };
       vector<PathSrc*> list = scopePaths[c]; if (s.sel || t.sel) { for (auto* p : list) if (ok(p) && ((s.sel && !p->s.sel && p->s.w > 1) || (t.sel && !p->t.sel && p->dw > 1))) explode(c, p); list = scopePaths[c]; }
-      for (auto* p : list) if (ok(p)) { hit = true; bool any = false; u64 d[12]; std::copy(p->d, p->d + 12, d); for (size_t k = 0; k < n; k++) if (v[k].ok) { any = true; double x = v[k].v * unit / std::pow(10.0, c->unitExp); u64 tk = scaleDelay(Value::mkReal(std::fabs(x)), true, c); d[k] = !incr ? (x < 0 ? 0 : tk) : x < 0 ? (d[k] > tk ? d[k] - tk : 0) : d[k] + tk; } if (any) { fill12(d, n); std::copy(d, d + 12, p->d); } }
+      for (auto* p : list) if (ok(p)) { hit = true; bool any = false; u64 d[12]; std::copy(p->d, p->d + 12, d); for (size_t k = 0; k < n; k++) if (v[k].ok) { any = true; double x = sdfScale(v[k].v * unit, unitE, c); u64 tk = scaleDelay(Value::mkReal(std::fabs(x)), true, c); d[k] = !incr ? (x < 0 ? 0 : tk) : x < 0 ? (d[k] > tk ? d[k] - tk : 0) : d[k] + tk; } if (any) { fill12(d, n); std::copy(d, d + 12, p->d); } }
       if (!hit) say(l, "ERROR", string("Unable to match ") + (ifnone ? "CONDELSE " : "") + "ModPath " + edgeStr(s.edge) + show(s) + " -> " + show(t) + " in " + hierName(c)); } }
   string condText() {   // (IOPATH 앞까지의 조건식을 Verilog 식으로 읽어 비교용 글로 바꾼다
-    ws(); if (peek() == '"') { str(); ws(); } size_t a = i; while (!ahead("IOPATH")) { char c = peek(); if (!c || c == ';') throw SdfErr{}; if (c == '\\') i++; i++; }
-    string v; for (size_t k = a; k < i;) { if (isalpha((u8)txt[k]) || txt[k] == '_' || txt[k] == '\\') { string w; bool esc = false; for (; k < i && (idc(txt[k]) || txt[k] == '\\'); k++) { if (txt[k] == '\\') { esc = true; k++; } w += txt[k]; } v += esc ? "\\" + w + " " : w; } else if (isdigit((u8)txt[k]) || txt[k] == '\'') { while (k < i && (isalnum((u8)txt[k]) || txt[k] == '\'' || txt[k] == '_')) v += txt[k++]; } else v += txt[k++]; }
+    ws(); if (peek() == '"') { str(); ws(); } size_t a = i; while (!ahead("IOPATH")) { char c = peek(); if (!c || c == ';') throw SdfErr{}; if (c == '\\') i++; i++; } return keyOf(a, i); }
+  string keyOf(size_t a, size_t end) {
+    string v; for (size_t k = a; k < end;) { if (isalpha((u8)txt[k]) || txt[k] == '_' || txt[k] == '\\') { string w; bool esc = false; for (; k < end && (idc(txt[k]) || txt[k] == '\\'); k++) { if (txt[k] == '\\') { esc = true; k++; } w += txt[k]; } v += esc ? "\\" + w + " " : w; } else if (isdigit((u8)txt[k]) || txt[k] == '\'') { while (k < end && (isalnum((u8)txt[k]) || txt[k] == '\'' || txt[k] == '_')) v += txt[k++]; } else v += txt[k++]; }
     PreOut po; po.text = v + "\n"; po.segs.push_back({0, 0, 1, false}); int e0 = diag.errors; try { ParseResult r{}; Parser p(lex(po), r); Expr* e = p.expr(); if (!p.is(T::Eof)) throw SdfErr{}; return condKey(e); } catch (CompileError&) { diag.errors = e0; throw SdfErr{}; } }
   void delDef() {
     int l = line; need('('); string k = kw(); size_t a = i; int la = line;
@@ -146,8 +147,24 @@ struct Sdf {
       if (k == "IOPATH") { iopath(l, nullptr, false); return; } if (k == "COND") { string key = condText(); need('('); kw(); iopath(l, &key, false); need(')'); return; } if (k == "CONDELSE") { need('('); if (kw() != "IOPATH") throw SdfErr{}; iopath(l, nullptr, true); need(')'); return; }
       once(l, k + " is not supported and is ignored."); rest();
     } catch (SdfErr&) { say(l, "ERROR", "Invalid/malformed " + k); i = a; line = la; rest(); } }
-  void check() {   // 한계를 바꾸는 것은 아직 지원하지 않으므로 짝이 있는지만 본다
-    int l = line; need('('); string k = kw(); size_t a = i; int la = line; try { Port p = portSpec(), q; bool two = k != "WIDTH" && k != "PERIOD"; if (two) q = portSpec(); for (Scope* c : cells) { bool has = false; string n = "$"; for (char ch : k) n += (char)tolower(ch); for (Item* b : c->mod->items) if (b->k == IK::Specify) for (Item* x : b->items) if (x->k == IK::TimingCheck && *x->name == n) has = true; if (has) once(l, "TIMINGCHECK is not supported yet; the limits in the specify block are used."); else say(l, "ERROR", "Unable to match " + k + " " + (two ? show(p) + " -> " + show(q) : edgeStr(p.edge) + show(p)) + " in " + hierName(c)); } } catch (SdfErr&) { say(l, "ERROR", "Syntax error in TIMINGCHECK SPEC"); } i = a; line = la; rest(); }
+  void toLast() {   // 지금 괄호 안의 마지막 항목(포트)으로 간다. COND의 조건과 포트 사이에는 구분자가 없다
+    size_t b = 0; int bl = 0; auto step = [&] { if (txt[i] == '\\') i += 2; else if (txt[i] == '[') { size_t e = txt.find(']', i); if (e == string::npos) throw SdfErr{}; i = e + 1; } else i++; };
+    for (;;) { char c = peek(); if (!c) throw SdfErr{}; if (c == ')') break; bool id = idc(c) || c == '\\'; if (id || c == '(') { b = i; bl = line; } if (c == '(') { i++; rest(); } else if (id) while (i < txt.size() && (idc(txt[i]) || strchr("\\'[", txt[i]) || txt[i] == div)) step(); else i++; }
+    if (!b) throw SdfErr{}; i = b; line = bl; }
+  SdfEv event() {   // 타이밍 체크의 사건: 포트, (에지 포트), (COND 조건 포트), (COND 조건 (에지 포트))
+    SdfEv e; bool cond = ahead("COND"); if (cond) { need('('); kw(); if (peek() == '"') str(); ws(); size_t a = i; toLast(); e.cond = keyOf(a, i); if (e.cond.rfind("<!>", 0) == 0) e.cond[1] = '~'; }   // 한 비트의 !와 ~는 같다. 체크의 조건에는 ~만 쓸 수 있다(31.7)
+    bool ed = is('('); if (ed) { ws(); string w; if (i < txt.size() && isdigit((u8)txt[i])) { w = txt.substr(i, 2); i += 2; for (char& c : w) c = (char)toupper(c); } else w = kw(); if (!(e.edge = sdfEdge(w))) throw SdfErr{}; }
+    int l = line; Port p = port(); if (ed) need(')'); if (cond) need(')'); e.name = p.name; e.sel = p.sel; e.idx = p.idx; if (p.odd || p.hier) { once(l, "part selects and hierarchical names in timing checks are not supported; the entry is ignored."); e.name.clear(); } return e; }
+  static string show(const SdfEv& e) { return e.name + (e.sel ? "[" + std::to_string(e.idx) + "]" : ""); }
+  void check() {
+    static const std::map<string, std::pair<int, int>> K = {{"SETUP", {2, 1}}, {"HOLD", {2, 1}}, {"SETUPHOLD", {2, 2}}, {"RECOVERY", {2, 1}}, {"REMOVAL", {2, 1}}, {"RECREM", {2, 2}}, {"SKEW", {2, 1}}, {"TIMESKEW", {2, 1}}, {"FULLSKEW", {2, 2}}, {"BIDIRECTSKEW", {2, 2}}, {"WIDTH", {1, 1}}, {"PERIOD", {1, 1}}, {"NOCHANGE", {2, 2}}};   // 사건과 값의 수
+    SdfTchk c; int l = c.line = line; need('('); c.kw = kw(); size_t a = i; int la = line; auto k = K.find(c.kw); if (k == K.end()) { once(l, c.kw + " is not supported and is ignored."); rest(); return; } bool two = k->second.first == 2; SdfEv e[2];
+    try {
+      e[0] = event(); if (two) e[1] = event(); for (int n = 0; n < k->second.second; n++) { Val v = rvalue(); c.has[n] = v.ok; c.v[n] = v.v * unit; } c.exp = unitE;
+      while (peek() == '(') { i++; string w = kw(); if (w != "SCOND" && w != "CCOND") throw SdfErr{}; if (peek() == '"') str(); size_t b = i; rest(); (w == "SCOND" ? c.stamp : c.check) = keyOf(b, i - 1); } need(')');
+    } catch (SdfErr&) { say(l, "ERROR", "Syntax error in TIMINGCHECK SPEC"); i = a; line = la; rest(); return; }
+    if (e[0].name.empty() || (two && e[1].name.empty()) || !typeOk || (!c.has[0] && !c.has[1])) return; bool df = c.kw == "SETUP" || c.kw == "HOLD" || c.kw == "SETUPHOLD"; c.ref = e[df]; c.data = e[!df];   // 이 셋은 데이터를 먼저 적는다
+    for (Scope* s : cells) if (!sdfTiming(s, c, [this](int n, const char* kd, const string& m) { say(n, kd, m); }, opt.sdfInfo)) say(l, "ERROR", "Unable to match " + c.kw + " " + (two ? show(e[0]) + " -> " + show(e[1]) : string(e[0].edge == sdfEdge("POSEDGE") ? "posedge " : e[0].edge == sdfEdge("NEGEDGE") ? "negedge " : "") + show(e[0])) + " in " + hierName(s)); }
   void cell() {
     int l = line; need('('); if (kw() != "CELLTYPE") throw SdfErr{}; cellType = str(); need(')'); select(l);
     while (!is(')')) { int l2 = line; need('('); string k = kw(); if (k == "DELAY") { while (!is(')')) { need('('); string d = kw(); if (d != "ABSOLUTE" && d != "INCREMENT") { once(l2, d + " is not supported and is ignored."); rest(); continue; } incr = d == "INCREMENT"; while (!is(')')) delDef(); } } else if (k == "TIMINGCHECK") { while (!is(')')) check(); } else { once(l2, k + " is not supported and is ignored."); rest(); } } }
@@ -158,7 +175,7 @@ struct Sdf {
         if (k == "DIVIDER") { char c = peek(); if (c == '.' || c == '/') { div = c; info(l, string("Divider: \"") + c + "\""); } else say(l, "ERROR", "Invalid DIVIDER"); }
         else if (k == "SDFVERSION" || k == "DESIGN" || k == "DATE" || k == "VENDOR" || k == "PROGRAM" || k == "VERSION" || k == "PROCESS") { if (peek() == '"') { string v = str(); info(l, string(k == "SDFVERSION" ? "Version" : k == "DESIGN" ? "Design" : k == "DATE" ? "Date" : k == "VENDOR" ? "Vendor" : k == "PROGRAM" ? "Program" : k == "VERSION" ? "Program Version" : "Process") + ": " + v); } }
         else if (k == "VOLTAGE" || k == "TEMPERATURE") { if (peek() != ')') { Val v = triple(); if (!v.ok) say(l, "ERROR", "Chosen value not defined."); else info(l, strf("%s: %f", k == "VOLTAGE" ? "Voltage" : "Temperature", v.v)); } }
-        else if (k == "TIMESCALE") { double v = 1; ws(); size_t a = i; num(v); bool re = txt.substr(a, i - a).find('.') != string::npos; string u = word(); info(l, re ? strf("Timescale: %f%s", v, u.c_str()) : strf("Timescale: %lu%s", (unsigned long)v, u.c_str())); static const std::map<string, double> U = {{"s", 1}, {"ms", 1e-3}, {"us", 1e-6}, {"ns", 1e-9}, {"ps", 1e-12}, {"fs", 1e-15}}; auto f = U.find(u); if (f == U.end()) say(l, "ERROR", "Unknown TIMESCALE unit \"" + u + "\"; using 1ns."); else unit = v * f->second; }
+        else if (k == "TIMESCALE") { double v = 1; ws(); size_t a = i; num(v); bool re = txt.substr(a, i - a).find('.') != string::npos; string u = word(); info(l, re ? strf("Timescale: %f%s", v, u.c_str()) : strf("Timescale: %lu%s", (unsigned long)v, u.c_str())); static const std::map<string, int> U = {{"s", 0}, {"ms", -3}, {"us", -6}, {"ns", -9}, {"ps", -12}, {"fs", -15}}; auto f = U.find(u); if (f == U.end()) say(l, "ERROR", "Unknown TIMESCALE unit \"" + u + "\"; using 1ns."); else { unit = v; unitE = f->second; } }
         rest(); }
     } catch (SdfErr&) { say(line, "ERROR", "syntax error"); } }
 };
@@ -170,5 +187,5 @@ void Elab::sdfAnnotate(CodeGen& g, Expr* e) {
   Ex* m = a.size() > 4 && a[4] ? lower(conv(bind(a[4], g.sc), tyString, l)) : nullptr; for (size_t i : {2, 3, 5, 6}) if (a.size() > i && a[i]) { warnAt(l, "$sdf_annotate: only the file, instance and mtm_spec arguments are used"); break; }
   auto* t = new FnTask; t->loc = l; t->sc = g.sc; t->fn = [=](Frame* fr, Thread*) {
     Value v; Sdf d; d.file = fn->evp(fr, v)->str(); std::ifstream in(d.file); if (!in) { rtWarn(l, "Unable to open SDF file \"%s\". Skipping this annotation.", d.file.c_str()); return 0; } std::stringstream ss; ss << in.rdbuf(); d.txt = ss.str(); d.top = s; d.mtm = opt.mtm; if (opt.sdfInfo) outStr(1, "SDF INFO: Loading " + d.file + " from " + locStr(l) + "\n");
-    if (m) { Value w; string q = m->evp(fr, w)->str(); if (q == "MINIMUM") d.mtm = 0; else if (q == "TYPICAL") d.mtm = 1; else if (q == "MAXIMUM") d.mtm = 2; else if (!q.empty() && q != "TOOL_CONTROL") rtWarn(l, "$sdf_annotate: unknown mtm_spec \"%s\"", q.c_str()); } d.parse(); return 0; }; emit(g, Op::Sys, l).p = t;
+    if (m) { Value w; string q = m->evp(fr, w)->str(); if (q == "MINIMUM") d.mtm = 0; else if (q == "TYPICAL") d.mtm = 1; else if (q == "MAXIMUM") d.mtm = 2; else if (!q.empty() && q != "TOOL_CONTROL") rtWarn(l, "$sdf_annotate: unknown mtm_spec \"%s\"", q.c_str()); } d.parse(); sdfTimingDone([&](int n, const char* kd, const string& m) { d.say(n, kd, m); }); return 0; }; emit(g, Op::Sys, l).p = t;
 }

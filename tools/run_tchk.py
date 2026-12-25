@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_ivtest as r
 
 NAME = re.compile(r"^(setup|hold|width|period|rec|removal|timing|paired|pulse)")
-TASK = r"\$(?:shc?|rrc?|pulse|width|period|notifier|setuphold|recrem|sdf_tchk|gate)_(?!annotate)\w+"
+TASK = r"\$(?:shc?|rrc?|pulse|width|period|notifier|setuphold|recrem|sdf_tchk|tchk|gate)_(?!annotate)\w+"
 CALL = re.compile(TASK + r"\s*(\((?:[^()]|\([^()]*\))*\))?\s*;")
 WATCH = re.compile(r"\$(?:shc?|rrc?)_watch\s*\(((?:[^()]|\([^()]*\))*)\)\s*;")
 PULSE = re.compile(r"\$pulse_watch\s*\(([^)]*)\)\s*;")
@@ -19,13 +19,13 @@ UNIT = {"s": 0, "ms": -3, "us": -6, "ns": -9, "ps": -12, "fs": -15}
 
 def nums(a): return [int(x) for x in a]
 def ifdefs(src, defs):   # `ifdef 가지 고르기. 기대 시각을 셀 때 쓰지 않는 가지를 뺀다
-    out, st = [], [True]
+    out, st = [], []   # st: [지금 가지를 쓰는지, 앞에서 고른 가지가 있는지]
     for l in src.splitlines():
-        m = re.match(r"\s*`(ifdef|ifndef|else|endif)\b\s*(\w*)", l)
-        if not m: out.append(l if all(st) else "")
+        m = re.match(r"\s*`(ifdef|ifndef|elsif|else|endif)\b\s*(\w*)", l)
+        if not m: out.append(l if all(x[0] for x in st) else "")
         elif m[1] == "endif": st.pop()
-        elif m[1] == "else": st[-1] = not st[-1]
-        else: st.append((m[2] in defs) == (m[1] == "ifdef"))
+        elif m[1] in ("else", "elsif"): on = not st[-1][1] and (m[1] == "else" or m[2] in defs); st[-1] = [on, st[-1][1] or on]
+        else: on = (m[2] in defs) == (m[1] == "ifdef"); st.append([on, on])
     return "\n".join(out)
 def expected(src):
     e = []

@@ -1,5 +1,6 @@
 // net 드라이버와 해석
 #pragma once
+#include <cmath>
 #include "elab.h"
 
 struct DelaySpec { Ex* d[3] = {nullptr, nullptr, nullptr}; int n = 0; Scope* sc = nullptr; bool sg[3] = {false, false, false}; DelaySpec* add = nullptr; };
@@ -26,3 +27,10 @@ void netUpdate(Driver* d, const u64* v); void countDrivers(Signal* s, u32 leaf, 
 bool isForced(Signal* s, u32 leaf, u32 bit, V2& under);
 u8 strengthOf(T t, bool one);
 void caPut(CaTarget& x, const u64* v, bool iv); V2 ivLogic(u8 x); void mpRecv(MpDrv* m, const u64* v); void mpInit(MpDrv* m); void startTiming();
+// $sdf_annotate가 타이밍 체크의 한계를 바꿀 때 쓴다. 읽기는 specify.cpp, 적용은 tcheck.cpp
+string condKey(const ast::Expr* e);
+struct SdfEv { string name; bool sel = false; i64 idx = 0; u32 edge = 0; string cond; };   // 사건 하나. edge: 전이 번호의 마스크(0이면 아무 에지), cond: 조건의 condKey(비면 아무 조건)
+struct SdfTchk { string kw; int line = 0; SdfEv ref, data; bool has[2] = {false, false}; double v[2] = {0, 0}; int exp = -9; string stamp, check; };   // v: 10^exp초 단위
+inline double sdfScale(double v, int exp, Scope* c) { int d = exp - c->unitExp; return d < 0 ? v / std::pow(10.0, -d) : v * std::pow(10.0, d); }   // 모듈 단위로 바꾼다. 10의 음수 거듭제곱을 곱하면 35ps가 3.4999로 어긋나므로 나눈다
+using SdfSay = std::function<void(int line, const char* kind, const string& msg)>;
+u32 sdfEdge(const string& name); bool sdfTiming(Scope* c, const SdfTchk& k, const SdfSay& say, bool info); void sdfTimingDone(const SdfSay& say);

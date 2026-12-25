@@ -1,0 +1,3 @@
+(DELAYFILE (SDFVERSION "3.0") (TIMESCALE 1ps)
+ (CELL (CELLTYPE "ff") (INSTANCE u) (TIMINGCHECK (HOLD d (posedge c) (-30)) (SETUP d (posedge c) (50))))   // 앞 항목만 보면 구간이 비지만 합치면 맞다
+)

@@ -23,7 +23,7 @@ struct TCond {   // &&& 뒤의 조건(31.7)
 struct TChk;
 struct Item1 { struct TStream* s; u64 t0, seq, delta; Value v; bool ev; };   // 도착을 기다리는 값. ev: 사건으로 셀지
 struct TStream : Waiter {   // 단자 하나의 값 흐름. dly만큼 늦춘 값으로 체크를 돌리고 지연 신호를 만든다
-  Symbol* y = nullptr; u32 leaf = 0, w = 1; i64 lsb = 0; string name; Ex* e = nullptr; Dep dep; u64 dly = 0; Value raw, cur; Symbol* out = nullptr; Loc ol; bool vec = false;
+  Symbol* y = nullptr; u32 leaf = 0, w = 1; i64 lsb = 0; string name; Ex* e = nullptr; Dep dep; u64 dly = 0; Value raw, cur; Symbol* out = nullptr; Loc ol; bool vec = false, moved = false; u32 waiting = 0;   // waiting: 아직 도착하지 않은 값의 수
   vector<std::pair<TChk*, u8>> now, late;   // 원래 값으로 보는 체크와 늦춘 값으로 보는 체크. u8: 1 기준, 2 데이터
   Value read() const { if (w <= 64) { V2 v = e->ev(nullptr); return Value::mkInt(w, v.a, v.b); } u64* d = WTMP(w); e->evw(nullptr, d); return Value::mkWide(w, d); }
   void fire() override; void init(); void arrive(Value&& v, u64 t0, u64 seq, bool ev); void send(Value&& v, bool ev);
@@ -36,6 +36,7 @@ struct TChk {
   TK k; Scope* sc; SrcLoc loc; const char* name; TStream *ref = nullptr, *data = nullptr; u32 m[2] = {M_ANY, M_ANY}; TCond c[2];
   // 두 신호 체크의 위반 구간은 -s < (데이터 시각 - 기준 시각) < h. 나머지는 s가 첫째 한계, h가 둘째 한계다
   i64 s = 0, h = 0; Ex *stampE = nullptr, *checkE = nullptr, *nr = nullptr; Lx* nl = nullptr;
+  i64 rs = 0, rh = 0; string key[2], stampK, checkK; int line = 0;   // rs, rh: 적힌 한계(solve가 음수를 0으로 바꾸기 전). key: SDF의 COND와 비교할 글. line: 한계를 마지막으로 바꾼 SDF 줄
   struct Ev { u64 t = 0, seq = 0; bool have = false; } last[2]; u64 vr = ~0ull, vd = ~0ull, vt = ~0ull;   // v*: 마지막으로 보고한 위반
   bool byEvent = false, remain = false, queued = false; u8 fl = 0, act = 0; u64 t0 = 0; i64 wb = 0, pa = 0, pe = 0; bool closed = false; std::deque<u64> hist;   // skew와 nochange의 상태. wb: 지금 구간의 시작, (pa, pe): 지난 구간
   struct Defer : Runnable { TChk* c; void run() override { c->eval(); } } df; struct Timer : Runnable { TChk* c; void run() override { c->defer(); } } tm;
@@ -44,6 +45,7 @@ struct TChk {
   double units(double t) const { return t * std::pow(10.0, sim.prec - sc->unitExp); }
   void defer() { if (!queued) { queued = true; sim.react.push({&df, 0, false}); } }
   void recv(u8 roles, V2 o, V2 n, u64 t, u64 seq); void eval(); void violate(const string& what, const string& detail);
+  void rearm() { if (!act || byEvent || (k != TK::TimeSkew && k != TK::FullSkew)) return; u64 l = (u64)(k == TK::FullSkew && act == 2 ? h : s), e = sim.now - t0; sim.later(&tm, e < l ? l - e : 0); }   // 재는 중에 한계가 바뀌면 타이머를 다시 건다
 };
 struct Group { vector<TStream*> st; vector<TChk*> chk; struct Copy { Signal* s; u32 leaf; i64 lsb; u32 w; TStream* src; }; vector<Copy> copy; };   // 모듈 인스턴스 하나
 std::unordered_map<Scope*, Group> groups; vector<Scope*> order; u64 seqNo = 0;
@@ -53,15 +55,22 @@ struct Batch : Runnable {   // 같은 시각에 도착하는 값들. 원래 다�
   vector<Item1> q; size_t i = 0;
   void run() override;
 };
-std::map<u64, Batch*> batches; vector<Batch*> batchPool;
-void Batch::run() {
-  if (!i) batches.erase(sim.now); u64 t = q[i].t0, d = q[i].delta;
-  while (i < q.size() && q[i].t0 == t && q[i].delta == d) { Item1& x = q[i++]; x.s->arrive(std::move(x.v), x.t0, x.seq, x.ev); }
-  if (i < q.size()) sim.nbaFns.push_back([this] { run(); }); else { q.clear(); i = 0; batchPool.push_back(this); }
+std::map<u64, Batch*> batches; vector<Batch*> batchPool;   // batches: 도착할 시각별. 도는 중인 것도 끝날 때까지 남아 있다
+Batch* batchAt(u64 t) { Batch*& b = batches[t]; if (!b) { if (batchPool.empty()) b = new Batch; else { b = batchPool.back(); batchPool.pop_back(); } sim.later(b, t - sim.now); } return b; }
+void Batch::run() {   // retime이 값을 모두 옮겨 비어 있을 수도 있다
+  if (i < q.size()) {
+    u64 t = q[i].t0, d = q[i].delta; while (i < q.size() && q[i].t0 == t && q[i].delta == d) { Item1 x = std::move(q[i++]); x.s->waiting--; x.s->arrive(std::move(x.v), x.t0, x.seq, x.ev); }
+    if (i < q.size()) { sim.nbaFns.push_back([this] { run(); }); return; } }
+  batches.erase(sim.now); q.clear(); i = 0; batchPool.push_back(this);
 }
-void TStream::send(Value&& v, bool ev) {
-  u64 sq = ++seqNo; if (!dly) { arrive(std::move(v), sim.now, sq, ev); return; } if (sim.now + dly < sim.now) return;
-  Batch*& b = batches[sim.now + dly]; if (!b) { if (batchPool.empty()) b = new Batch; else { b = batchPool.back(); batchPool.pop_back(); } sim.later(b, dly); } b->q.push_back({this, sim.now, sq, sim.deltas, std::move(v), ev});
+void TStream::send(Value&& v, bool ev) {   // 지연이 0이어도 먼저 보낸 값이 남아 있으면 그 뒤에 넣는다
+  u64 sq = ++seqNo; if (!dly && !waiting) { arrive(std::move(v), sim.now, sq, ev); return; } if (sim.now + dly < sim.now) return;
+  waiting++; batchAt(sim.now + dly)->q.push_back({this, sim.now, sq, sim.deltas, std::move(v), ev});
+}
+void retime() {   // 지연이 바뀐(moved) 단자로 가던 값을 새 도착 시각으로 옮긴다. 이미 지난 시각이면 지금 도착한다
+  vector<Item1> v; for (auto& [t, b] : batches) { auto m = std::stable_partition(b->q.begin() + (i64)b->i, b->q.end(), [](const Item1& x) { return !x.s->moved; }); std::move(m, b->q.end(), std::back_inserter(v)); b->q.erase(m, b->q.end()); }
+  std::set<Batch*> to; for (Item1& x : v) { u64 t = x.t0 + x.s->dly; if (t < x.t0) { x.s->waiting--; continue; } Batch* b = batchAt(std::max(t, sim.now)); b->q.push_back(std::move(x)); to.insert(b); }
+  for (Batch* b : to) std::stable_sort(b->q.begin() + (i64)b->i, b->q.end(), [](const Item1& x, const Item1& y) { return x.seq < y.seq; });
 }
 void TStream::arrive(Value&& v, u64 t, u64 seq, bool ev) {
   if (wv::same(v.words(), cur.words(), w)) return; V2 o = cur.v2(), n = v.v2(); cur = std::move(v); if (out) storeInt(ol, cur.words(), w); if (ev) for (size_t i = 0; i < late.size(); i++) late[i].first->recv(late[i].second, o, n, t, seq);
@@ -115,14 +124,29 @@ void TChk::eval() {   // 한 시각의 사건을 모두 본 뒤. 같은 시각�
 }
 
 // ---------------------------------------------------------------- 지연 정하기(31.9)
-void solve(Group& g) {   // 두 한계 체크마다 r >= d + 1 - s, d >= r + 1 - h가 되는 가장 작은 지연을 찾는다. 한계가 0이면 1을 더하지 않는다
+using Report = std::function<void(TChk*, const string&, bool ours)>;   // ours: 적힌 한계가 아니라 이 모듈의 체크들이 서로 맞지 않아서 바꾼 것
+void solve(Group& g, const Report& warn) {   // 두 한계 체크마다 r >= d + 1 - s, d >= r + 1 - h가 되는 가장 작은 지연을 찾는다. 한계가 0이면 1을 더하지 않는다
+  for (TChk* c : g.chk) if (c->pair()) {
+    c->s = c->rs; c->h = c->rh; if (c->s >= 0 && c->h >= 0) continue;
+    if (c->s + c->h <= 0) { warn(c, "the sum of the limits must be positive; the negative limit is changed to 0", false); c->s = std::max<i64>(c->s, 0); c->h = std::max<i64>(c->h, 0); }
+    else if (c->s + c->h == 1) warn(c, "the window contains no simulation tick, so it can never report a violation", false); }
   for (;;) {
     for (auto* s : g.st) s->dly = 0; bool ch = true;
     for (size_t n = 0; ch && n <= g.st.size() + 1; n++) { ch = false; auto up = [&](TStream* t, i64 v) { if (v > (i64)t->dly) { t->dly = (u64)v; ch = true; } }; for (TChk* c : g.chk) if (c->pair() && !c->off()) { up(c->ref, (i64)c->data->dly + (c->s ? 1 - c->s : 0)); up(c->data, (i64)c->ref->dly + (c->h ? 1 - c->h : 0)); } }
     if (!ch) return; TChk* w = nullptr; bool hs = false; i64 best = 0;   // 풀리지 않으면 절댓값이 가장 작은 음수 한계를 0으로 바꾼다
     for (TChk* c : g.chk) if (c->pair() && !c->off()) for (int k = 0; k < 2; k++) { i64 v = k ? c->h : c->s; if (v < 0 && (!w || v > best)) { w = c; hs = k; best = v; } }
-    if (!w) return; warnAt(w->loc, "the negative limits of this module's timing checks cannot all be met by delaying signals; the %s limit of this %s is changed to 0", w->k == TK::SetupHold ? hs ? "hold" : "setup" : hs ? "recovery" : "removal", w->name); (hs ? w->h : w->s) = 0; }
+    if (!w) return; warn(w, strf("the negative limits of this module's timing checks cannot all be met by delaying signals; the %s limit is changed to 0", w->k == TK::SetupHold ? hs ? "hold" : "setup" : hs ? "recovery" : "removal"), true); (hs ? w->h : w->s) = 0; }
 }
+
+// ---------------------------------------------------------------- SDF의 한계(32장)
+struct SdfMap { const char* kw; TK k; char f[2]; };   // SDF 항목의 두 값이 들어갈 한계. 0이면 그 값을 쓰지 않는다
+const SdfMap SDFMAP[] = {{"SETUP", TK::Setup, {'s', 0}}, {"SETUP", TK::SetupHold, {'s', 0}}, {"HOLD", TK::Hold, {'h', 0}}, {"HOLD", TK::SetupHold, {'h', 0}}, {"SETUPHOLD", TK::Setup, {'s', 0}}, {"SETUPHOLD", TK::Hold, {0, 'h'}}, {"SETUPHOLD", TK::SetupHold, {'s', 'h'}},
+  {"RECOVERY", TK::Recovery, {'h', 0}}, {"RECOVERY", TK::RecRem, {'h', 0}}, {"REMOVAL", TK::Removal, {'s', 0}}, {"REMOVAL", TK::RecRem, {'s', 0}}, {"RECREM", TK::Recovery, {'h', 0}}, {"RECREM", TK::Removal, {0, 's'}}, {"RECREM", TK::RecRem, {'h', 's'}},
+  {"WIDTH", TK::Width, {'s', 0}}, {"PERIOD", TK::Period, {'s', 0}}, {"SKEW", TK::Skew, {'s', 0}}, {"TIMESKEW", TK::TimeSkew, {'s', 0}}, {"FULLSKEW", TK::FullSkew, {'s', 'h'}}, {"BIDIRECTSKEW", TK::FullSkew, {'s', 'h'}}, {"NOCHANGE", TK::NoChange, {'s', 'h'}}};
+bool fits(const TChk* c, int r, const SdfEv& e) {   // 조건, 에지, 비트를 적지 않은 SDF 사건은 모두와 맞고, 적었으면 같아야 한다
+  const TStream* t = r ? c->data : c->ref; if (!t || t->y->sc != c->sc || *t->y->name != e.name || (e.edge && e.edge != c->m[r]) || (!e.cond.empty() && e.cond != c->key[r])) return false; if (!e.sel) return true;
+  const Type* y = t->y->ty; return t->w == 1 && y->k == Type::PArray && (i64)y->w == std::llabs(y->l - y->r) + 1 && e.idx == (y->l > y->r ? y->r + t->lsb : y->r - t->lsb); }
+std::set<Scope*> sdfDirty;   // 지연을 다시 정해야 하는 인스턴스
 struct Bind {   // 체크 하나를 만드는 동안의 도우미
   Elab& E; Scope* s; Item* it; const char* name;
   [[noreturn]] void bad(SrcLoc l, const string& m) { E.err(l, "%s: %s", name, m.c_str()); throw CompileError{}; }
@@ -139,7 +163,7 @@ struct Bind {   // 체크 하나를 만드는 동안의 도우미
     const char* role = r ? "data event" : "reference event"; if (!e) bad(it->loc, string("the ") + role + " is missing"); Expr* x = e->k == EK::EdgeE ? e->a[0] : e; T op = e->k == EK::EdgeE ? e->op : T::Eof; u32 m = op == T::kw_posedge ? M_POS : op == T::kw_negedge ? M_NEG : op == T::kw_edge ? M_POS | M_NEG : M_ANY;
     if (e->k == EK::EdgeE && e->name) { m = 0; string t = *e->name + ","; size_t i = 0; for (size_t j; (j = t.find(',', i)) != string::npos; i = j + 1) { string d = t.substr(i, j - i); int q[2] = {-1, -1}; if (d.size() == 2) for (int z = 0; z < 2; z++) { char ch = (char)tolower(d[z]); q[z] = ch == '0' ? 0 : ch == '1' ? 1 : ch == 'x' || ch == 'z' ? 2 : -1; } if (q[0] < 0 || q[1] < 0 || q[0] == q[1]) bad(e->loc, "'" + d + "' is not an edge descriptor"); m |= 1u << (q[0] * 3 + q[1]); } }
     if (needEdge && m == M_ANY) bad(e->loc, string("the ") + role + " needs an edge"); if (c->k == TK::NoChange && !r && m != M_POS && m != M_NEG) bad(e->loc, "the reference event must use posedge or negedge"); if (c->k == TK::NoChange && !r && e->name) bad(e->loc, "the reference event cannot use an edge list");
-    c->m[r] = m; (r ? c->data : c->ref) = stream(x, role); if (e->k == EK::EdgeE && e->a.size() > 1) c->c[r] = cond(e->a[1]); }
+    c->m[r] = m; (r ? c->data : c->ref) = stream(x, role); if (e->k == EK::EdgeE && e->a.size() > 1) { c->c[r] = cond(e->a[1]); c->key[r] = condKey(e->a[1]); } }
   TCond cond(Expr* e) {   // 신호, ~신호, 신호와 0이나 1의 비교. 여러 신호는 specify 밖에서 합쳐야 한다(31.7)
     static const char* M = "a condition must be a signal, ~signal, or a comparison (===, !==, ==, !=) of a signal with 1'b0 or 1'b1; combine several signals outside the specify block"; TCond c; Expr* x = e;
     if (e->k == EK::Unary && e->op == T::Tilde) { c.op = T::Tilde; x = e->a[0]; } else if (e->k == EK::Binary && (e->op == T::EqEq || e->op == T::NotEq || e->op == T::CaseEq || e->op == T::CaseNe)) { BX* v = e->a[1]->k == EK::Number ? E.bind(e->a[1], s) : nullptr; if (!v || !v->isConst || !v->ty->bits() || (v->ty->w != 1 && !v->unsized) || v->cv.hasX() || v->cv.toI64(false) < 0 || v->cv.toI64(false) > 1) bad(e->loc, M); c.op = e->op; c.val = v->cv.toI64(false); x = e->a[0]; }
@@ -183,11 +207,35 @@ void Elab::bindTiming(Scope* s, Item* it) {
     case TK::FullSkew: c->s = B.limit(a[2], "first limit", false); c->h = B.limit(a[3], "second limit", false); B.notifier(c, a[4]); c->byEvent = B.flag(a[5], "event_based_flag"); c->remain = B.flag(a[6], "remain_active_flag"); break;
     case TK::NoChange: c->s = B.limit(a[2], "start edge offset", true); c->h = B.limit(a[3], "end edge offset", true); B.notifier(c, a[4]); break; }
   if (pr) {
-    B.notifier(c, a[4]); c->stampE = B.gate(a[5]); c->checkE = B.gate(a[6]);
-    if ((c->s < 0 || c->h < 0) && c->s + c->h <= 0) { warnAt(it->loc, "the sum of the limits of %s must be positive; the negative limit is changed to 0", sp->name); c->s = std::max<i64>(c->s, 0); c->h = std::max<i64>(c->h, 0); }
-    else if (c->s + c->h == 1 && (c->s < 0 || c->h < 0)) warnAt(it->loc, "the window of this %s contains no simulation tick, so it can never report a violation", sp->name);
+    B.notifier(c, a[4]); c->stampE = B.gate(a[5]); c->checkE = B.gate(a[6]); c->stampK = condKey(a[5]); c->checkK = condKey(a[6]); c->rs = c->s; c->rh = c->h;
     B.copy(a[7], a[0], "reference"); B.copy(a[8], a[1], "data"); }
   bool raw = c->k == TK::Skew || c->k == TK::TimeSkew || c->k == TK::FullSkew; auto add = [&](TStream* t, u8 r) { auto& v = raw ? t->now : t->late; if (!v.empty() && v.back().first == c) v.back().second |= r; else v.push_back({c, r}); }; add(c->ref, 1); if (c->data) add(c->data, 2); groups[s].chk.push_back(c);
 }
-void Elab::finishTiming() { if (opt.specify) for (Scope* s : order) { Group& g = groups[s]; solve(g); for (auto* t : g.st) if (t->dep.sig) addDep(t->dep, t); } }
+void Elab::finishTiming() { if (opt.specify) for (Scope* s : order) { Group& g = groups[s]; solve(g, [](TChk* c, const string& m, bool) { warnAt(c->loc, "%s: %s", c->name, m.c_str()); }); for (auto* t : g.st) if (t->dep.sig) addDep(t->dep, t); } }
+u32 sdfEdge(const string& n) {   // SDF의 에지 이름. 모르면 0
+  static const std::map<string, u32> E = {{"POSEDGE", M_POS}, {"NEGEDGE", M_NEG}, {"01", 1u << 1}, {"0Z", 1u << 2}, {"10", 1u << 3}, {"1Z", 1u << 5}, {"Z0", 1u << 6}, {"Z1", 1u << 7}}; auto i = E.find(n); return i == E.end() ? 0 : i->second; }
+bool sdfTiming(Scope* c, const SdfTchk& k, const SdfSay& say, bool info) {   // 인스턴스 하나에서 맞는 체크의 한계를 바꾼다. 맞는 것이 없으면 false
+  auto g = groups.find(c); if (g == groups.end()) return false; bool any = false; string in = hierName(c); const char* kw = k.kw.c_str();
+  auto shown = [](const SdfEv& e) { return e.name + (e.sel ? "[" + std::to_string(e.idx) + "]" : ""); }; bool dfirst = k.kw == "SETUP" || k.kw == "HOLD" || k.kw == "SETUPHOLD", one = k.kw == "WIDTH" || k.kw == "PERIOD";
+  for (TChk* t : g->second.chk) for (const SdfMap& m : SDFMAP) if (t->k == m.k && k.kw == m.kw) {
+    if (!(m.f[0] && k.has[0]) && !(m.f[1] && k.has[1])) continue; if (!fits(t, 0, k.ref) || (!one && !fits(t, 1, k.data)) || (!k.stamp.empty() && k.stamp != t->stampK) || (!k.check.empty() && k.check != t->checkK)) continue; any = true;
+    i64 v[2] = {0, 0}; bool ok = true, zero = false; double x = 0; bool lone = t->k == TK::Setup || t->k == TK::Hold || t->k == TK::Recovery || t->k == TK::Removal;
+    for (int i = 0; i < 2 && ok; i++) if (m.f[i] && k.has[i]) {
+      x = sdfScale(k.v[i], k.exp, c); if (!(std::fabs(x) * std::pow(10.0, c->unitExp - sim.prec) < 4e18)) { say(k.line, "ERROR", strf("unrepresentable %s limit for %s in %s; limits unchanged", kw, t->name, in.c_str())); ok = false; break; }
+      if (x < 0 && lone) { string n = t->name + 1; for (char& q : n) q = (char)toupper(q); say(k.line, "ERROR", strf("negative %s limit on standalone %s in %s; using zero.", n.c_str(), n.c_str(), in.c_str())); zero = true; x = 0; }
+      if (x < 0 && !t->pair() && t->k != TK::NoChange) { say(k.line, "ERROR", strf("invalid %s limit", kw)); ok = false; break; }
+      v[i] = (i64)scaleDelay(Value::mkReal(std::fabs(x)), true, c); if (x < 0) v[i] = -v[i]; }
+    if (!ok) continue; i64 &s = t->pair() ? t->rs : t->s, &h = t->pair() ? t->rh : t->h, os = s, oh = h; for (int i = 0; i < 2; i++) if (m.f[i] && k.has[i]) (m.f[i] == 's' ? s : h) = v[i];
+    bool same = t->pair() && s == os && h == oh; t->line = k.line; if (t->pair()) sdfDirty.insert(c); else if (s != os || h != oh) t->rearm(); if (!info) continue;
+    if (one) { say(k.line, "INFO", strf("%s %s limit %g", kw, shown(k.ref).c_str(), x)); continue; } string r = shown(dfirst ? k.data : k.ref) + " -> " + shown(dfirst ? k.ref : k.data) + " "; string n = t->name + 1; for (char& q : n) q = (char)toupper(q);
+    say(k.line, "INFO", k.kw + " " + r + (zero ? "negative " + n + " set to zero" : same ? "limits unchanged" : m.f[1] || k.kw == "SETUPHOLD" || k.kw == "RECREM" ? string("annotated") : strf("requested limit %g", x)) + " (" + t->name + " in " + in + ")"); }
+  return any;
+}
+void sdfTimingDone(const SdfSay& say) {   // 파일을 다 읽은 뒤 한 번만 지연을 다시 정한다. 앞뒤 항목이 합쳐져야 맞는 한계가 많다
+  bool any = false; vector<TStream*> mv; for (Scope* c : order) if (sdfDirty.count(c)) {
+    Group& g = groups[c]; vector<u64> old; for (auto* t : g.st) old.push_back(t->dly); int l = 0; for (auto* t : g.chk) l = std::max(l, t->line);
+    solve(g, [&](TChk* t, const string& m, bool ours) { if (t->line || ours) say(t->line ? t->line : l, "WARNING", string(t->name) + " in " + hierName(c) + ": " + m); });
+    for (size_t i = 0; i < old.size(); i++) if (g.st[i]->dly != old[i]) { any = true; if (g.st[i]->waiting) { g.st[i]->moved = true; mv.push_back(g.st[i]); } } for (auto* t : g.chk) t->line = 0; }
+  sdfDirty.clear(); if (any && !mv.empty()) retime(); for (auto* t : mv) t->moved = false;
+}
 void startTiming() { if (opt.specify) for (Scope* s : order) for (auto* t : groups[s].st) t->init(); }   // 시각 0의 실행을 시작하기 직전

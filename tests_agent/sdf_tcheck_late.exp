@@ -1,0 +1,34 @@
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:2: negative SETUP limit on standalone SETUP in t.p; using zero.
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:4: negative SETUP limit on standalone SETUP in t.b; using zero.
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:4: Unable to match HOLD d -> c in t.b
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:4: Unable to match SETUP e -> c in t.b
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:4: Unable to match SETUP d -> c in t.b
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:4: invalid WIDTH limit
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:4: Unable to match WIDTH negedge c in t.b
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:5: unrepresentable HOLD limit for $hold in t.b; limits unchanged
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:5: unrepresentable HOLD limit for $setuphold in t.b; limits unchanged
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:5: Syntax error in TIMINGCHECK SPEC
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:5: Syntax error in TIMINGCHECK SPEC
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:5: negative HOLD limit on standalone HOLD in t.b; using zero.
+SDF ERROR: tests_agent/sdf_tcheck_bad.sdf:6: Module b in t.b is not a other; it is a bad
+SDF WARNING: tests_agent/sdf_tcheck_bad.sdf:5: $setuphold in t.b: the sum of the limits must be positive; the negative limit is changed to 0
+SDF WARNING: tests_agent/sdf_tcheck_bad.sdf:7: $setuphold in t.l: the negative limits of this module's timing checks cannot all be met by delaying signals; the setup limit is changed to 0
+SDF WARNING: tests_agent/sdf_tcheck_bad.sdf:7: $setuphold in t.l: the negative limits of this module's timing checks cannot all be met by delaying signals; the setup limit is changed to 0
+SDF WARNING: tests_agent/sdf_tcheck_bad.sdf:7: $setuphold in t.l: the negative limits of this module's timing checks cannot all be met by delaying signals; the hold limit is changed to 0
+10 y=0
+-- 125: 31 -> 11
+125 dd=1
+125 dd=2
+131 dd=3
+137 dd=4
+-- 206: 11 -> 31
+231 dd=5
+235 dd=6
+238 dd=7
+-- 303: 31 -> 0
+303 dd=8
+303 dd=10
+304 dd=11
+430 dc=1
+440 y=1
+461 p.dc=1
