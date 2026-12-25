@@ -48,7 +48,7 @@ struct SemObj : Obj { i64 count = 0; struct W { ThreadRef t; i64 n; }; std::dequ
 struct MboxObj : Obj {
   i64 bound = 0; std::deque<Value> q; struct G { ThreadRef t; Loc l; const Type* ty; bool peek; SrcLoc loc; }; std::deque<G> get; struct P { ThreadRef t; Value v; }; std::deque<P> put;
 };
-ClassObj::~ClassObj() { if (native) { Obj* n = (Obj*)native; if (--n->ref == 0) delete n; } }
+ClassObj::~ClassObj() { delete rs; if (native) { Obj* n = (Obj*)native; if (--n->ref == 0) delete n; } }
 template <class T> static T* nat(Frame* f, SrcLoc l) { ClassObj* o = f->self; if (!o) nullDeref(l); if (!o->native) { T* t = new T; t->ref = 1; o->native = t; } return (T*)(Obj*)o->native; }
 static SrcLoc userLoc(Thread* t, SrcLoc l) { if (t) for (size_t i = t->x.calls.size(); i-- > 0;) { const CallRec& c = t->x.calls[i]; if (c.pc && c.c->i[c.pc - 1].loc.file != l.file) return c.c->i[c.pc - 1].loc; } return l; }   // 메서드를 부른 자리
 struct BoxEx : ValEx { Ex* e; const Type* t; BoxEx(Ex* x, const Type* y) : e(x), t(y) {} void evv(Frame* f, Value& o) override { Agg* g = new Agg(Agg::Struct); g->v.resize(2); e->evv(f, g->v[0]); g->v[1] = Value::mkInt(64, (u64)(uintptr_t)t); o = Value::mkAgg(g); } };

@@ -1,0 +1,14 @@
+seed: same ok, other differs 1
+randstate: 1 len 16
+copy: 1 mode 0
+stability: 1
+thread seed: 1
+cycle: 1 pre 1 1 post 1 1
+null: 1 pre 2 2
+handle off: pre 3 2
+made in pre: 1 pre 1
+scope: 1
+mv changed
+mv set 1 ok 1
+lv known 1 arr 1 k 5a dq 2 1
+no args 1

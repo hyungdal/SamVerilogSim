@@ -128,7 +128,7 @@ BX* Elab::enumMethod(BX* b, Atom name, Expr* call, Scope* s) {
 }
 BX* Elab::bindMethod(BX* o, Atom name, Expr* call, Scope* s) {
   Type* t = o->ty; const string& n = *name; SrcLoc l = call ? call->loc : o->loc;
-  if (n == "rand_mode" || n == "constraint_mode" || (n == "randomize" && t->k == Type::Class) || (t->k == Type::Class && (n == "srandom" || n == "get_randstate" || n == "set_randstate"))) return randMethod(o, n, call, s);
+  if (n == "rand_mode" || n == "constraint_mode" || (t->k == Type::Class && (n == "randomize" || randBuiltin(name)))) return randMethod(o, n, call, s);
   if (o->op == BO::ScopeR && !o->sc && o->sym) { if (n == "size") return mkConst(Value::mkInt(32, o->sym->arr.size()), tyInt, l); }
   if (o->op == BO::TypeR || o->op == BO::ScopeR || o->op == BO::ModR) { err(l, "'%s' cannot be used here", n.c_str()); throw CompileError{}; }
   if (t->k == Type::Enum) return enumMethod(o, name, call, s); if (t->k == Type::Str) return bindStrMethod(o, n, call, s); if (t->array()) return bindArrMethod(o, n, call, s);

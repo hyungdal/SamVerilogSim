@@ -110,7 +110,7 @@ struct Elab {
   BX* bindC(ast::Expr* e, Scope* s, Type* want = nullptr); BX* nameRef(ast::Expr* e, Scope* s); BX* thisRef(Scope* s, SrcLoc l); void checkAccess(bool loc, bool prot, ClassType* own, const string& n, Scope* s, SrcLoc l); BX* plain(BX* b, Scope* s, ast::Expr* e); Scope* ifProto(Type* t); BX* expandLet(Symbol* y, ast::Expr* call, Scope* s); BX* binop(T op, BX* l, BX* r, SrcLoc loc); bool isStrLit(BX* b); struct WRec { u32 l0, l1; i64 lo, hi; SrcLoc loc; }; std::unordered_map<Signal*, vector<WRec>> procW, contW; std::unordered_map<Signal*, SrcLoc> realDrv; bool noThis = false; void noteW(std::unordered_map<Signal*, vector<WRec>>& m, BX* t, SrcLoc l); void checkMixed(); void checkExtern(FuncInfo* f);
   BX* assocKey(BX* i, Type* k, SrcLoc l); void connectConcat(Scope* c, PortInfo& p, ast::Expr* e, SrcLoc l); BX* lvPart(BX* b, u32 off, u32 w, SrcLoc l);
   bool pure(BX* b); BX* freezeIdx(struct CodeGen& g, BX* l, bool all = false); BX* slotTmp(struct CodeGen& g, BX* v); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
-  BX* sampledFn(ast::Expr* e, Scope* s, BX* b); Type* preludeType(const string& n, vector<BX*>& k, Scope* s); BX* randMethod(BX* o, const string& n, ast::Expr* call, Scope* s);
+  BX* sampledFn(ast::Expr* e, Scope* s, BX* b); Type* preludeType(const string& n, vector<BX*>& k, Scope* s); BX* randMethod(BX* o, const string& n, ast::Expr* call, Scope* s); void randChecks(ClassType* c);   // rand.cpp
   BX* bindClkVar(Symbol* y, BX* vif, SrcLoc l); BX* seqMethod(Symbol* y, Atom name, Scope* s, SrcLoc l); BX* aggSlice(BX* b, i64 lo, i64 n, bool dyn, BX* off, SrcLoc l);
   Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; Atom asgName = nullptr;   // asgName: 대입 패턴 경고에 쓰는 대상 이름
   bool noSpec = false, zeroOk = false; bool quietBind = false; Type* withTy = nullptr;
@@ -142,6 +142,7 @@ struct Elab {
 };
 void rsCodes(const ast::Stmt* st, const std::function<void(ast::Stmt*)>& f); u32 rsOp(const Instr& i, Frame*& f, u32 pc);   // randseq.cpp
 bool tyMatch(const Type* a, const Type* b);
+bool randBuiltin(Atom n);   // pre/post_randomize, rand_mode, constraint_mode, srandom, get/set_randstate (rand.cpp)
 extern Elab* gElab; bool hasMatch(const ast::Expr* e); void unionRead(const Agg* g, u32 n, Value& o); Value unionVal(const Type* t, u32 n, Value&& v);
 Type* tyPA(Type* el, i64 l, i64 r, bool sg);
 Value* leafValue(Signal* s, u32 leaf);

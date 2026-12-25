@@ -162,7 +162,7 @@ BX* Elab::memberOf(BX* b, Atom n, Expr* e, Scope* s) {
       if (t->k == Type::Struct) { err(l, "struct has no member '%s'", n->c_str()); throw CompileError{}; } break;
     case Type::Class: {
       Symbol* y = findMember(t->cls, n);
-      if (!y) { if (*n == "randomize" || *n == "srandom" || *n == "get_randstate" || *n == "set_randstate" || *n == "rand_mode" || *n == "constraint_mode") return bindMethod(b, n, nullptr, s); err(l, "class '%s' has no member '%s'", t->cls->specName.c_str(), n->c_str()); throw CompileError{}; }
+      if (!y) { if (*n == "randomize" || randBuiltin(n)) return bindMethod(b, n, nullptr, s); err(l, "class '%s' has no member '%s'", t->cls->specName.c_str(), n->c_str()); throw CompileError{}; }
       checkAccess(y->isLocalAcc, y->isProt, y->k == Symbol::Func ? y->fn->cls : y->cls, *n, s, l);
       if (y->k == Symbol::Prop) { resolve(y); if (y->sig) return symRef(y, l, s); BX* r = mk(BO::Prop, y->ty, l, {b}); r->n = y->idx; r->sym = y; return r; }
       if (y->k == Symbol::Func) { BX* r = mk(BO::Func, tyVoid, l); r->fn = y->fn; r->sym = y; if (!y->fn->isStatic) r->k = {b}; r->flag2 = b->flag2 && b->op == BO::This; return r; }
@@ -547,6 +547,7 @@ BX* Elab::bindCall(Expr* e, Scope* s, Type* want) {
   Expr* c = e->a[0]; SrcLoc l = e->loc; static const Atom aRand = intern("randomize"), aNew = intern("new");
   if (c->k == EK::Ident) {
     if (c->name == aRand && !find(s, aRand)) { return bindRandomize(nullptr, e, s); }
+    if (randBuiltin(c->name) && !find(s, c->name)) for (Scope* q = s; q; q = q->lex) if (q->k == Scope::Class) return bindMethod(thisRef(s, l), c->name, e, s);   // 클래스 안에서 이름만 쓴 rand_mode() 등은 this의 것 (18.8)
     Symbol* y = find(s, c->name, true); if (!y) { err(l, "function or task '%s' is not declared", c->name->c_str()); throw CompileError{}; }
     if (y->k == Symbol::Let) return expandLet(y, e, s);
     if (y->k != Symbol::Func) { for (Scope* q = s; q; q = q->lex) if (q->k == Scope::Func && q->fn && q->fn->retSym == y) { BX* self = nullptr; if (q->fn->cls && !q->fn->isStatic) self = thisRef(s, l); return callFunc(q->fn, self, e, s, false, l); } if (y->k == Symbol::Sequence || y->k == Symbol::Property) { BX* b = mk(BO::ModR, tyVoid, l); b->sym = y; b->ast = e; return b; } err(l, "'%s' is not a function or task", c->name->c_str()); throw CompileError{}; }
@@ -563,7 +564,7 @@ BX* Elab::bindCall(Expr* e, Scope* s, Type* want) {
     if (o->op == BO::Sig && o->aux && *c->name == "index") {   // 7.12.4: item.index(차원)
       if (e->a.size() > 2) { err(l, "index(): wrong number of arguments"); throw CompileError{}; } if (e->a.size() == 2 && e->a[1]) { BX* d = bind(e->a[1], s); if (!d->isConst || d->cv.k != VK::Int || d->cv.toI64(true) != 1) { err(l, "index(): only dimension 1 is supported"); throw CompileError{}; } } return memberOf(o, c->name, c, s); }
     if (o->ty->k == Type::Class && o->op != BO::TypeR && !findMember(o->ty->cls, c->name)) return bindMethod(o, c->name, e, s);
-    if (o->op != BO::ScopeR && o->op != BO::Clk && o->op != BO::ModR && o->op != BO::TypeR && o->ty->k != Type::Class && o->ty->k != Type::VIf) { if (!(o->ty->k == Type::Struct)) return bindMethod(o, c->name, e, s); }
+    if (o->op != BO::ScopeR && o->op != BO::Clk && o->op != BO::ModR && o->op != BO::TypeR && o->ty->k != Type::Class && o->ty->k != Type::VIf) { if (!(o->ty->k == Type::Struct) || *c->name == "rand_mode") return bindMethod(o, c->name, e, s); }
     if (o->op == BO::ScopeR && !o->sc && !o->flag) return bindMethod(o, c->name, e, s);
     if (o->op == BO::ModR && o->sym->k == Symbol::Specparam) return bindMethod(o, c->name, e, s);
     if (o->op == BO::ScopeR && o->sc && o->sc->k != Scope::Package) for (Scope* q = s; q; q = q->lex) if (q->k == Scope::Func && q->fn) { if (!q->fn->hier) q->fn->hier = e; break; }

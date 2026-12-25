@@ -55,7 +55,9 @@ u64* curRng() { Thread* t = sim.cur; if (!t) { if (!rootRng) rootRng = mix(opt.s
 u64 seedRng(u32 seed) { return mix((u64)seed ^ 0x51ed2701a3b4c5d6ull); }
 string rngText(u64 r) { return strf("%016llx", (unsigned long long)r); }
 bool rngFrom(const string& s, u64& r) { char* e; if (s.size() != 16) return false; r = strtoull(s.c_str(), &e, 16); return !*e; }
-u32 rtRandom() { u64* r = curRng(); *r += 0x9e3779b97f4a7c15ull; return (u32)(mix(*r) >> 32); }
+u32 rngNext(u64* r) { *r += 0x9e3779b97f4a7c15ull; return (u32)(mix(*r) >> 32); }
+u32 rtRandom() { return rngNext(curRng()); }
+u64 rngFork() { u64* r = curRng(); *r += 0x9e3779b97f4a7c15ull; return mix(*r ^ 0x0b1ec7); }
 
 // ---------------------------------------------------------------- 결과를 변수에 저장
 static void storeAs(Lx* l, const Type* t, Frame* f, Value v, bool vsg = false) {

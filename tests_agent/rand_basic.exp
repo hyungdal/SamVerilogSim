@@ -1,0 +1,16 @@
+ok=1 log=Bpre Cpre Cpost Bpost 
+state kept: plain=5 keep=77
+sizes: 3 2 2
+handles kept: 1 1 1
+sub hooks: pre=1 post=1, subs[0] pre=1, notrand pre=0
+known and enum in range: 1
+arrays and wide change: 1
+dynamic, queue, assoc, static, sub-objects set: 1
+multi-dim, packed struct, struct array member set: 1, keep=77
+randc 11111111 0; randc 11111111 0; randc 11111111 0; 
+randc enum 3 0; randc enum 3 0; 
+randc int: 200 distinct, dup 0
+randc struct member: 1111 0
+inherited hooks: Bpre Bpost 
+built-in hooks: 1
+woke 1

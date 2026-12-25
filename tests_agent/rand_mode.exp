@@ -1,0 +1,27 @@
+randc 11111111 0
+randc 11111111 0
+randc 11111111 0
+randc enum 111 0
+randc enum 111 0
+x off: changed 0 mode x=0 y=1
+x on: changed 1
+all off: changed 0 modes 0 0 0
+arr[2] off: changed 0, others 1, modes 0 1
+only arr[1] on: 1 1 1 1
+arr on again: 1 1
+st.a off: 9 keep 42 mode 0 1
+st on: 1
+aa[9] off: 7777 modes 1 0
+sub off: 1111 mode 0 inner 1
+sub on: 1
+sub.v off: 2222
+static off: 5555 0 0
+static on: 1 1
+inside: x=0 y=1 c1=0 c2=1
+cm all off: 0 0 0
+cm static shared: 0 other obj c1=1
+cm: 0 1 1 1
+null: 1 1
+list z: x changed 0 z set 1
+list y: others changed 0
+self 1

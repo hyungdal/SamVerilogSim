@@ -2,8 +2,6 @@
 #include "sys.h"
 using namespace ast;
 #define NYI(l, what) do { err(l, what " is not supported yet"); throw CompileError{}; } while (0)
-BX* Elab::bindRandomize(BX*, Expr* e, Scope*) { NYI(e->loc, "randomize"); }
-BX* Elab::randMethod(BX* o, const string&, Expr*, Scope*) { NYI(o->loc, "random control method"); }
 BX* Elab::bindClkVar(Symbol*, BX*, SrcLoc l) { NYI(l, "clocking block"); }
 Ex* Elab::lowerClk(BX* b) { NYI(b->loc, "clocking block"); }
 void Elab::clkDeps(BX*, vector<Dep>&) {}
@@ -18,7 +16,6 @@ BX* Elab::coverMethod(BX* o, const string&, Expr*, Scope*) { NYI(o->loc, "coverg
 BX* Elab::newCover(Type*, Expr* e, Scope*) { NYI(e->loc, "covergroup"); }
 void Elab::bindAssert(Scope*, Item* it, CodeGen*) { NYI(it->loc, "concurrent assertion"); }
 void Elab::bindClocking(Symbol* y) { NYI(y->loc, "clocking block"); }
-Ex* Elab::lowerRandomize(BX* b) { NYI(b->loc, "randomize"); }
 Ex* Elab::lowerSampled(BX* b) { warnAt(b->loc, "$sampled is not supported yet and returns the current value"); return lower(b); }
 void Elab::bindDpi(FuncInfo* f) { NYI(f->decl->loc, "DPI import"); }
 void Elab::waitOrder(CodeGen&, Stmt* s) { NYI(s->loc, "wait_order"); }

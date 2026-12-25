@@ -173,7 +173,9 @@ struct DynWait : Waiter {   // 동적 등록된 대기
 
 // ---------------------------------------------------------------- 클래스 객체 등
 enum : u8 { OT_CLASS = 1, OT_EVENT, OT_MAILBOX, OT_SEMAPHORE, OT_PROCESS, OT_SCOPE, OT_COVER, OT_OTHER };
-struct ClassObj : Obj { ClassType* cls; vector<Value> p; struct RandState* rs = nullptr; void* native = nullptr; u64 id = 0; ~ClassObj(); };
+struct RandCycle { vector<u64> perm; size_t pos = 0; std::unordered_set<u64> used; };   // randc 변수 하나가 이번 순환에서 지나온 값
+struct RandState { std::map<string, bool> mode; std::map<Atom, bool> cons; std::map<string, RandCycle> cyc; };   // rand_mode(변수나 원소의 경로 -> 켜짐), constraint_mode(이름 -> 켜짐), randc 순환
+struct ClassObj : Obj { ClassType* cls; vector<Value> p; RandState* rs = nullptr; void* native = nullptr; u64 id = 0; u64 rng = 0; ~ClassObj(); };   // rng: 객체의 난수 상태 (18.14.3)
 struct EventObj : Obj { vector<ThreadRef> waiting; u64 trigTime = ~0ull, count = 0; };
 struct ProcObj : Obj { Thread* t = nullptr; vector<ThreadRef> waiting; TS last = TS::Running; u64 rng = 0; Value obj; };   // obj: process 객체. 스레드가 끝나면 놓는다
 ClassObj* newObj(ClassType* c); void killSelf();

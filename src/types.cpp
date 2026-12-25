@@ -149,7 +149,7 @@ Type* Elab::structType(TypeSpec* t, Scope* s) {
   Type* e = new Type; typeCache[{t, s}] = e; e->k = t->isPacked ? Type::PStruct : Type::Struct; e->isUnion = t->isUnion; e->tagged = t->tagged; e->four = false; e->w = 0; e->sg = t->sign == 1; std::unordered_set<Atom> names;
   if (t->isPacked && !t->isUnion && false) {}
   for (VarDecl* m : t->members) {
-    Field f; f.name = m->name; f.loc = m->loc; f.ty = typeDims(type(m->type, s, true), m->dims, s, false); f.init = m->init; f.scope = s; f.rand = m->rand; f.randc = m->randc; if (!names.insert(m->name).second) err(m->loc, "duplicate member '%s'", m->name->c_str());
+    Field f; f.name = m->name; f.loc = m->loc; f.ty = typeDims(type(m->type, s, true), m->dims, s, false); f.init = m->init; f.scope = s; f.rand = m->rand; f.randc = m->randc; if ((m->rand || m->randc) && (t->isPacked || t->isUnion)) err(m->loc, "member '%s' of a %s cannot be rand", m->name->c_str(), t->isUnion ? "union" : "packed structure"); if (!names.insert(m->name).second) err(m->loc, "duplicate member '%s'", m->name->c_str());
     if (f.ty->k == Type::Void && !t->tagged) err(m->loc, "member '%s' has void type", m->name->c_str());
     if (t->isPacked) { if (!f.ty->bits() && f.ty->k != Type::Void) { err(m->loc, "member '%s' of a packed struct must be a packed type", m->name->c_str()); f.ty = tyLogic; } if (m->init) err(m->loc, "packed struct member '%s' cannot have a default value", m->name->c_str());
       e->four |= f.ty->four && f.ty->k != Type::Void; }

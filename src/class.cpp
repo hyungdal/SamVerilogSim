@@ -38,10 +38,12 @@ ClassType* Elab::specialize(Symbol* y, const vector<ParamArg>* args, Scope* from
 void Elab::layout(ClassType* c) {
   if (c->layout) return; c->layout = 1; ClassDecl* d = c->decl; Scope* s = c->scope; vector<TypeSpec*> ifs = d->implements; TypeSpec* bs = d->base; if (d->isInterface && bs) { ifs.insert(ifs.begin(), bs); bs = nullptr; }
   auto cls = [&](TypeSpec* t) -> ClassType* { Type* b = type(t, s); if (!b || b->k != Type::Class) { err(t->loc, "'%s' does not name a class", b ? tyName(b).c_str() : "?"); throw CompileError{}; } if (b->cls->layout == 0) layout(b->cls); if (b->cls->layout == 1) { err(t->loc, "class '%s' is derived from itself", c->name->c_str()); throw CompileError{}; } return b->cls; };
-  if (bs) { ClassType* b = cls(bs); if (b->decl->isInterface) err(bs->loc, "class '%s' must use 'implements' with interface class '%s'", c->name->c_str(), b->name->c_str()); else if (b->decl->isFinal) err(bs->loc, "final class '%s' cannot be extended", b->name->c_str()); c->base = b; c->props = b->props; c->vt = b->vt; c->vidx = b->vidx; }
+  if (bs) { ClassType* b = cls(bs); if (b->decl->isInterface) err(bs->loc, "class '%s' must use 'implements' with interface class '%s'", c->name->c_str(), b->name->c_str()); else if (b->decl->isFinal) err(bs->loc, "final class '%s' cannot be extended", b->name->c_str()); c->base = b; c->props = b->props; c->vt = b->vt; c->vidx = b->vidx; c->cons = b->cons; }
   for (TypeSpec* t : ifs) { ClassType* i = cls(t); if (!i->decl->isInterface) { err(t->loc, "'%s' is not an interface class", i->name->c_str()); continue; } c->ifaces.push_back(i); }
   for (Symbol* y : s->order) {
     if (y->k == Symbol::Prop && !y->isStatic) { y->idx = (u32)c->props.size(); c->props.push_back(y); }
+    if (y->k == Symbol::Specparam && y->item && y->item->k == IK::Constraint) {   // 같은 이름의 제약은 기반 클래스의 것을 바꾼다 (18.5.2)
+      ConstraintInfo ci{y->name, y->item->cons, s, c, (int)c->cons.size(), y->item->cons->isStatic}; for (auto& o : c->cons) if (o.name == y->name) ci.idx = o.idx; if (ci.idx < (int)c->cons.size()) c->cons[(size_t)ci.idx] = ci; else c->cons.push_back(ci); continue; }
     if (y->k != Symbol::Func) continue; FuncInfo* f = y->fn; if (f->isCtor) { c->ctor = f; if (f->isVirtual || f->isStatic) err(y->loc, "a constructor cannot be %s", f->isStatic ? "static" : "virtual"); continue; }
     auto v = c->vidx.find(f->name); if (f->isStatic) { if (v != c->vidx.end()) err(y->loc, "static method '%s' cannot override a virtual method", f->name->c_str()); if (f->isVirtual) err(y->loc, "a static method cannot be virtual"); continue; }
     if (v != c->vidx.end()) { f->isVirtual = true; f->vidx = v->second; if (c->vt[v->second]->decl->isFinal) err(y->loc, "final method '%s' cannot be overridden", f->name->c_str()); c->vt[v->second] = f; } else if (f->isVirtual) { f->vidx = (int)c->vt.size(); c->vidx[f->name] = f->vidx; c->vt.push_back(f); } }
@@ -60,6 +62,7 @@ void Elab::queueBodies(ClassType* c) {
     else if (y->k == Symbol::ClassS && y->cdecl->params.empty()) { ClassType* n = specialize(y, nullptr, s, y->loc); if (n) queueBodies(n); }
     else if (y->k == Symbol::Func) { FuncInfo* f = y->fn; if (f->vidx >= 0 && c->base && f->vidx < (int)c->base->vt.size()) checkOverride(f, c->base->vt[(size_t)f->vidx]); if (f->decl->isPure && !c->isVirtual) err(y->loc, "pure virtual method '%s' is only allowed in a virtual class", f->name->c_str()); need(f); }
   } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
+  randChecks(c);
   if (!c->isVirtual) for (FuncInfo* f : c->vt) if (f->decl->isPure && f->cls != c) err(c->decl->loc, "class '%s' must implement pure virtual method '%s'", c->name->c_str(), f->name->c_str());
   std::function<void(ClassType*)> req = [&](ClassType* i) { if (i->layout == 0) layout(i); for (ClassType* b : i->ifaces) req(b); for (FuncInfo* f : i->vt) { auto v = c->vidx.find(f->name); if (v == c->vidx.end()) err(c->decl->loc, "class '%s' must implement method '%s' of interface class '%s'", c->name->c_str(), f->name->c_str(), i->name->c_str()); else checkOverride(c->vt[v->second], f); } };
   if (!c->decl->isInterface) for (ClassType* i : c->ifaces) req(i); else ifaceConflicts(c);
@@ -99,8 +102,9 @@ ClassObj* newObj(ClassType* c) {
   ClassObj* o = new ClassObj; o->otype = OT_CLASS; o->cls = c; o->id = ++c->objSeq; o->p = c->propInit; for (size_t i = 0; i < o->p.size(); i++) if (o->p[i].k == VK::None) o->p[i] = defVal(c->props[i]->ty); return o;
 }
 void NewEx::evv(Frame* f, Value& o) {
-  Value h = Value::mkObj(newObj(cls)); if (ctor) { FuncInfo* t; Frame* c = ctor->enter(f, t, (ClassObj*)h.o); callFunction(t, c); ctor->leave(f, c, t); release(c); } o = std::move(h);
+  ClassObj* n = newObj(cls); n->rng = rngFork(); Value h = Value::mkObj(n);   // 새 객체의 난수 상태는 만든 스레드의 다음 난수로 정한다 (18.14.3)
+  if (ctor) { FuncInfo* t; Frame* c = ctor->enter(f, t, (ClassObj*)h.o); callFunction(t, c); ctor->leave(f, c, t); release(c); } o = std::move(h);
 }
-void NewCopyEx::evv(Frame* f, Value& o) {   // 얕은 복사: 속성은 복사하고 핸들은 같은 객체를 가리킨다 (8.12)
-  Value v; const Value* p = e->evp(f, v); if (p->k != VK::Obj || !p->o) nullDeref({}); ClassObj* s = (ClassObj*)p->o; ClassObj* c = new ClassObj; c->otype = OT_CLASS; c->cls = s->cls; c->id = ++s->cls->objSeq; c->p = s->p; if (s->native) { c->native = s->native; ((Obj*)c->native)->ref++; } o = Value::mkObj(c);
+void NewCopyEx::evv(Frame* f, Value& o) {   // 얕은 복사: 속성과 난수 상태(RNG, rand_mode, constraint_mode)는 복사하고 핸들은 같은 객체를 가리킨다 (8.12)
+  Value v; const Value* p = e->evp(f, v); if (p->k != VK::Obj || !p->o) nullDeref({}); ClassObj* s = (ClassObj*)p->o; ClassObj* c = new ClassObj; c->otype = OT_CLASS; c->cls = s->cls; c->id = ++s->cls->objSeq; c->p = s->p; c->rng = s->rng; if (s->rs) c->rs = new RandState(*s->rs); if (s->native) { c->native = s->native; ((Obj*)c->native)->ref++; } o = Value::mkObj(c);
 }
