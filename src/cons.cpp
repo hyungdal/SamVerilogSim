@@ -85,12 +85,11 @@ static void bindItems(Elab* E, const vector<ConsItem*>& in, Scope* s, vector<CIt
       for (size_t i = 1; i < d->a.size(); i++) {
         Expr *x = d->a[i], *v = x->a[0]; DItem di; di.per = x->op != T::ColonSlash;
         if (x->a[1]) { di.wt = E->bind(x->a[1], s); if (!di.wt->ty->bits()) { E->err(x->loc, "the weight of a 'dist' item must be integral"); throw CompileError{}; } }
-        if (v->k == EK::Default) { if (dflt) { E->err(x->loc, "'dist' has more than one default item"); throw CompileError{}; } if (di.per && x->a[1]) { E->err(x->loc, "the default item of 'dist' needs a ':/' weight"); throw CompileError{}; } dflt = di.dflt = true; di.per = false; it->dist.push_back(di); continue; }
+        if (v->k == EK::Default) { if (dflt) { E->err(x->loc, "'dist' has more than one default item"); throw CompileError{}; } if (di.per && x->a[1]) { E->err(x->loc, "the default item of 'dist' needs a ':/' weight"); throw CompileError{}; } dflt = di.dflt = true; it->dist.push_back(di); continue; }
         Expr* in = new Expr; in->k = EK::Inside; in->loc = x->loc; in->a = {d->a[0], v}; di.in = consExpr(E, in, s); all->a.push_back(v);
         if (v->k == EK::Range) { di.range = true; if (v->a[0]->k != EK::Dollar) di.lo = E->bind(v->a[0], s); if (v->a[1]->k != EK::Dollar) di.hi = E->bind(v->a[1], s); }
         it->dist.push_back(di); }
       for (DItem& di : it->dist) if (!di.in) di.in = all->a.size() > 1 ? consExpr(E, all, s) : nullptr;   // default: 다른 어느 항목에도 없는 값
-      if (it->soft) noRandc(E, it->e, c->loc, "a 'soft' constraint");
       out.push_back(it); continue; }
     it->e = consExpr(E, c->e, s); if (it->soft) noRandc(E, it->e, c->loc, "a 'soft' constraint");   // 18.5.14
     bindItems(E, c->a, s, it->a); bindItems(E, c->b, s, it->b); out.push_back(it); }
@@ -152,9 +151,10 @@ namespace {
 typedef int Lit; const Lit LT = Sat::True, LF = Sat::False;
 struct BV { vector<Lit> b; Lit x = LF; };   // b[0]이 LSB. x: 값에 x나 z가 있다(이 값을 쓴 제약은 성립하지 않는다)
 struct B3 { Lit t, f; };                    // 분명히 참, 분명히 거짓. 둘 다 아니면 x
+template <class F> static void eachElem(Agg* g, F&& f) { if (g->k == Agg::Assoc) { for (auto& e : *g->m) f(e.second); } else for (size_t i = 0; i < g->size(); i++) f(g->at(i)); }   // 집합체의 원소마다
 struct Unsup { SrcLoc loc; const char* what; };   // 아직 풀지 못하는 식
 struct Defer {};                                  // 크기가 아직 정해지지 않은 배열의 원소를 본 제약: 크기를 정한 다음 번에 편다
-struct Wait {};                                   // 난수 인자의 함수 호출이 있는 제약: 인자의 변수(CS::waits)를 먼저 정한 다음 번에 편다 (18.5.12)
+struct Wait { size_t from; };                                 // 난수 인자의 함수 호출이 있는 제약: 인자의 변수(CS::waits)를 먼저 정한 다음 번에 편다 (18.5.12)
 struct Pl { Lit g; Value* v; i64 lsb; u32 w; bool part; };   // 좌변이 가리킬 수 있는 자리 하나와 그 조건
 static bool isSize(const BX* b) { return b->op == BO::Method && b->name && *b->name == "size" && b->k.size() == 1 && (b->k[0]->ty->k == Type::Dyn || b->k[0]->ty->k == Type::Queue); }
 struct SoftNull { bool sv = gSoft; SoftNull() { gSoft = true; } ~SoftNull() { gSoft = sv; } };   // null 접근을 예외로 받는다
@@ -266,10 +266,13 @@ struct CS {
     if (at.count(v)) return true; if (v->k != VK::Agg) return false; auto it = aggHas.find(v); if (it != aggHas.end()) return it->second;
     bool r = false; Agg* g = v->g; if (g->k == Agg::Assoc) { for (auto& e : *g->m) if ((r = holds(&e.second))) break; } else for (size_t i = 0; i < g->size() && !r; i++) r = holds(&g->at(i));
     return aggHas[v] = r; }
+  static void differ(vector<int>& cl, const vector<int>& bits, u64 val, u32 w) { for (u32 i = 0; i < w; i++) cl.push_back(val >> i & 1 ? bits[i] ^ 1 : bits[i]); }   // 절에 "bits != val"을 보탠다
+  static bool overlaps(const Loc* part, const SolveVar& q) { return !part || (part->lsb < q.lsb + (i64)q.w && q.lsb < part->lsb + (i64)part->w); }
+  static Loc plLoc(const Pl& q) { Loc L; L.v = q.v; L.lsb = q.lsb; L.w = q.w; L.part = q.part; return L; }
   bool holdsLoc(const Loc& L) {
     auto it = at.find(L.v); if (it == at.end()) return holds(L.v);
-    for (int i : it->second) { const SolveVar& v = vars[(size_t)i]; if (!L.part || (L.lsb < v.lsb + (i64)v.w && v.lsb < L.lsb + (i64)L.w)) return true; } return false; }
-  bool holdsPl(const Pl& q) { Loc L; L.v = q.v; L.lsb = q.lsb; L.w = q.w; L.part = q.part; return holdsLoc(L); }
+    for (int i : it->second) if (overlaps(L.part ? &L : nullptr, vars[(size_t)i])) return true; return false; }
+  bool holdsPl(const Pl& q) { return holdsLoc(plLoc(q)); }
   // ---- 크기를 제약으로 정하는 배열 (18.5.8.1): 크기를 먼저 풀고, 그 배열의 원소를 보는 제약은 크기를 정한 뒤에 편다
   SolveArr* randArr(const Value* v) { if (arrAt.empty()) return nullptr; auto it = arrAt.find(v); return it == arrAt.end() ? nullptr : &arrs[(size_t)it->second]; }
   void touch(const Value* v) { if (!v || v->k != VK::Agg) return; if (SolveArr* a = randArr(v)) { if (a->pend) throw Defer{}; a->seen = true; } }   // 배열 v의 내용을 본다
@@ -321,14 +324,14 @@ struct CS {
   // 호출 안에 또 호출이 있으면(f(g(x) + y)) 가장 안쪽 호출의 인자(x)부터다
   // 순서: 호출의 인자인 변수는 그 제약의 다른 변수보다 먼저다(a[i] == f(a[i-1])이면 a[0], a[1], … 순). 그래서 미룬 제약마다 (인자의 변수, 다른 변수)를 적어 두고,
   // 어느 미룬 제약에서도 "다른 변수"가 아닌 인자 변수만 이번에 정한다(stage). 그런 변수가 없으면 순환이다
-  vector<SolveVar*> waits; bool sizeWait = false; size_t waitFrom = 0; struct WaitC { vector<SolveVar*> a, o; }; vector<WaitC> waitcs; SrcLoc wloc{};
+  vector<SolveVar*> waits; bool sizeWait = false; struct WaitC { vector<SolveVar*> a, o; }; vector<WaitC> waitcs; SrcLoc wloc{};
   void itemVars(CItem* it) {   // 제약 항목에 나온 난수 변수를 waits 뒤에 모은다
     argVars(it->e, false); for (BX* b : it->list) argVars(b, false); for (BX* b : it->list2) argVars(b, false);
     for (DItem& d : it->dist) { argVars(d.in, false); argVars(d.wt, false); argVars(d.lo, false); argVars(d.hi, false); }
     for (FDim& d : it->dims) argVars(d.arr, false);
     for (CItem* k : it->a) itemVars(k); for (CItem* k : it->b) itemVars(k); }
-  void waited(CItem* it) {   // 항목 it이 Wait로 미뤄졌다
-    WaitC w; w.a.assign(waits.begin() + (std::ptrdiff_t)waitFrom, waits.end()); size_t n = waits.size(); wloc = it->loc;
+  void waited(CItem* it, size_t from) {   // 항목 it이 Wait로 미뤄졌다
+    WaitC w; w.a.assign(waits.begin() + (std::ptrdiff_t)from, waits.end()); size_t n = waits.size(); wloc = it->loc;
     try { itemVars(it); } catch (Unsup&) {} catch (Defer&) {} catch (Wait&) {}
     std::unordered_set<const SolveVar*> as(w.a.begin(), w.a.end()); for (size_t i = n; i < waits.size(); i++) if (!as.count(waits[i])) w.o.push_back(waits[i]);
     waits.resize(n); waitcs.push_back(std::move(w)); }
@@ -337,13 +340,13 @@ struct CS {
     vector<SolveVar*> all = waits, now; std::sort(all.begin(), all.end()); all.erase(std::unique(all.begin(), all.end()), all.end());
     for (SolveVar* v : all) if (!later.count(v)) now.push_back(v);
     if (!now.empty()) return now;
-    if (told().insert({wloc.file, wloc.line}).second) rtWarn(wloc, "the function calls in the constraints create a circular ordering of the random variables; their arguments are solved together");   // 18.5.12는 오류라고 한다
+    if (once(wloc)) rtWarn(wloc, "the function calls in the constraints create a circular ordering of the random variables; their arguments are solved together");   // 18.5.12는 오류라고 한다
     return all; }
-  static bool sysGate(const BX* b) { const string& n = b->name ? *b->name : string(); return (n == "$countones" || n == "$onehot" || n == "$onehot0") && b->k.size() == 1 && b->k[0]->ty->bits(); }   // 논리식으로 펴는 system function
+  static bool sysGate(const BX* b) { if (!b->name) return false; const string& n = *b->name; return (n == "$countones" || n == "$onehot" || n == "$onehot0") && b->k.size() == 1 && b->k[0]->ty->bits(); }   // 논리식으로 펴는 system function
   void argVars(BX* b, bool sizes = true) {   // 식 b가 기대는 난수 변수. sizes: 호출의 인자를 본다(난수인 배열 크기를 만나면 크기를 정하는 단계가 필요하다고 적는다). 아니면 호출 밖의 변수만 모은다
     if (!b || !hasRand(b)) return;
     if (!sizes && (b->op == BO::Call || (b->op == BO::Sys && !sysGate(b)))) return;   // 호출의 인자는 "다른 변수"가 아니다
-    if (b->op == BO::Sig && !alias.empty()) { auto it = alias.find(b->sig); if (it != alias.end()) { Loc L; L.v = it->second.v; L.lsb = it->second.lsb; L.w = it->second.w; L.part = it->second.part; under(L.v, L.part ? &L : nullptr, waits); return; } }
+    if (b->op == BO::Sig && !alias.empty()) { auto it = alias.find(b->sig); if (it != alias.end()) { Loc L = plLoc(it->second); under(L.v, L.part ? &L : nullptr, waits); return; } }
     if (isSize(b)) { if (!sizes) return; if (Value* v = arrOf(b->k[0])) if (SolveArr* a = randArr(v)) { sizeBV(*a); sizeWait = true; } return; }   // 크기는 배열 크기를 정하는 단계가 정한다
     if ((b->op == BO::Sig || b->op == BO::Local || b->op == BO::Prop || b->op == BO::Elem || b->op == BO::Field || b->op == BO::Sel || b->op == BO::Slice) && gElab->isLv(b) && !walked(b)) { Loc L; if (locOf(b, L) && L.v) under(L.v, L.part ? &L : nullptr, waits); return; }
     for (BX* k : b->k) argVars(k, sizes);
@@ -357,7 +360,7 @@ struct CS {
     for (BX* k : b->k) argVars(k); return true; }
   [[noreturn]] void call(BX* b, const char* what) {
     size_t n = waits.size(); sizeWait = false; inner(b);
-    if (waits.size() > n) { waitFrom = n; throw Wait{}; } if (sizeWait) throw Defer{};
+    if (waits.size() > n) throw Wait{n}; if (sizeWait) throw Defer{};
     throw Unsup{b->loc, what}; }
 
   // ---- 난수 변수에 의존하는 식. ctx, self는 lower.cpp의 lowerCtx, lowerSelf와 같은 규칙이다
@@ -500,12 +503,11 @@ struct CS {
         BX *x = b->k[0], *arr = b->k[1]; if (hasRand(arr) || !x->ty->bits() || !arr->ty->el || !arr->ty->el->bits()) throw Unsup{b->loc, "'inside' with this array"};   // 배열의 원소 가운데 하나
         Value av; exOf(arr, 0, 3)->evv(f, av); u32 cw = std::max(x->ty->w, arr->ty->el->w); bool cs = x->ty->sg && arr->ty->el->sg; BV xv = ctx(x, cw, cs), res; Lit o = LF; if (av.k != VK::Agg) throw Unsup{b->loc, "'inside' with this array"};
         auto one = [&](const Value& e) { BV c = konst(e, cw, cs); o = Or(o, And(eqv(xv.b, c.b), c.x ^ 1)); };
-        if (av.g->k == Agg::Assoc) { for (auto& e : *av.g->m) one(e.second); } else for (size_t i = 0; i < av.g->size(); i++) one(av.g->at(i));
+        eachElem(av.g, one);
         res.b = {o}; res.x = xv.x; return res; }
       case BO::Sig: case BO::Local: case BO::Prop: case BO::Elem: case BO::Field: return ref(b);
       case BO::Sys: {
-        const string& n = b->name ? *b->name : string(); bool ones = n == "$countones", hot = n == "$onehot", hot0 = n == "$onehot0";
-        if ((ones || hot || hot0) && b->k.size() == 1 && b->k[0]->ty->bits()) {
+        if (sysGate(b)) { const string& n = *b->name; bool ones = n == "$countones", hot = n == "$onehot";
           BV a = any(b->k[0]), res; res.x = a.x; Vec cnt(32, LF); for (Lit l : a.b) { if (l == LF) continue; Vec one(32, LF); one[0] = l; cnt = addv(cnt, one, LF); }
           if (ones) { res.b = cnt; res.b.resize(w, LF); return res; }
           Lit hi = LF; for (size_t i = 1; i < cnt.size(); i++) hi = Or(hi, cnt[i]); res.b = {hot ? And(cnt[0], hi ^ 1) : hi ^ 1}; return res; }
@@ -532,8 +534,8 @@ struct CS {
   }
 
   // ---- 제약 항목: 성립하면 참인 리터럴
-  std::set<std::pair<u32, u32>>& told() { static std::set<std::pair<u32, u32>> s; return s; }
-  Lit skip(const Unsup& u) { if (told().insert({u.loc.file, u.loc.line}).second) rtWarn(u.loc, "%s that depends on a random variable is not supported in a constraint yet; the constraint is ignored", u.what); return LT; }
+  bool once(SrcLoc l) { static std::set<std::pair<u32, u32>> told; return told.insert({l.file, l.line}).second; }   // 같은 줄의 경고는 한 번만
+  Lit skip(const Unsup& u) { if (once(u.loc)) rtWarn(u.loc, "%s that depends on a random variable is not supported in a constraint yet; the constraint is ignored", u.what); return LT; }
   Lit all(const vector<CItem*>& v) { Lit r = LT; for (CItem* it : v) r = And(r, item(it)); return r; }
   Lit each(CItem* it, size_t k) {   // foreach: 지금 있는 원소마다 본문을 편다. 반복 변수는 상태다
     if (k == it->dims.size()) return all(it->a);
@@ -555,7 +557,7 @@ struct CS {
     std::function<void(Value*, const Type*)> leaf = [&](Value* x, const Type* t) {
       if (t->bits()) { v.push_back({bvAt(x, 0, t->w), t->sg}); return; }
       if (!t->array() || x->k != VK::Agg) throw Unsup{it->loc, "this member of 'unique'"}; touch(x);
-      Agg* g = x->g; if (g->k == Agg::Assoc) { for (auto& e : *g->m) leaf(&e.second, t->el); } else for (size_t i = 0; i < g->size(); i++) leaf(&g->at(i), t->el); };
+      eachElem(x->g, [&](Value& e) { leaf(&e, t->el); }); };
     for (BX* b : it->list) {
       if (b->ty->bits()) { v.push_back({any(b), b->ty->sg}); continue; }
       if (b->op == BO::Slice) {   // 배열의 한 구간
@@ -570,8 +572,8 @@ struct CS {
       r = And(r, And(eqv(a.b, c.b) ^ 1, Or(a.x, c.x) ^ 1)); }
     return r; }
   void under(Value* v, const Loc* part, vector<SolveVar*>& out) {   // 자리 v(집합체면 그 안)의 난수 변수
-    auto it = at.find(v); if (it != at.end()) for (int i : it->second) { SolveVar& q = vars[(size_t)i]; if (!part || (part->lsb < q.lsb + (i64)q.w && q.lsb < part->lsb + (i64)part->w)) out.push_back(&q); }
-    if (v->k != VK::Agg) return; Agg* g = v->g; if (g->k == Agg::Assoc) { for (auto& e : *g->m) under(&e.second, nullptr, out); } else for (size_t i = 0; i < g->size(); i++) under(&g->at(i), nullptr, out); }
+    auto it = at.find(v); if (it != at.end()) for (int i : it->second) { SolveVar& q = vars[(size_t)i]; if (overlaps(part, q)) out.push_back(&q); }
+    if (v->k == VK::Agg) eachElem(v->g, [&](Value& e) { under(&e, nullptr, out); }); }
   void named(BX* b, vector<SolveVar*>& out) {   // solve-before와 disable soft에 적은 변수
     if (walked(b)) throw Unsup{b->loc, "a variable selected by an index"}; Loc L; if (!locOf(b, L) || !L.v) return; touch(L.v); under(L.v, L.part ? &L : nullptr, out); }
   Lit distItem(CItem* it) {   // e dist {…} (18.5.4): 가중치가 0보다 큰 항목 가운데 하나에 든다. 어느 항목을 고를지는 값을 고르기 전에 가중치대로 정한다(sample)
@@ -580,7 +582,7 @@ struct CS {
       double w = 1, n = 1;
       if (x.wt) {
         if (hasRand(x.wt)) throw Unsup{it->loc, "a weight of 'dist'"}; Value wv; exOf(x.wt, 0, 3)->evv(f, wv);
-        if (wv.k != VK::Int || wv.hasX()) { sawX = true; w = 0; } else if (x.wt->ty->sg && wv.toI64(true) < 0) { if (told().insert({it->loc.file, it->loc.line}).second) rtWarn(it->loc, "a negative 'dist' weight is treated as 0"); w = 0; } else w = wv.w <= 64 ? (double)wv.a : 1e30; }
+        if (wv.k != VK::Int || wv.hasX()) { sawX = true; w = 0; } else if (x.wt->ty->sg && wv.toI64(true) < 0) { if (once(it->loc)) rtWarn(it->loc, "a negative 'dist' weight is treated as 0"); w = 0; } else w = wv.w <= 64 ? (double)wv.a : 1e30; }
       if (x.range && x.per) {   // [lo:hi] := w 는 값마다 w
         i64 lo = 0, hi = 0; bool ok = true;
         if (x.lo) ok = !hasRand(x.lo) && stateIdx(x.lo, lo); else lo = es ? (ew >= 64 ? INT64_MIN : -(1ll << (ew - 1))) : 0;
@@ -610,7 +612,7 @@ struct CS {
         vector<SolveVar*> vs; named(it->e, vs); softs.push_back({LT, grp, seq++, true, {vs.begin(), vs.end()}}); return LT; }
       if (!it->soft) return plain(it);
       Tr tr(*this); Lit l = plain(it); for (Lit e : esc) l = Or(l, e); softs.push_back({l, grp, seq++, false, tr.got}); return LT;
-    } catch (Unsup& u) { esc.resize(mark); return skip(u); } catch (Defer&) { esc.resize(mark); return LT; } catch (Wait&) { esc.resize(mark); waited(it); return LT; }
+    } catch (Unsup& u) { esc.resize(mark); return skip(u); } catch (Defer&) { esc.resize(mark); return LT; } catch (Wait& w) { esc.resize(mark); waited(it, w.from); return LT; }
   }
 
   // ---- 값 고르기
@@ -670,7 +672,7 @@ struct CS {
     std::unordered_set<const SolveVar*> off;
     for (SoftC& s : softs) {
       if (s.dis) { off.insert(s.vs.begin(), s.vs.end()); continue; }
-      bool drop = false; for (const SolveVar* v : s.vs) drop = drop || off.count(v); if (!drop) ask(s.l); }
+      bool drop = false; if (!off.empty()) for (const SolveVar* v : s.vs) if (off.count(v)) { drop = true; break; } if (!drop) ask(s.l); }
     for (DistC& d : dists) for (;;) {
       double tot = 0; for (double w : d.w) tot += w; if (tot <= 0) break;
       double r = (double)(rnd64() >> 11) / 9007199254740992.0 * tot; size_t k = 0; for (size_t i = 0; i < d.w.size(); i++) if (d.w[i] > 0) { k = i; if (r < d.w[i]) break; r -= d.w[i]; }
@@ -685,13 +687,13 @@ struct CS {
     if (!any) return;
     std::priority_queue<size_t, vector<size_t>, std::greater<size_t>> q; for (size_t i = 0; i < ord.size(); i++) if (!deg[i]) q.push(i);
     vector<SolveVar*> out; while (!q.empty()) { size_t i = q.top(); q.pop(); out.push_back(ord[i]); for (size_t j : nx[i]) if (!--deg[j]) q.push(j); }
-    if (out.size() != ord.size()) { if (told().insert({bloc.file, bloc.line}).second) rtWarn(bloc, "the 'solve ... before' constraints form a cycle; the ordering of those variables is ignored"); for (size_t i = 0; i < ord.size(); i++) if (deg[i] > 0) out.push_back(ord[i]); }
+    if (out.size() != ord.size()) { if (once(bloc)) rtWarn(bloc, "the 'solve ... before' constraints form a cycle; the ordering of those variables is ignored"); for (size_t i = 0; i < ord.size(); i++) if (deg[i] > 0) out.push_back(ord[i]); }
     ord.swap(out); }
   void cycles() {   // 제약에 나온 randc 변수: 이번 순환에서 이미 나온 값을 막는 절을 스위치 리터럴과 함께 넣어 둔다
     vector<u64> used;
     for (SolveVar& v : vars) if (v.cyc && !v.bits.empty()) {
       used.clear(); randcUsed(*v.cyc, v.ty, used); if (used.empty()) continue; Lit act = sat.newVar(false); vector<int> cl;
-      for (u64 u : used) { if (v.w < 64 && u >> v.w) continue; cl.assign(1, act ^ 1); for (u32 i = 0; i < v.w; i++) cl.push_back(u >> i & 1 ? v.bits[i] ^ 1 : v.bits[i]); sat.addClause(cl); }
+      for (u64 u : used) { if (v.w < 64 && u >> v.w) continue; cl.assign(1, act ^ 1); differ(cl, v.bits, u, v.w); sat.addClause(cl); }
       cycs.push_back({&v, act}); } }
   int sample(bool sizing, const vector<SolveVar*>* only = nullptr) {   // sizing: 배열의 크기만 정한다. 크기와 이어지지 않은 묶음은 풀지 않는다. only: 다 풀되 값은 이 변수들만 정한다(함수의 인자)
     vector<SolveVar*> order; std::unordered_set<int> need; if (!sizing) cycles();
@@ -714,13 +716,13 @@ namespace {
 struct Poked {   // 먼저 정한 변수의 값을 푸는 동안만 그 자리에 써 둔다(함수가 읽는다). 끝나면 되돌린다: 값을 쓰는 일은 randomize()가 한다
   vector<std::pair<Value*, Value>> old;
   void put(SolveVar& v) {
-    Value& d = *v.at; if (d.k != VK::Int) return; bool had = false; for (auto& o : old) had = had || o.first == &d; if (!had) old.push_back({&d, d});
+    Value& d = *v.at; if (d.k != VK::Int) return; bool had = false; for (auto& o : old) if (o.first == &d) { had = true; break; } if (!had) old.push_back({&d, d});
     if (v.lsb == 0 && v.w == d.w) { d = v.out; return; }
     u64* q = d.words(); u32 n = nW(d.w); const u64* c = v.out.words();
     for (u32 i = 0; i < v.w; i++) { u64 p = (u64)v.lsb + i, m = 1ull << (p % 64); if (c[i / 64] >> (i % 64) & 1) q[p / 64] |= m; else q[p / 64] &= ~m; q[n + p / 64] &= ~m; } }
-  ~Poked() { for (size_t i = old.size(); i-- > 0;) *old[i].first = old[i].second; }
+  ~Poked() { for (size_t i = old.size(); i-- > 0;) *old[i].first = std::move(old[i].second); }
 };
-static void valuesIn(const Value* v, std::unordered_set<const Value*>& out) { out.insert(v); if (v->k != VK::Agg) return; Agg* g = v->g; if (g->k == Agg::Assoc) { for (auto& e : *g->m) valuesIn(&e.second, out); } else for (size_t i = 0; i < g->size(); i++) valuesIn(&g->at(i), out); }
+static void valuesIn(const Value* v, std::unordered_set<const Value*>& out) { out.insert(v); if (v->k == VK::Agg) eachElem(v->g, [&](Value& e) { valuesIn(&e, out); }); }
 }
 
 int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsUse>& uses, u64* rng, SrcLoc at, bool quiet, const vector<SizeSet>* tried, string* why, vector<SolveVar>* held) {
@@ -743,7 +745,7 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
     for (SolveArr& a : arrs) sizing = sizing || a.pend;
     if (sizing && tried) for (const SizeSet& t : *tried) {   // 이미 해 본 크기 조합은 다시 고르지 않는다
       vector<int> cl; bool all = true;
-      for (auto& e : t) { SolveArr* a = s.randArr(e.first); if (!a) { all = false; break; } if (a->sz.bits.empty()) continue; for (u32 i = 0; i < 32; i++) cl.push_back(e.second >> i & 1 ? a->sz.bits[i] ^ 1 : a->sz.bits[i]); }
+      for (auto& e : t) { SolveArr* a = s.randArr(e.first); if (!a) { all = false; break; } if (a->sz.bits.empty()) continue; CS::differ(cl, a->sz.bits, e.second, 32); }
       if (all) s.sat.addClause(cl); }
     if (r == 1) r = bad || !s.sat.ok ? 0 : s.sample(sizing);
     if (r == 1 && sizing && held) {   // 크기가 바뀔 배열 안의 변수는 자리가 달라지므로 넘기지 않는다(크기를 정한 뒤 다시 정한다)

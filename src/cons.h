@@ -4,7 +4,7 @@
 
 struct ConsProg;   // 바인딩한 제약 블록 하나(클래스의 constraint, 또는 randomize() with의 블록)
 struct SolveVar {  // 난수 변수의 정수 자리 하나. at의 [lsb +: w]가 대상이다
-  Value* at = nullptr; i64 lsb = 0; u32 w = 0; const Type* ty = nullptr; bool randc = false; RandCycle* cyc = nullptr; bool newCyc = false;   // cyc: randc의 순환 상태. newCyc: 남은 값으로는 풀 수 없어 새 순환을 시작했다
+  Value* at = nullptr; i64 lsb = 0; u32 w = 0; const Type* ty = nullptr; RandCycle* cyc = nullptr; bool newCyc = false;   // cyc: randc의 순환 상태. newCyc: 남은 값으로는 풀 수 없어 새 순환을 시작했다
   vector<int> bits; Value out; bool solved = false;   // bits: SAT 변수(제약에 나올 때만 만든다). solved면 out이 풀이기가 정한 값
   bool pre = false;                                   // 함수의 인자라서 앞 단계에서 먼저 정했다(18.5.12). 남은 제약에는 상태다. 값은 out
 };

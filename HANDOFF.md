@@ -1,22 +1,22 @@
 # HANDOFF (덮어쓰기, 60줄 이내)
-갱신: 2026-12-25 (UTC), 세션 15. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
+갱신: 2026-12-25 (UTC), 세션 16(코드 정리). 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-새 세션은 **`claude/focused-knuth-wecpci`** 브랜치에서 시작하고 여기에만 push한다(최신 작업은 세션 15의 제약 풀이기 1d-2까지). `main`에는 지휘 세션이 작업 세션이 끝날 때마다 fast-forward로 합치므로, 시작할 때 두 브랜치는 같은 커밋이다. `main`에 직접 push하거나 PR을 만들지 않는다.
+새 세션은 **`claude/focused-knuth-wecpci`** 브랜치에서 시작하고 여기에만 push한다(최신 작업은 세션 15의 제약 풀이기 1d-2와 세션 16의 코드 정리까지). `main`에는 지휘 세션이 작업 세션이 끝날 때마다 fast-forward로 합치므로, 시작할 때 두 브랜치는 같은 커밋이다. `main`에 직접 push하거나 PR을 만들지 않는다.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
 2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 제약 풀이기를 고쳤으면 `for s in 1 2 3 4 5 6 7 8; do tools/fuzz_cons.py --seed $s --n 300 --depth $((2 + s % 4)) > /tmp/f.sv && build/vsim /tmp/f.sv | tail -1; done`도 돌린다(모두 `fails=0`이어야 한다. 세션 15는 시드 1~40까지 봤다. `--x`는 상태 변수에 x를 넣는다. 난수 지수의 `**`도 이 모드의 `power`가 만든다). 배열 제약은 `--arr`을 붙여 같은 식으로 돌린다(`--n 200 --depth $((1 + s % 4))`, 시드 1~80에서 `fails=0`이고 `not supported` 경고가 없어야 한다). soft, disable soft, dist, solve-before는 `--soft`로 본다(`--n 200 --depth $((1 + s % 4))`, 시드 1~40에서 `fails=0`. `randomize() failed` 경고는 해가 없는 클래스라 나오는 것이다). 함수 호출은 `--fn`으로 본다(`--n 300 --depth $((2 + s % 4))`, 시드 1~8과 `--n 200 --depth $((1 + s % 4))`의 9~40에서 `fails=0`이고 `randomize() failed` 말고는 경고가 없어야 한다. `ordered`는 인자를 먼저 정해서 실패한 수다). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다). 포트 연결이나 포트 버퍼를 고쳤으면 `exec build/vsim -gspecify -ginterconnect "$@"` 한 줄짜리 래퍼로 `tools/run_ivtest.py --sim 래퍼 .`(정규식을 주면 결과 파일을 덮어쓰지 않고 테스트별 결과를 찍는다)를 돌려 `-gspecify`만 붙인 래퍼의 결과와 같은지 본다(세션 10에서도 같았다)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
 4. 실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim). src/는 줄이 매우 길어 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다.
 
 ## 현재 상태
-M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았다. M5는 제약 풀이기(src/cons.cpp, src/sat.cpp, 설계는 DESIGN.md "제약 풀이")의 1a, 1b, 1c와 1d-2까지 했다. 작업 트리에 하다 만 코드는 없다. 표의 점수는 인계할 때 다시 잰 값이다. 디렉터리마다 CLAUDE.md에 파일별 역할을 적어 두었다(파일을 더하거나 역할이 바뀌면 같이 고친다). 세션 15(제약 1d-2 난수 지수의 `**`, 표 11-4): `CS::ctx`의 `T::StarStar`가 지수의 비트마다 `결과 = 비트 ? 결과 * 밑 : 결과`, `밑 = 밑 * 밑`으로 편다(지수가 상태면 상수가 접혀 예전과 같은 회로다). 폭 W에서 `2^i >= W`이고 `i >= W-2`인 지수 비트는 곱하지 않고 "켜졌고 밑이 짝수면 0"으로 둔다. 부호 있는 지수가 음수면 `wv::pow`처럼 밑 0은 x, 1은 1, 부호 있는 -1은 ±1, 나머지는 0이다(음수 상태 지수의 경고도 없어졌다). 테스트는 tests_agent/cons_pow.sv, 퍼저는 `power`가 난수 지수를 만든다(0의 음수 제곱은 나눗수처럼 "x 없는 해"로 따로 센다). 회로를 일부러 망가뜨린 변이 7개 중 4개는 퍼저가, 나머지 3개(음수 지수의 ±1 값, 큰 지수의 경계)는 cons_pow.sv가 잡는다. 퍼저가 함께 찾은 기존 버그도 고쳤다: `x inside {빈 배열.sum()}`처럼 상태 값이 좁은 폭으로 돌아오면 `==?`가 아래 비트만 견줬다(tests_agent/cons_inside_sum.sv). 퍼저 네 모드와 `--x`의 212회, ASan/UBSan 빌드 모두 깨끗하다. 속도(실측): 밑이 상수인 `r == 2 ** e`(32비트)는 호출당 1ms, 밑과 지수가 다 난수인 32비트 `r == b ** e`는 약 0.2초, 64비트 밑에 6비트 지수는 약 0.6초다(곱셈기가 2·min(지수 폭, W-2)개쯤이라서다. 1d-4, 1d-5에서 함께 본다). 18장의 남은 실패 63개는 모두 UVM을 쓰는 테스트다.
+M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았다. M5는 제약 풀이기(src/cons.cpp, src/sat.cpp, 설계는 DESIGN.md "제약 풀이")의 1a, 1b, 1c와 1d-2까지 했다. 작업 트리에 하다 만 코드는 없다. 표의 점수는 인계할 때 다시 잰 값이다. 디렉터리마다 CLAUDE.md에 파일별 역할을 적어 두었다(파일을 더하거나 역할이 바뀌면 같이 고친다). 세션 15(제약 1d-2 난수 지수의 `**`, 표 11-4): `CS::ctx`의 `T::StarStar`가 지수의 비트마다 `결과 = 비트 ? 결과 * 밑 : 결과`, `밑 = 밑 * 밑`으로 편다(지수가 상태면 상수가 접혀 예전과 같은 회로다). 폭 W에서 `2^i >= W`이고 `i >= W-2`인 지수 비트는 곱하지 않고 "켜졌고 밑이 짝수면 0"으로 둔다. 부호 있는 지수가 음수면 `wv::pow`처럼 밑 0은 x, 1은 1, 부호 있는 -1은 ±1, 나머지는 0이다(음수 상태 지수의 경고도 없어졌다). 테스트는 tests_agent/cons_pow.sv, 퍼저는 `power`가 난수 지수를 만든다(0의 음수 제곱은 나눗수처럼 "x 없는 해"로 따로 센다). 회로를 일부러 망가뜨린 변이 7개 중 4개는 퍼저가, 나머지 3개(음수 지수의 ±1 값, 큰 지수의 경계)는 cons_pow.sv가 잡는다. 퍼저가 함께 찾은 기존 버그도 고쳤다: `x inside {빈 배열.sum()}`처럼 상태 값이 좁은 폭으로 돌아오면 `==?`가 아래 비트만 견줬다(tests_agent/cons_inside_sum.sv). 퍼저 네 모드와 `--x`의 212회, ASan/UBSan 빌드 모두 깨끗하다. 속도(실측): 밑이 상수인 `r == 2 ** e`(32비트)는 호출당 1ms, 밑과 지수가 다 난수인 32비트 `r == b ** e`는 약 0.2초, 64비트 밑에 6비트 지수는 약 0.6초다(곱셈기가 2·min(지수 폭, W-2)개쯤이라서다. 1d-4, 1d-5에서 함께 본다). 18장의 남은 실패 63개는 모두 UVM을 쓰는 테스트다. 세션 16은 기능을 더하지 않고 세션 13~15가 바꾼 코드(cons.cpp, cons.h, rand.cpp, fuzz_cons.py)만 정리했다: 겹친 코드를 도우미(`eachElem`, `overlaps`, `plLoc`, `differ`, `once`, `permInit`, 퍼저의 `LOOP`)로 모으고 쓰지 않는 것(`SolveVar::randc`, `CS::waitFrom`, 닿지 않는 검사)을 지웠다. 퍼저 다섯 모드 48회의 생성 파일과 실행 출력이 정리 전 바이너리와 바이트 단위로 같다. 읽다가 본 의심 세 가지는 고치지 않고 TASKS.md의 1d-6에 적었다.
 
-| 채점 | 세션 14 | 지금 | Icarus 12 |
+| 채점 | 세션 15 | 지금 | Icarus 12 |
 |---|---|---|---|
 | ivtest vlg / sv | 1757/1776, 897/918 | **1757/1776, 897/918** | 1731/1775, 808/918 |
 | ivtest vvp | 1420/1565 | **1420/1565** | 491/1565 |
 | sv-tests | 912/1028 | **912/1028** | 609/1028 |
-| verify.sh | 178/178 | **180/180** | |
+| verify.sh | 180/180 | **180/180** | |
 
 vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다. `tools/run_tchk.py --sdf`는 237개 중 200개 통과, 21개는 비교할 시각이 없고, 16개는 원인을 확인했다: VPI로 한계를 바꿈 2(*_hdl_vpi_put), 도구가 세지 못하는 체크 4(period_hdl_objects, period/width_hdl_sdf_units, recrem_delayed_enable), 나머지 10은 아래 "타이밍 체크"의 차이.
 

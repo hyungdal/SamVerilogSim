@@ -150,8 +150,9 @@ static void consSet(ClassObj* o, const ConstraintInfo& ci, bool on) { RandState*
 
 struct RCtx { u64* rng; vector<Value> objs; std::unordered_set<ClassObj*> seen; };   // rng: 맨 위 객체(std::randomize는 스레드)의 난수 상태
 static u64 rnd64(RCtx& cx) { u64 h = rngNext(cx.rng); return h << 32 | rngNext(cx.rng); }
+static void permInit(RandCycle& c, u64 n) { if (c.perm.size() != n) { c.perm.resize(n); for (u64 i = 0; i < n; i++) c.perm[i] = i; c.pos = 0; } }   // 순열의 앞쪽 pos개가 이번 순환에서 지나온 값이다
 static u64 cycleNext(RCtx& cx, RandCycle& c, u64 n) {   // randc: 값 n개(0이면 2^64개)를 다 지날 때까지 같은 값을 다시 내지 않는다 (18.4.2)
-  if (n && n <= 65536) { if (c.perm.size() != n) { c.perm.resize(n); for (u64 i = 0; i < n; i++) c.perm[i] = i; c.pos = 0; } if (c.pos == n) c.pos = 0; size_t j = c.pos + rnd64(cx) % (n - c.pos); std::swap(c.perm[c.pos], c.perm[j]); return c.perm[c.pos++]; }
+  if (n && n <= 65536) { permInit(c, n); if (c.pos == n) c.pos = 0; size_t j = c.pos + rnd64(cx) % (n - c.pos); std::swap(c.perm[c.pos], c.perm[j]); return c.perm[c.pos++]; }
   if (n && c.used.size() >= n) c.used.clear(); for (;;) { u64 v = n ? rnd64(cx) % n : rnd64(cx); if (c.used.insert(v).second) return v; }
 }
 void randcUsed(const RandCycle& c, const Type* t, vector<u64>& out) {
@@ -162,7 +163,7 @@ void randcTake(RandCycle& c, const Type* t, u64 v, bool restart) {   // cycleNex
   bool en = t->k == Type::Enum; u64 n = en ? t->en.size() : t->w >= 64 ? 0 : 1ull << t->w;
   if (en) { u64 k = 0; while (k < n && t->en[k].v.a != v) k++; if (k == n) return; v = k; }
   if (n && n <= 65536) {
-    if (c.perm.size() != n) { c.perm.resize(n); for (u64 i = 0; i < n; i++) c.perm[i] = i; c.pos = 0; } if (restart || c.pos >= n) c.pos = 0;
+    permInit(c, n); if (restart || c.pos >= n) c.pos = 0;
     for (size_t j = c.pos; j < n; j++) if (c.perm[j] == v) { std::swap(c.perm[c.pos], c.perm[j]); c.pos++; break; } return; }
   if (restart || (n && c.used.size() >= n)) c.used.clear(); c.used.insert(v);
 }
@@ -237,7 +238,7 @@ static u64 randomizeObj(ClassObj* top, const RandRt& rc, Frame* f, SrcLoc l) {
       for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o;
         eachVar(o, o == top ? &rc : nullptr, [&](const RandVar& v, const RandState* modes) {
           Loc L; varLoc(o, v, L); if (!L.v) return; string key = varKey(v.y);
-          walk(*L.v, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string& k) { if (!t->bits()) return; SolveVar s; s.at = &x; s.w = t->w; s.ty = t; s.randc = randc; if (randc) s.cyc = &stateOf(o, v.y)->cyc[k]; sv.push_back(std::move(s)); }, note); }); } });
+          walk(*L.v, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string& k) { if (!t->bits()) return; SolveVar s; s.at = &x; s.w = t->w; s.ty = t; if (randc) s.cyc = &stateOf(o, v.y)->cyc[k]; sv.push_back(std::move(s)); }, note); }); } });
     if (rc.self) rc.self->v = keep;
     if (!ok) return 0; }
   size_t n = 0;
@@ -246,7 +247,8 @@ static u64 randomizeObj(ClassObj* top, const RandRt& rc, Frame* f, SrcLoc l) {
       Loc L; varLoc(o, v, L); if (!L.v) return; Value nv = *L.v; string key = varKey(v.y); bool any = false;
       walk(nv, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string& k) {
         if (!t->bits()) return; size_t i = n++; any = true;
-        if (i < sv.size() && sv[i].solved) { x = sv[i].out; if (randc) randcTake(stateOf(o, v.y)->cyc[k], t, x.a, sv[i].newCyc); } else x = randBits(cx, t, randc ? &stateOf(o, v.y)->cyc[k] : nullptr); });
+        RandCycle* cy = randc ? &stateOf(o, v.y)->cyc[k] : nullptr;
+        if (i < sv.size() && sv[i].solved) { x = sv[i].out; if (cy) randcTake(*cy, t, x.a, sv[i].newCyc); } else x = randBits(cx, t, cy); });
       if (any) storeVal(L, std::move(nv)); }); }
   for (Value& h : cx.objs) hook(randInfo(((ClassObj*)h.o)->cls)->post, (ClassObj*)h.o);
   return 1;

@@ -38,6 +38,7 @@ args = ap.parse_args()
 R = random.Random(args.seed)
 
 RAND = [("a", "bit [2:0]", 3), ("b", "bit signed [3:0]", 4), ("c", "bit [1:0]", 2), ("d", "logic [2:0]", 3)]
+LOOP = "for (int ia = 0; ia < 8; ia++) for (int ib = 0; ib < 16; ib++) for (int ic = 0; ic < 4; ic++) for (int id = 0; id < 8; id++) begin a = ia; b = ib; c = ic; d = id;"   # RAND의 값을 모두 도는 머리
 STATE = [("k1", "int"), ("k2", "bit [3:0]"), ("k3", "bit signed [2:0]"), ("k4", "logic [3:0]")]
 
 if args.arr: RAND = [("a", "bit [1:0]", 2), ("c", "bit [1:0]", 2)]
@@ -225,7 +226,7 @@ def soft_class(i):
     if R.randrange(3) == 0: x, y = R.sample(names, 2); extra.append("solve %s before %s;" % (x, y))
     if R.randrange(2) == 0:   # 이 자리 앞의 soft 가운데 그 변수를 쓴 것은 버린다. 바로 앞의 soft가 쓴 변수를 골라 버려지는 것이 있게 한다
         at = R.randrange(0, len(softs) + 1); dis = (at, R.choice([n for n in names if at == 0 or re.search(r"\b%s\b" % n, softs[at - 1])] or names))
-    inwith = len(softs) > 0 and R.randrange(3) == 0 and not (dis and dis[0] == len(softs))
+    inwith = R.randrange(3) == 0 and not (dis and dis[0] == len(softs))
     live = [j for j, e in enumerate(softs) if not (dis and j < dis[0] and re.search(r"\b%s\b" % dis[1], e))]
     print("class C%d;" % i)
     for n, t, _ in RAND: print("  rand %s %s;" % (t, n))
@@ -239,11 +240,10 @@ def soft_class(i):
     print("  function bit h(); if (%s) return 1; return 0; endfunction" % hard)
     for j, e in enumerate(softs): print("  function bit s%d(); if (%s) return 1; return 0; endfunction" % (j, e))
     print("  function bit kept(bit [%d:0] m); %sreturn 1; endfunction" % (len(softs), "".join("if (m[%d] && !s%d()) return 0; " % (j, j) for j in range(len(softs)))))
-    loop = "for (int ia = 0; ia < 8; ia++) for (int ib = 0; ib < 16; ib++) for (int ic = 0; ic < 4; ic++) for (int id = 0; id < 8; id++) begin a = ia; b = ib; c = ic; d = id;"
     print("  function void run();")
     print("    int n = 0, cnt, ok; bit [%d:0] m = 0, t;" % len(softs))
-    print("    %s n += h(); end" % loop)
-    for j in reversed(live): print("    t = m; t[%d] = 1; cnt = 0; %s if (h() && kept(t)) cnt++; end if (cnt > 0) m = t;" % (j, loop))
+    print("    %s n += h(); end" % LOOP)
+    for j in reversed(live): print("    t = m; t[%d] = 1; cnt = 0; %s if (h() && kept(t)) cnt++; end if (cnt > 0) m = t;" % (j, LOOP))
     print("    if (n > 0) nsat++; else nunsat++;")
     call = "randomize() with { soft %s; }" % softs[-1] if inwith else "randomize()"
     print("    repeat (3) begin ok = %s;" % call)
@@ -278,7 +278,7 @@ for i in range(args.n):
     print("  function bit clean(); %sreturn %d; endfunction" % ("".join("if (%s) ; else return 0; " % r for r in divs if r), exact))
     print("  function void run();")
     print("    int n = 0, nc = 0, ok;")
-    print("    for (int ia = 0; ia < 8; ia++) for (int ib = 0; ib < 16; ib++) for (int ic = 0; ic < 4; ic++) for (int id = 0; id < 8; id++) begin a = ia; b = ib; c = ic; d = id; if (holds()) begin n++; nc += clean(); end end")
+    print("    %s if (holds()) begin n++; nc += clean(); end end" % LOOP)
     print("    if (nc > 0) nsat++; else if (n > 0) nxonly++; else nunsat++;")
     print("    repeat (3) begin ok = randomize();")
     if args.fn: print("      if (!ok && nc > 0) begin nord++; continue; end")
