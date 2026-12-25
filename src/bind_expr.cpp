@@ -207,7 +207,8 @@ BX* Elab::sel(BX* b, BX* idx, SrcLoc l) {
   if (t->k == Type::Enum && t->el && t->el->k == Type::PArray) t = t->el;   // enum은 바탕 타입의 범위를 따른다
   u32 ew = t->k == Type::PArray ? t->el->w : 1; Type* et = t->k == Type::PArray ? t->el : t->four ? tyLogic : tyBit; i64 lo = t->k == Type::PArray ? t->r : 0; bool desc = t->k != Type::PArray || t->l >= t->r;
   if (idx->isConst) {
-    if (idx->cv.hasX()) { BX* r = mk(BO::Sel, et, l, {b}); r->n = -(i64)ew; r->sw = ew; return fold(r); }
+    bool far = false; if (idx->cv.w > 64) { const u64* q = idx->cv.words(); u64 e = idx->ty->sg && q[nW(idx->cv.w) - 1] >> ((idx->cv.w - 1) % 64) & 1 ? ~0ull : 0; for (u32 i = 1; i < nW(idx->cv.w); i++) if (q[i] != (i + 1 == nW(idx->cv.w) ? e & topMask(idx->cv.w) : e)) far = true; }   // 64비트로 자르면 안 되는 색인
+    if (idx->cv.hasX() || far) { BX* r = mk(BO::Sel, et, l, {b}); r->n = -(i64)ew; r->sw = ew; return fold(r); }
     i64 i = idx->cv.toI64(idx->ty->sg), o = (desc ? i - lo : lo - i) * ew; if (o < 0 || o >= (i64)t->w) warnAt(l, "bit select [%ld] is out of range", (long)i); return partSel(b, o, ew, l, et); }
   BX* r = mk(BO::Sel, et, l, {b, idx}); r->n = desc ? -lo * ew : lo * ew; r->n2 = desc ? ew : -(i64)ew; r->sw = ew; r->flag2 = b->flag2; return r;
 }

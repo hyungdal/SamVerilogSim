@@ -135,6 +135,7 @@ struct Elab {
   void driveNet(BX* target, struct CaNode* ca, u32 off, T s0, T s1, SrcLoc loc);  bool regDriven(BX* b, SrcLoc l);
   void bindAssert(Scope* s, ast::Item* it, CodeGen* g = nullptr); void bindClocking(Symbol* y); void bindSpecify(Scope* s, ast::Item* it);
   std::unordered_map<Symbol*, struct ModPath*> specPorts; struct ModPath* specPort(Scope* c, Symbol* y); void finishSpecify(); void sdfAnnotate(CodeGen& g, ast::Expr* e);   // specify.cpp
+  void noteDelayed(Scope* s, ast::Item* sp); void bindTiming(Scope* s, ast::Item* it); void finishTiming();   // tcheck.cpp
   Type* covergroupType(Symbol* y); BX* coverMethod(BX* o, const string& n, ast::Expr* call, Scope* s); BX* newCover(Type* t, ast::Expr* e, Scope* s);
   void err(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 3, 4)));
 };

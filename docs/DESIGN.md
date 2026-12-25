@@ -3,7 +3,7 @@
 코드만 봐서는 알기 어려운 약속과 Icarus에서 실측한 동작을 적는다.
 
 ## 흐름과 파일
-전처리·lexer(`preproc` `lexer`) → parser(`parser` `parser_items`, AST는 `ast.h`) → elaboration(`elab` `types`) → 바인딩(`bind_expr` `bind_sys` `bind_stmt`, 결과는 `BX`) → 실행 노드(`lower`, `nodes.h`의 `Ex`/`Lx`)와 명령 목록 `Instr` → 이벤트 커널(`sched` `net` `sim`). 출력·파일·난수는 `sys` `format`, 배열·문자열 메서드는 `methods`, 파형은 `vcd`, 모듈 경로 지연과 SDF는 `specify`, 클래스는 `class`, 내장 package std는 `std`, union과 패턴 매칭은 `pattern`, randsequence는 `randseq`, 미구현 기능은 `stubs`.
+전처리·lexer(`preproc` `lexer`) → parser(`parser` `parser_items`, AST는 `ast.h`) → elaboration(`elab` `types`) → 바인딩(`bind_expr` `bind_sys` `bind_stmt`, 결과는 `BX`) → 실행 노드(`lower`, `nodes.h`의 `Ex`/`Lx`)와 명령 목록 `Instr` → 이벤트 커널(`sched` `net` `sim`). 출력·파일·난수는 `sys` `format`, 배열·문자열 메서드는 `methods`, 파형은 `vcd`, 모듈 경로 지연과 SDF는 `specify`, 타이밍 체크와 지연 신호는 `tcheck`, 클래스는 `class`, 내장 package std는 `std`, union과 패턴 매칭은 `pattern`, randsequence는 `randseq`, 미구현 기능은 `stubs`.
 
 ## 값과 식
 - 4-state 부호화 (a,b): 0=(0,0), 1=(1,0), z=(0,1), x=(1,1). 64비트 이하는 `ev()`, 넓은 값은 `evw`, 실수는 `evr`, 일반 값은 `evv`/`evp`.
@@ -42,6 +42,16 @@
 - 안에서 구동하는 input 포트와, 안에서 구동하지 않으면서 폭이 다른 output 포트는 inout으로 바꾸고 경고한다(23.3.3.1). 폭이 다른 output은 `assignConv`로 확장한다.
 - tranif의 지연은 `TranLink::dly`, 스위치가 읽는 net의 강도만 바뀌어도 `Resolver::sdep`이 스위치를 다시 계산한다.
 - `a <= @(ev) b`는 fork한 스레드가 문장이 실행되는 자리에서 바로 기다리기 시작하고(`Op::Fork`의 fl 2), 이벤트가 나면 NBA 영역에 대입을 예약한다.
+
+## 타이밍 체크와 지연 신호 (31장, `tcheck.cpp`)
+표준 문서가 저장소에 없어 [기억]은 31장을 기억으로 적은 것이다.
+- `TStream`: 단자 하나의 값 흐름. 키는 (인스턴스, Symbol, leaf, lsb, 폭)이라 같은 변수에 이은 두 포트도 지연이 따로다. 바뀔 때마다 `dly`만큼 늦춰 전달하고(짧은 펄스도 통과) 도착하면 지연 신호(숨은 변수 `out` → 연속 대입)를 먼저 갱신한 뒤 체크에 알린다. 같은 시각에 도착하는 값은 원래 (시각, delta)가 다르면 다른 delta에 전달해(`Batch`) 클록과 NBA 데이터의 앞뒤를 지킨다.
+- `TChk`: 판정은 도착 순서로 하되 원래 시각으로 계산한다. x = 데이터 시각 - 기준 시각일 때 위반은 `-s < x < h`. `$setup $removal`은 s만, `$hold $recovery`는 h만, `$recrem(ref, data, recovery, removal)`은 h=recovery, s=removal. x가 0이면 s와 h가 모두 양수이거나, s=0, h>0이고 데이터가 나중에 처리될 때만 위반. 보고 시각과 notifier는 늦춘 신호가 도착한 때다.
+- 전이 번호 = 이전*3 + 다음, z는 x로 본다. 에지 없는 단자는 값이 바뀌면 사건, 벡터의 에지는 LSB, 벡터의 여러 비트가 함께 바뀌면 한 번의 위반이다(31.8).
+- skew 세 종류는 원래 신호, 나머지는 늦춘 신호를 쓴다. skew류와 `$nochange`는 한 시각의 사건을 react 영역까지 모은 뒤 `TChk::eval`에서 판정한다(같은 시각의 기준과 데이터는 위반이 아니다). `$timeskew $fullskew`는 기본이 타이머 방식: 한계가 지나면 바로 알리고 쉰다 [기억].
+- 지연 정하기(`solve`, 31.9): 한계가 둘인 체크마다 `r >= d + 1 - s`, `d >= r + 1 - h`(한계가 0이면 1을 더하지 않는다)를 만족하는 가장 작은 지연을 최장 경로로 구한다. 풀리지 않으면 경고하고 절댓값이 가장 작은 음수 한계를 0으로 바꿔 다시 푼다. s+h가 0 이하면 경고하고 음수를 0으로 바꾼다.
+- 조건(31.7): 신호, `~신호`, 신호와 0·1의 비교만. x면 `==`와 `!=`만 참 [기억]. notifier(표 31-13): 0과 1은 뒤집고 x는 1로, z는 그대로.
+- `-gspecify`가 없으면 체크는 만들지 않고 지연 신호만 원래 신호에 잇는다(`bindTiming`의 앞부분). 지연 신호는 드라이버가 있는 net이므로 `scanDrives`가 `noteDelayed`로 미리 알린다.
 
 ## 시각 0 (Icarus 12의 소스와 실측으로 확인, `sim.cpp`의 runSim)
 1. 변수 초기값(`-g2012`)과 상수가 섞이지 않은 연속 대입을 먼저 계산한다. 기다리는 스레드가 없으므로 이벤트가 없다.

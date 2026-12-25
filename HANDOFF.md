@@ -1,38 +1,36 @@
 # HANDOFF (덮어쓰기, 60줄 이내)
 
-갱신: 2026-12-24 (UTC), 세션 5. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
+갱신: 2026-12-25 (UTC), 세션 6. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-지금까지의 작업은 모두 **`main`**에 있다. `main`의 최신 커밋에서 시작한다. 세션 5의 작업 브랜치(`claude/peaceful-brahmagupta-450zno`)는 합쳐져 쓰지 않는다.
+세션 5까지는 **`main`**에 있고, 세션 6(타이밍 체크)은 `main` 바로 위의 브랜치 **`claude/amazing-hawking-8tp6ei`**에 있다. `main`에 아직 합쳐지지 않았으면 `git fetch origin claude/amazing-hawking-8tp6ei && git merge FETCH_HEAD`로 가져온 뒤 시작한다.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
-2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초)
+2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
-
-실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim). src/는 줄이 매우 길어 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다.
+4. 실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim). src/는 줄이 매우 길어 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다.
 
 ## 현재 상태
-M0~M2 완료(타이밍 체크 제외). M3 거의 끝. M4는 sequence event만 남았다. 작업 트리에 하다 만 코드는 없다(타이밍 체크는 설계만 있다). 표의 점수는 인계할 때 다시 잰 값이다.
+M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았다. 작업 트리에 하다 만 코드는 없다. 표의 점수는 인계할 때 다시 잰 값이다.
 
-| 채점 | 세션 4 | 지금 | Icarus 12 |
+| 채점 | 세션 5 | 지금 | Icarus 12 |
 |---|---|---|---|
-| ivtest vlg / sv | 1756/1776, 897/918 | **1756/1776, 897/918** | 1731/1775, 808/918 |
-| ivtest vvp | 1295/1565 | **1292/1565** | 491/1565 |
-| sv-tests | 866/1028 | **897/1028** | 609/1028 |
-| verify.sh | 85/85 | **106/106** | |
+| ivtest vlg / sv | 1756/1776, 897/918 | **1757/1776, 897/918** | 1731/1775, 808/918 |
+| ivtest vvp | 1292/1565 | **1374/1565** | 491/1565 |
+| sv-tests | 897/1028 | **897/1028** | 609/1028 |
+| verify.sh | 106/106 | **126/126** | |
 
-vvp가 3개 준 것은 8.25.1 검사 때문이다(아래 "일부러 다르게 한 것"). vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다.
+vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다. `tools/run_tchk.py`는 140개 중 122개 통과, 11개는 비교할 시각이 없고, 7개는 원인을 확인했다: VPI로 한계를 바꿈 2(*_hdl_vpi_put), 감시하지 않는 체크 1(period_hdl_objects), 나머지 4는 아래 "타이밍 체크"의 차이.
 
 ## 다음 할 일 (한 세션에 하나씩, 위에서부터)
-1. **타이밍 체크와 notifier**(31장): 조사와 설계를 끝내고 코드를 쓰기 직전에 사용자 요청으로 멈췄다. **docs/TCHECK.md를 읽고 그대로 `src/tcheck.cpp`를 만든다**(넣을 자리, 판정식, 지연 풀이, 거부할 것과 받을 것, 확인 방법이 있다). 지금 코드는 src/specify.cpp의 `IK::TimingCheck`에서 경고만 하고 무시한다. parser는 끝났다: `it->name`이 이름, `it->list`가 인수(빈 인수는 null, 에지·조건은 EK::EdgeE의 op, a[1], name). 크면 음수 한계와 지연 신호를 다음 세션으로 나눈다.
-2. **SDF 나머지**: TIMINGCHECK, INTERCONNECT, COND(vvp의 sdf_* 41개). src/specify.cpp의 SDF 읽기 부분. TIMINGCHECK는 1번이 먼저다.
+1. **SDF TIMINGCHECK**(vvp 약 17개): src/specify.cpp의 `struct Sdf`가 읽고 버리며 경고한다. src/tcheck.cpp의 `groups[인스턴스].chk`에서 이름·에지·조건이 맞는 `TChk`를 찾아 `s`, `h`를 바꾸고 `solve(Group&)`를 다시 부르면 된다(원래 한계를 따로 두어야 한다: solve가 음수 한계를 0으로 바꾼다). SETUP과 HOLD는 `$setuphold`에도 적용된다. `$sdf_annotate`는 시각 0의 실행 중에 불리므로 이미 `dly`를 쓴 값이 있을 때의 처리(*_sdf_startup_*)를 정해야 한다. 확인: `tools/run_tchk.py --sdf`.
+2. **SDF 나머지**: COND의 나머지(sdf_cond_* 8개, 대부분 경고 문구)와 sdf_escaped_*, 그다음 INTERCONNECT(29개, 크므로 따로 한 세션).
 3. **randomize 뼈대**: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·get/set_randstate, `std::randomize`. stub은 `bindRandomize`, `randMethod`, `lowerRandomize`(src/stubs.cpp). 난수는 `rtRandom() curRng() seedRng rngText rngFrom`이 이미 있고, `ClassObj::rs`, `ClassType::randInfo`는 자리만 있다.
 4. **제약 풀이기**: AST(`ConsItem`)는 끝났고 `ClassType::cons`는 비어 있다. 18장 실패 약 70개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 거의 오르지 않는다. UVM의 전제다.
 5. **clocking과 `##` 지연**, 6. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 7. **covergroup**, 8. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개).
 
 ## 아직 stub인 기능 (src/stubs.cpp, 쓰면 컴파일 오류를 낸다)
 randomize(std::randomize 포함), covergroup, clocking, concurrent assertion, DPI, wait_order, `##` 지연, sampled value 함수.
-경고만 내는 것: 타이밍 체크, PATHPULSE$, pulsestyle/showcancelled, SDF의 INTERCONNECT 등, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환).
-작은 제한: randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다.
+경고만 내는 것: PATHPULSE$, pulsestyle/showcancelled, SDF의 TIMINGCHECK와 INTERCONNECT 등, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환). 작은 제한: randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다.
 
 ## 실패한 접근과 이유
 - `connect()` 전에 컴파일한 함수를 그대로 쓰면 alias가 바뀐 신호를 가리킨다. connect 뒤에 다시 컴파일해야 한다.
@@ -43,12 +41,13 @@ randomize(std::randomize 포함), covergroup, clocking, concurrent assertion, DP
 Verilog
 - event 배열은 허용한다(1364-2005 문법, event_array). `$sscanf`의 빈 입력과 `%s`는 -1(21.3.4.3, scanf4). VCD에 Icarus라고 쓰지 않는다(dump_memword, vcd-dup, br_gh156).
 - `a <= @(ev) b`는 이벤트 뒤 NBA 영역에서 대입한다(4.9.4: nb_ec_*, pv_wr_vec*_nb_ec). 실수에 `%`는 거부한다(표 11-1).
-- 범위를 벗어난 넓은 인덱스는 x를 읽는다(signed_a). rnmos 등은 강도를 줄인다(28.13).
+- 범위를 벗어난 넓은 인덱스는 상수여도 x를 읽고 쓰기는 버린다(signed_a. Icarus 12는 64비트로 잘라 쓴다). rnmos 등은 강도를 줄인다(28.13).
 - 경로 지연: 조건이 x면 참(30.4.4.1), 짧은 펄스는 없앤다(30.7), 병렬 경로는 비트마다 따로 계산한다(delayed_sfunc).
 - 같은 이벤트를 기다리는 스레드는 기다린 순서대로 깨운다(pic). pr1403406b, resetall의 gold는 iverilog 명령행 경고를 포함한다.
 - `%u`는 문자열 상수도 32비트 단위로 쓴다(string_const_vec_val). 같은 변수에 이은 두 포트는 서로 다른 net이라 하나를 force해도 다른 쪽은 그대로다(vlog95_port_alias_instance_nested).
 - 비트 선택의 procedural assign은 Icarus처럼 받고 경고한다(10.6.1). 위쪽 인스턴스의 parameter로 만든 상수식과 `!&a`는 받는다. `~ |a`류와 이항 `~&`(-gicarus-misc)는 거부한다.
 - `%p`, `%l`은 `-g2005`에서도 지원한다. br916*, pr1830834의 식 인자 제한은 따라 하지 않는다. 시각 0의 상수 입력 순서는 다를 수 있다.
+- 타이밍 체크: 표준이 허용하는 벡터 단자(31.8), 비트·부분 선택 단자, `edge [..]` 단자, `&&& (EN == 1'b1)`은 받는다: *_hdl_vector*_fail, *_selected_fail, *_edge_data/reference_fail, width_hdl_edge_unsupported, setuphold_hdl_data_condition_fail, timing_delayed_bit_*reference_fail(vvp의 NOERR 23개). 조건이 x면 `!==`도 거짓이다(31.7, pulse_cond_four_state). Icarus는 참으로 본다. 풀 수 있는 음수 한계는 0으로 바꾸지 않는다. Icarus는 체크가 겹치면 0으로 바꿔 위반이 더 나거나 원래 시각에 보고한다(recrem_shared_signed_fallback, recrem_falling_standalone_release, setuphold_shared_reference_fallback, recrem_falling_control_width_fallback).
 SystemVerilog
 - `min/max`의 `with`는 그 식 값의 최소·최대(7.12.1. Icarus는 필터로 본다), `sum() with (x > 3)`은 1비트 합(7.12.3), `find`는 `with`가 필요하다(7.12.1).
 - 빈 배열의 `%p`는 `'{}`. class 메서드의 `%m`은 `모듈.클래스::메서드`. 형 없는 parameter의 폭은 식의 자기 결정 폭(6.20.2, param-width).

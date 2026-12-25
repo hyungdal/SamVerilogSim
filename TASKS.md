@@ -8,7 +8,7 @@
 - [x] M2 elaboration, 식·문장 코드 생성, 스케줄러, net·gate·UDP, system task, VCD, 첫 채점 1550/1776
 - [x] M2 거부 검사, 식 계산, 이름과 선언, 시각 0 순서: 1680/1776
 
-## M2 Verilog-2005 (끝: 1758/1776, 타이밍 체크만 남음)
+## M2 Verilog-2005 (끝: 1757/1776, SDF 일부만 남음)
 실행 순서
 - [x] 시각 0 순서를 docs/DESIGN.md 규칙대로 (pr1956211 br_ml20190806a pr243 pr590 pr596 pr693 pr812 pr985 pr1002a pr2043585 pic)
 - [x] `@*`에서 begin-end 블록이나 for 문이 스스로 쓰는 변수는 감시 목록에서 빼기 (br1000)
@@ -51,12 +51,14 @@ system task
 - [x] `$itor`·실수 출력 반올림, `%G` `%E`, `$ferror`, `$fread` `$readmem` `$writemem` 인자 검사, `$fscanf %u %z`, `$q_exam`의 x 값, `%s`의 0 문자, `$printtimescale`, `$urandom`
 - [x] `-g2005`에서도 `logic` 키워드 (br_gh1178b/c), 부호 없는 문맥의 상수식 (pr1823732), x가 든 부분 선택 (undef_lval_select*), VCD에 parameter
 
-타이밍 체크 (vlg는 pr1520314 하나, vvp 목록은 `-gspecify`를 쓰는 450개 중 331개)
-- [ ] `$setup $hold $setuphold $recovery $removal $recrem $skew $timeskew $fullskew $width $period $nochange`와 notifier, 지연 신호 (설계 끝: docs/TCHECK.md, 코드는 아직)
-- [ ] SDF TIMINGCHECK, INTERCONNECT, COND, PATHPULSE$
+타이밍 체크와 SDF
+- [x] `$setup $hold $setuphold $recovery $removal $recrem $skew $timeskew $fullskew $width $period $nochange`와 notifier, 음수 한계와 지연 신호 (pr1520314, vvp 82개)
+- [ ] SDF TIMINGCHECK (vvp 약 17개, `tools/run_tchk.py --sdf`의 약 80개)
+- [ ] SDF COND의 나머지 (sdf_cond_* 8개), sdf_escaped_*, br_gh1248
+- [ ] SDF INTERCONNECT, PATHPULSE$ (sdf_interconnect* 등 29개)
 
 거부해야 할 코드
-- [x] vlg의 NOERR. 남은 것은 event_array(HANDOFF의 차이 참고)와 pr1520314
+- [x] vlg의 NOERR. 남은 것은 event_array(HANDOFF의 차이 참고)
 - [x] sv와 vvp 목록의 거부 검사(남은 것은 HANDOFF의 차이 참고)
 
 - [x] 고친 기능마다 tests_agent/에 작은 테스트 추가(거부 검사는 tests_agent/reject/), `./verify.sh`로 채점

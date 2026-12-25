@@ -1,0 +1,35 @@
+clash dd=1 at 1
+bits dd=xxx0 at 2
+bits dd=0000 at 8
+clash dc=0 at 11
+clash de=0 at 11
+clash dc=1 at 62
+clash de=1 at 112
+clash dd=0 at 151
+bits dd=0001 at 154
+bits dd=1111 at 160
+x=-20 early q=1, late q=1, reset q=0
+Timing violation: $setuphold setup at 1182 (module units), interval=19 limit=20, tests_agent/tcheck_delayed.v:11, scope=tb.l
+x=-19 early q=1, late violation*1, reset q=0
+Timing violation: $setuphold setup at 1761 (module units), interval=13 limit=20, tests_agent/tcheck_delayed.v:11, scope=tb.l
+x=-13 early q=1, late violation*1, reset q=0
+x=-12 early q=1, late q=0, reset q=0
+x=4 early q=1, late q=0, reset q=0
+x=5 early q=1, late q=0, reset q=0
+Timing violation: $recrem recovery at 4035 (module units), interval=6 limit=15, tests_agent/tcheck_delayed.v:17, scope=tb.s
+x=6 early q=1, late q=0, reset violation*1
+Timing violation: $recrem recovery at 4601 (module units), interval=10 limit=15, tests_agent/tcheck_delayed.v:17, scope=tb.s
+x=10 early q=1, late q=0, reset violation*1
+Timing violation: $recrem recovery at 5171 (module units), interval=11 limit=15, tests_agent/tcheck_delayed.v:17, scope=tb.s
+Timing violation: $setuphold hold at 5182 (module units), interval=11 limit=31, tests_agent/tcheck_delayed.v:5, scope=tb.e
+x=11 early violation*1, late q=0, reset violation*1
+Timing violation: $recrem recovery at 5742 (module units), interval=14 limit=15, tests_agent/tcheck_delayed.v:17, scope=tb.s
+Timing violation: $setuphold hold at 5756 (module units), interval=14 limit=31, tests_agent/tcheck_delayed.v:5, scope=tb.e
+x=14 early violation*1, late q=0, reset violation*1
+Timing violation: $setuphold hold at 6331 (module units), interval=15 limit=31, tests_agent/tcheck_delayed.v:5, scope=tb.e
+x=15 early violation*1, late q=0, reset q=1
+Timing violation: $setuphold hold at 6921 (module units), interval=30 limit=31, tests_agent/tcheck_delayed.v:5, scope=tb.e
+x=30 early violation*1, late q=0, reset q=1
+x=31 early q=0, late q=0, reset q=1
+shift q1=1 q2=0
+shift q1=1 q2=1

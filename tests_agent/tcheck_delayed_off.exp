@@ -1,0 +1,20 @@
+clash dd=1 at 1
+clash dc=1 at 51
+clash de=1 at 101
+clash dd=0 at 151
+bits dd=1111 at 152
+x=-20 early q=1, late q=1, reset q=0
+x=-19 early q=1, late q=1, reset q=0
+x=-13 early q=1, late q=1, reset q=0
+x=-12 early q=1, late q=1, reset q=0
+x=4 early q=0, late q=0, reset q=1
+x=5 early q=0, late q=0, reset q=1
+x=6 early q=0, late q=0, reset q=1
+x=10 early q=0, late q=0, reset q=1
+x=11 early q=0, late q=0, reset q=1
+x=14 early q=0, late q=0, reset q=1
+x=15 early q=0, late q=0, reset q=1
+x=30 early q=0, late q=0, reset q=1
+x=31 early q=0, late q=0, reset q=1
+shift q1=1 q2=0
+shift q1=1 q2=1

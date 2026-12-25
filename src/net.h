@@ -25,4 +25,4 @@ struct Resolver : Waiter {   // 드라이버가 여럿인 net 한 leaf
 void netUpdate(Driver* d, const u64* v); void countDrivers(Signal* s, u32 leaf, u32 bit, u32 cnt[3]);
 bool isForced(Signal* s, u32 leaf, u32 bit, V2& under);
 u8 strengthOf(T t, bool one);
-void caPut(CaTarget& x, const u64* v, bool iv); V2 ivLogic(u8 x); void mpRecv(MpDrv* m, const u64* v); void mpInit(MpDrv* m);
+void caPut(CaTarget& x, const u64* v, bool iv); V2 ivLogic(u8 x); void mpRecv(MpDrv* m, const u64* v); void mpInit(MpDrv* m); void startTiming();

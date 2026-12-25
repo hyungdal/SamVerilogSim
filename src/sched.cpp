@@ -331,7 +331,7 @@ void Sim::runSlot() {
   for (;;) {
     for (;;) { region = 0; drain(active); if (halt) return; deltas++; if (!inactive.empty()) { active.take(inactive); continue; } if (!nba.empty() || !nbaFns.empty()) { if (!nba.empty()) applyNba(nba); if (!nbaFns.empty()) runFns(nbaFns); continue; } if (!observed.empty()) { runFns(observed); continue; } break; }
     if (react.empty() && reinact.empty() && renba.empty() && reNbaFns.empty()) return;
-    for (;;) { region = 1; drain(react); if (halt) return; if (!reinact.empty()) { react.take(reinact); continue; } if (!renba.empty() || !reNbaFns.empty()) { if (!renba.empty()) applyNba(renba); if (!reNbaFns.empty()) runFns(reNbaFns); continue; } break; } region = 0; }
+    for (;;) { region = 1; drain(react); if (halt) return; deltas++; if (!reinact.empty()) { react.take(reinact); continue; } if (!renba.empty() || !reNbaFns.empty()) { if (!renba.empty()) applyNba(renba); if (!reNbaFns.empty()) runFns(reNbaFns); continue; } break; } region = 0; }
 }
 void Sim::runAll() {
   for (;;) {

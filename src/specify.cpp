@@ -61,10 +61,11 @@ ModPath* Elab::specPort(Scope* c, Symbol* y) {   // 경로 지연의 목적지�
   if (!it->second.count(y->name) || !y->ty->bits()) return nullptr; ModPath*& m = specPorts[y]; if (!m) { m = new ModPath; m->port = y; } return m;
 }
 void Elab::bindSpecify(Scope* s, Item* it) {
+  for (Item* x : it->items) if (x->k == IK::TimingCheck) try { bindTiming(s, x); } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; }
   static std::unordered_set<Item*> told; if (!opt.specify) return;   // -gspecify가 없으면 Icarus처럼 경로 지연을 쓰지 않는다
-  auto once = [&](Item* x, const char* m) { if (told.insert(x).second) warnAt(x->loc, "%s", m); }; bool tc = false; vector<PathSrc*>& all = scopePaths[s];
+  auto once = [&](Item* x, const char* m) { if (told.insert(x).second) warnAt(x->loc, "%s", m); }; vector<PathSrc*>& all = scopePaths[s];
   for (Item* x : it->items) {
-    if (x->k == IK::TimingCheck) { if (!tc) once(x, "timing checks are not supported yet and are ignored"); tc = true; continue; } if (x->k == IK::PulseStyle) { if (x->kw == T::kw_showcancelled || x->kw == T::kw_pulsestyle_ondetect) once(x, "pulse style declarations are not supported yet and are ignored"); continue; }
+    if (x->k == IK::PulseStyle) { if (x->kw == T::kw_showcancelled || x->kw == T::kw_pulsestyle_ondetect) once(x, "pulse style declarations are not supported yet and are ignored"); continue; }
     if (x->k == IK::Var && x->var && x->var->name && x->var->name->rfind("PATHPULSE$", 0) == 0) once(x, "PATHPULSE$ limits are not supported yet and are ignored"); if (x->k != IK::SpecPath) continue;
     try {
       u64 d[12]; size_t nd = std::min<size_t>(x->delay->size(), 12); for (size_t i = 0; i < nd; i++) { BX* b = bindC((*x->delay)[i], s); if (!b->isConst || !(b->ty->bits() || b->ty->isReal())) { err((*x->delay)[i]->loc, "a path delay must be a constant"); throw CompileError{}; } bool neg = b->ty->isReal() ? b->cv.r < 0 : b->ty->sg && b->cv.toI64(true) < 0; d[i] = neg ? 0 : scaleDelay(b->cv, b->ty->sg, s); } fill12(d, nd);
@@ -81,7 +82,7 @@ void Elab::bindSpecify(Scope* s, Item* it) {
     } catch (CompileError&) { if (diag.errors >= diag.maxErrors) throw; } }
 }
 void Elab::finishSpecify() {   // 드라이버를 정한 뒤, 감시를 등록하기 전에 부른다
-  if (specPorts.empty()) return; struct Rg { i64 lsb; u32 w; ModPath* m; }; std::unordered_map<Signal*, vector<Rg>> at;
+  finishTiming(); if (specPorts.empty()) return; struct Rg { i64 lsb; u32 w; ModPath* m; }; std::unordered_map<Signal*, vector<Rg>> at;
   for (auto& [y, m] : specPorts) { if (y->k != Symbol::Net) continue; Signal* s = y->sig; i64 l = 0; while (s->alias) { if (s->aPart) l += s->aLsb; s = s->alias; } at[s].push_back({l, y->ty->w, m}); }
   auto attach = [](CaNode* c, CaTarget& t, ModPath* m, u32 lsb) { auto* q = new MpDrv; q->t = t; q->iv = c->isIv; q->mp = m; q->lsb = lsb; MpDrv::B b{}; b.cur = b.out = q->iv ? (u8)0x1d : 3; q->b.assign(t.w, b); t.mp = q; };
   for (CaNode* c : cas) if (c->isInt) { if (c->mp) { for (auto& t : c->t) attach(c, t, c->mp, t.off); continue; } for (auto& t : c->t) { if (!t.l.sig || !t.l.v || t.l.leaf) continue; auto f = at.find(t.l.sig); if (f == at.end()) continue; i64 l = t.l.part ? t.l.lsb : 0; for (auto& r : f->second) if (l >= r.lsb && l + (i64)t.w <= r.lsb + (i64)r.w) { attach(c, t, r.m, (u32)(l - r.lsb)); break; } } }
@@ -145,8 +146,8 @@ struct Sdf {
       if (k == "IOPATH") { iopath(l, nullptr, false); return; } if (k == "COND") { string key = condText(); need('('); kw(); iopath(l, &key, false); need(')'); return; } if (k == "CONDELSE") { need('('); if (kw() != "IOPATH") throw SdfErr{}; iopath(l, nullptr, true); need(')'); return; }
       once(l, k + " is not supported and is ignored."); rest();
     } catch (SdfErr&) { say(l, "ERROR", "Invalid/malformed " + k); i = a; line = la; rest(); } }
-  void check() {   // 타이밍 체크 자체를 아직 지원하지 않으므로 짝이 있는지만 본다
-    int l = line; need('('); string k = kw(); size_t a = i; int la = line; try { Port p = portSpec(), q; bool two = k != "WIDTH" && k != "PERIOD"; if (two) q = portSpec(); for (Scope* c : cells) { bool has = false; string n = "$"; for (char ch : k) n += (char)tolower(ch); for (Item* b : c->mod->items) if (b->k == IK::Specify) for (Item* x : b->items) if (x->k == IK::TimingCheck && *x->name == n) has = true; if (has) once(l, "timing checks are not supported yet; TIMINGCHECK entries are ignored."); else say(l, "ERROR", "Unable to match " + k + " " + (two ? show(p) + " -> " + show(q) : edgeStr(p.edge) + show(p)) + " in " + hierName(c)); } } catch (SdfErr&) { say(l, "ERROR", "Syntax error in TIMINGCHECK SPEC"); } i = a; line = la; rest(); }
+  void check() {   // 한계를 바꾸는 것은 아직 지원하지 않으므로 짝이 있는지만 본다
+    int l = line; need('('); string k = kw(); size_t a = i; int la = line; try { Port p = portSpec(), q; bool two = k != "WIDTH" && k != "PERIOD"; if (two) q = portSpec(); for (Scope* c : cells) { bool has = false; string n = "$"; for (char ch : k) n += (char)tolower(ch); for (Item* b : c->mod->items) if (b->k == IK::Specify) for (Item* x : b->items) if (x->k == IK::TimingCheck && *x->name == n) has = true; if (has) once(l, "TIMINGCHECK is not supported yet; the limits in the specify block are used."); else say(l, "ERROR", "Unable to match " + k + " " + (two ? show(p) + " -> " + show(q) : edgeStr(p.edge) + show(p)) + " in " + hierName(c)); } } catch (SdfErr&) { say(l, "ERROR", "Syntax error in TIMINGCHECK SPEC"); } i = a; line = la; rest(); }
   void cell() {
     int l = line; need('('); if (kw() != "CELLTYPE") throw SdfErr{}; cellType = str(); need(')'); select(l);
     while (!is(')')) { int l2 = line; need('('); string k = kw(); if (k == "DELAY") { while (!is(')')) { need('('); string d = kw(); if (d != "ABSOLUTE" && d != "INCREMENT") { once(l2, d + " is not supported and is ignored."); rest(); continue; } incr = d == "INCREMENT"; while (!is(')')) delDef(); } } else if (k == "TIMINGCHECK") { while (!is(')')) check(); } else { once(l2, k + " is not supported and is ignored."); rest(); } } }

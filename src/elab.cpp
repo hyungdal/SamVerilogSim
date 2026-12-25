@@ -393,6 +393,7 @@ void Elab::noteDrive(Scope* s, Expr* e) {
 static int gateOutputs(T k, size_t n) { switch (k) { case T::kw_buf: case T::kw_not: return (int)n - 1; case T::kw_tran: case T::kw_rtran: case T::kw_tranif0: case T::kw_tranif1: case T::kw_rtranif0: case T::kw_rtranif1: return 2; default: return 1; } }
 void Elab::scanDrives(Scope* s) {
   for (Item* it : s->work) {
+    if (it->k == IK::Specify) noteDelayed(s, it);
     if (it->k == IK::ContAssign) for (auto& [l, r] : it->assigns) { if (opt.gen < 2001 && l->k == EK::Ident && !find(s, l->name, false)) { err(l->loc, "'%s' must be declared before it is assigned in Verilog-1995", l->name->c_str()); continue; } noteDrive(s, l); }
     else if (it->k == IK::Gate) for (auto& d : it->insts) { int n = gateOutputs(it->kw, d.conns.size()); for (size_t i = 0; i < d.conns.size(); i++) { if ((int)i < n) noteDrive(s, d.conns[i].e); else implicitNets(d.conns[i].e, s); } }
     else if (it->k == IK::Inst) { ModuleDecl* m = findModule(it->name, it->loc, s); if (m && m->kind == ModuleDecl::Primitive) for (auto& d : it->insts) for (size_t i = 0; i < d.conns.size(); i++) { if (!i) noteDrive(s, d.conns[i].e); else implicitNets(d.conns[i].e, s); } } }

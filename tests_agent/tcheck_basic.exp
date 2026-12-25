@@ -1,0 +1,153 @@
+x=-10 00000000
+Timing violation: $setup at 319 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:7, scope=tb.p
+Timing violation: $setuphold setup at 319 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $removal at 319 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:10, scope=tb.p
+x=-9 00001101
+Timing violation: $setup at 524 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:7, scope=tb.p
+Timing violation: $setuphold setup at 524 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $removal at 524 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:10, scope=tb.p
+x=-5 00001101
+Timing violation: $setup at 728 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:7, scope=tb.p
+Timing violation: $setuphold setup at 728 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $removal at 728 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:10, scope=tb.p
+Timing violation: $recrem removal at 728 (module units), interval=4 limit=5, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold setup at 728 (module units), interval=4 limit=5, tests_agent/tcheck_basic.v:14, scope=tb.p
+x=-4 10101101
+Timing violation: $setuphold setup at 928 (module units), interval=0 limit=10, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recrem removal at 928 (module units), interval=0 limit=5, tests_agent/tcheck_basic.v:12, scope=tb.p
+x=0 data first 00100100
+Timing violation: $hold at 1128 (module units), interval=0 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 1128 (module units), interval=0 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 1128 (module units), interval=0 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 1128 (module units), interval=0 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 1128 (module units), interval=0 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 1128 (module units), interval=0 limit=10, tests_agent/tcheck_basic.v:22, scope=tb.c
+Timing violation: $hold at 1128 (module units), interval=0 limit=10, tests_agent/tcheck_basic.v:24, scope=tb.c
+Timing violation: $hold at 1128 (module units), interval=0 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+x=0 reference first 01110110
+Timing violation: $hold at 1329 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 1329 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 1329 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 1329 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 1329 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 1329 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:22, scope=tb.c
+Timing violation: $hold at 1329 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:24, scope=tb.c
+Timing violation: $hold at 1329 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+x=1 01110110
+Timing violation: $hold at 1533 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 1533 (module units), interval=4 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 1533 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 1533 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 1533 (module units), interval=4 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 1533 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:22, scope=tb.c
+Timing violation: $hold at 1533 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:24, scope=tb.c
+Timing violation: $hold at 1533 (module units), interval=4 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+x=4 01110110
+Timing violation: $hold at 1738 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $recovery at 1738 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 1738 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $hold at 1738 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:22, scope=tb.c
+Timing violation: $hold at 1738 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:24, scope=tb.c
+Timing violation: $hold at 1738 (module units), interval=5 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+x=5 00110010
+Timing violation: $hold at 1947 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $recovery at 1947 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 1947 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $hold at 1947 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:22, scope=tb.c
+Timing violation: $hold at 1947 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:24, scope=tb.c
+Timing violation: $hold at 1947 (module units), interval=9 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+x=9 00110010
+x=10 00000000
+Timing violation: $hold at 2358 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 2358 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 2358 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 2358 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 2358 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 2358 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:23, scope=tb.c
+Timing violation: $hold at 2358 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:25, scope=tb.c
+Timing violation: $hold at 2358 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:27, scope=tb.c
+en=0 101010
+Timing violation: $hold at 2559 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 2559 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 2559 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 2559 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 2559 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 2559 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:22, scope=tb.c
+Timing violation: $hold at 2559 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:24, scope=tb.c
+Timing violation: $hold at 2559 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+en=1 010101
+Timing violation: $hold at 2760 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 2760 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 2760 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 2760 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 2760 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 2760 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+Timing violation: $hold at 2760 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:27, scope=tb.c
+en=x 110000
+Timing violation: $hold at 2961 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 2961 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 2961 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 2961 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 2961 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 2961 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+Timing violation: $hold at 2961 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:27, scope=tb.c
+en=z 110000
+Timing violation: $hold at 3162 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 3162 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 3162 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 3162 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 3162 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 3162 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+Timing violation: $hold at 3162 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:27, scope=tb.c
+Timing violation: $hold at 3162 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:29, scope=tb.c
+v=10 10
+Timing violation: $hold at 3363 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:8, scope=tb.p
+Timing violation: $setuphold hold at 3363 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:9, scope=tb.p
+Timing violation: $recovery at 3363 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:11, scope=tb.p
+Timing violation: $recrem recovery at 3363 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:12, scope=tb.p
+Timing violation: $setuphold hold at 3363 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:13, scope=tb.p
+Timing violation: $hold at 3363 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:26, scope=tb.c
+Timing violation: $hold at 3363 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:27, scope=tb.c
+Timing violation: $hold at 3363 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:28, scope=tb.c
+v=01 01
+Timing violation: $hold at 3564 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:37, scope=tb.e
+Timing violation: $hold at 3564 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:39, scope=tb.e
+Timing violation: $hold at 3564 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:40, scope=tb.e
+edge 01: 1101
+Timing violation: $hold at 3765 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:38, scope=tb.e
+Timing violation: $hold at 3765 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:40, scope=tb.e
+edge 10: 1010
+Timing violation: $hold at 3966 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:37, scope=tb.e
+Timing violation: $hold at 3966 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:40, scope=tb.e
+edge 0x: 1001
+Timing violation: $hold at 4167 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:37, scope=tb.e
+Timing violation: $hold at 4167 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:40, scope=tb.e
+edge x1: 1001
+Timing violation: $hold at 4368 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:38, scope=tb.e
+Timing violation: $hold at 4368 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:40, scope=tb.e
+edge 1z: 1010
+Timing violation: $hold at 4569 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:38, scope=tb.e
+Timing violation: $hold at 4569 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:39, scope=tb.e
+Timing violation: $hold at 4569 (module units), interval=1 limit=10, tests_agent/tcheck_basic.v:40, scope=tb.e
+edge z0: 1110
+pulses from 4669000
+Timing violation: $width at 4726 (module units), width=4 limit=10 threshold=3, tests_agent/tcheck_basic.v:46, scope=tb.o
+  width violation at 4726000
+Timing violation: $width at 4785 (module units), width=9 limit=10 threshold=3, tests_agent/tcheck_basic.v:46, scope=tb.o
+  width violation at 4785000
+Timing violation: $period at 4926 (module units), period=19 limit=20, tests_agent/tcheck_basic.v:46, scope=tb.o
+  period violation at 4926000
+Timing violation: $setuphold setup at 5097 (module units), interval=1 limit=4, tests_agent/tcheck_basic.v:52, scope=tb.w
+Timing violation: $setuphold hold at 5098 (module units), interval=1 limit=4, tests_agent/tcheck_basic.v:52, scope=tb.w
+Timing violation: $setuphold hold at 5099 (module units), interval=2 limit=4, tests_agent/tcheck_basic.v:52, scope=tb.w
+vector violations 3
+stamp off 0
+Timing violation: $setuphold setup at 5371 (module units), interval=1 limit=5, tests_agent/tcheck_basic.v:57, scope=tb.g
+check off 1
+check off at data 1
+ff 1
+Timing violation: $setup at 5685 (module units), interval=1 limit=2, tests_agent/tcheck_basic.v:68, scope=tb.f
+ff x
+ff 0
+Timing violation: $setup at 5707 (module units), interval=1 limit=2, tests_agent/tcheck_basic.v:68, scope=tb.f
+notifier z
