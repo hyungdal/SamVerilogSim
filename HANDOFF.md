@@ -22,7 +22,12 @@ M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았�
 vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다. `tools/run_tchk.py --sdf`는 237개 중 200개 통과, 21개는 비교할 시각이 없고, 16개는 원인을 확인했다: VPI로 한계를 바꿈 2(*_hdl_vpi_put), 도구가 세지 못하는 체크 4(period_hdl_objects, period/width_hdl_sdf_units, recrem_delayed_enable), 나머지 10은 아래 "타이밍 체크"의 차이.
 
 ## 다음 할 일 (한 세션에 하나씩, 위에서부터)
-1. **제약 풀이기**: 값을 정하는 자리는 src/rand.cpp `randomizeObj`의 가운데 단계다. 지금은 `consNotice`와 `bindRandomize`가 경고만 한다. 재료: 클래스의 제약 목록 `ClassType::cons`(`layout`이 채운다. AST는 `ConsItem`), with 절은 `RandCall::cons/withIds/sc`, 켜짐 여부는 `consOn`. 세부 항목은 TASKS.md M5-2(with의 이름 찾기, `size()` 제약, randomize(null)의 검사 결과, randc를 solve·soft·dist에 쓴 것 거부). 18장의 남은 실패 66개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 3개쯤 오른다. UVM의 전제다.
+1. **제약 풀이기** (M5-2. 세션 11에서 넷으로 나눴다. 재료: 클래스의 제약 목록 `ClassType::cons`, with 절 `RandCall::cons/withIds/sc`, 켜짐 여부 `consOn`, 값을 정하는 자리는 src/rand.cpp `randomizeObj`의 가운데 단계)
+   - **1a 뼈대와 식 제약** (세션 11에서 하는 중): 제약 식 바인딩(클래스 블록, `with` 절의 이름 찾기 18.7과 `local::`), 식 제약(산술·비교·논리·비트 연산, 선택, 연결, `?:`, `inside`), `->`, `if-else`, 객체 멤버의 제약(18.5.9), 비트 단위 SAT 풀이, 풀 수 없으면 randomize()가 0, randomize(null)과 std::randomize() with의 검사 결과.
+   - **1b 배열**: `foreach`, 동적 배열·큐의 `size()` 제약(크기를 먼저 푼다, 18.5.8.1), 배열 축약 메서드(`sum()` 등, 18.5.8.2), `unique`, 난수 변수로 고르는 인덱스.
+   - **1c 분포와 순서**: `dist`의 가중치, `solve ... before`, `soft`와 `disable soft`(18.5.14), 제약이 걸린 randc, 거부할 것(sv-tests의 NOERR 3개: randc를 solve·soft·dist에 쓴 것).
+   - **1d 나머지**: 제약 안의 함수 호출(인자를 먼저 푼다, 18.5.12), 분포 품질(구간 도메인), 성능.
+   18장의 남은 실패 66개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 3개쯤 오른다. UVM의 전제다.
 2. **clocking과 `##` 지연**, 3. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 4. **covergroup**, 5. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개. 지금 uvm_pkg.sv는 `reg/uvm_reg_model.svh:300`의 `negative value for unsigned enum 'UVM_CVR_ALL'`에서 먼저 멈춘다. 원인은 아직 보지 않았다).
 
 ## 아직 stub인 기능 (src/stubs.cpp, 쓰면 컴파일 오류를 낸다)
