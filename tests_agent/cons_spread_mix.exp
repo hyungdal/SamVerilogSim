@@ -1,0 +1,8 @@
+rand_mode PASS
+randomize with PASS
+bytes PASS
+queue PASS
+not equal PASS
+ordered PASS
+wide and narrow PASS
+wide near the low end PASS

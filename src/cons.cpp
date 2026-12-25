@@ -968,6 +968,9 @@ struct CS {
     for (size_t i = 0; i < rnodes.size(); i++) if (rnodes[i].up < 0 && prepTree((int)i)) nprep.insert((int)i); }
   vector<NIv> niv, tiv;   // niv, tiv: 마디와 항의 구간(부호 있는 값)
   NIv ivOf(int c) const { return c < 0 ? tiv[(size_t)(-1 - c)] : niv[(size_t)c]; }   // 가지 c(마디, 음수면 원소)의 구간
+  struct NSt { double mu, var; u32 open; };   // 가지 아래 원소들이 저마다 구간에서 고르게 뽑힌다고 볼 때 그 합의 평균과 분산, 구간이 한 점이 아닌(아직 열린) 원소의 수
+  vector<NSt> nst;
+  NSt stOf(int c) const { if (c >= 0) return nst[(size_t)c]; NIv t = tiv[(size_t)(-1 - c)]; double n = (double)(t.hi - t.lo) + 1; return {((double)t.lo + (double)t.hi) / 2, (n * n - 1) / 12, t.hi > t.lo ? 1u : 0u}; }
   const Vec& fullOf(int c) const { return c < 0 ? rterms[(size_t)(-1 - c)] : rnodes[(size_t)c].full; }   // 가지 c의 모든 비트
   bool bigScope(Lit l) { return scopes[sat.group(l)].size() >= NodeMin; }
   Lit openLit(int c) {   // 가지 c(마디, 음수면 원소)에서 아직 정해지지 않은 리터럴 하나. 없으면 -1
@@ -990,17 +993,22 @@ struct CS {
     leConst(x, ((u64)iv.hi ^ top) & m); for (Lit& l : x) l ^= 1; leConst(x, ~((u64)iv.lo ^ top) & m); }
   I128 nodeVal(int n) { const Vec& b = rnodes[(size_t)n].full; u64 raw = 0; for (size_t k = 0; k < b.size(); k++) if (sat.fixed(b[k]) == 1) raw |= 1ull << k; return sext(raw, (u32)b.size()); }
   bool oneGroup(const Vec& b) { int key = -1; for (Lit l : b) if (sat.fixed(l) < 0) { int g = sat.group(l); if (key < 0) key = g; else if (g != key) return false; } return true; }
-  // 마디 n의 값을 [A, B]에서 고른다. 부모의 원소 k개가 고르게 나눠 가진 것처럼 가운데로 몰아 뽑는다(고른 수 k개의 평균과 같은 퍼짐). 구간에서 고르게 뽑으면 단마다 한쪽으로 쏠려 원소가 양 끝의 값만 갖는다
+  // 마디 n의 값을 [A, B]에서 고른다. 부모의 값을 두 가지의 열린 원소들이 고르게 나눠 가진 것처럼 평균 mu 둘레에 표준편차 sd로 몰아 뽑는다. 구간에서 고르게 뽑으면 단마다 한쪽으로 쏠려 원소가 양 끝의 값만 갖는다
+  // 퍼짐은 열린 원소만으로 센다: 굳은 원소까지 세면 남은 몇 원소가 가질 수 있는 조합의 끝 쪽이 나오지 않는다. sd < 0이면 고르게 뽑는다(두 가지에 열린 원소가 하나씩일 때: 조합마다 확률이 같다)
   // false: 고르지 못했다(다른 제약 때문에 뽑은 값들이 안 되거나 어렵다). 그 아래는 전처럼 원소를 바로 고른다
-  bool nodePick(int n, I128 A, I128 B, u32 k) {
+  bool nodePick(int n, I128 A, I128 B, double mu, double sd) {
     const Vec& b = rnodes[(size_t)n].full; u32 W = (u32)b.size(); int f = -1; for (u32 i = 0; i < W && f < 0; i++) if (sat.fixed(b[i]) < 0) f = (int)i;
     if (f < 0) return true; if (A > B || !oneGroup(b)) return false;
     nvars.emplace_back(); SolveVar& v = nvars.back(); v.w = W; v.ty = tyBit; v.bits = b;
     int key = sat.group(b[(size_t)f]); vector<int>& scope = scopes[key]; prune(scope);
     members[key].push_back(&v); whole.erase(key); hard = false; stop = sat.conflicts + 200; bool ok = false; u64 span = (u64)(B - A);
     for (int t = 0; t < 4 && !hard && !ok; t++) {
-      double g = -6; for (int i = 0; i < 12; i++) g += rnd01(); g = 0.5 + g / std::sqrt(12.0 * (double)k);
-      u64 off = g <= 0 ? 0 : std::min<u64>(span, (u64)(g * ((double)span + 1)));
+      u64 off = 0;
+      if (sd < 0) off = std::min<u64>(span, (u64)(rnd01() * ((double)span + 1)));
+      else if (span) {
+        double c = std::min(std::max(mu - (double)A, 0.0), (double)span), x = c;   // 평균이 구간 밖이면 가까운 끝에서 퍼뜨린다. 구간을 벗어난 값은 다시 뽑고, 여덟 번 다 벗어나면 끝으로 당긴다
+        for (int r = 0; r < 8; r++) { double g = -6; for (int i = 0; i < 12; i++) g += rnd01(); x = std::floor(c + g * sd + 0.5); if (x >= 0 && x <= (double)span) break; }
+        off = x <= 0 ? 0 : std::min<u64>(span, (u64)x); }
       Value c = Value::mkInt(W, (u64)(A + (I128)off) & maskW(W)); if (tryVal(v, c, scope, true) == 1) { fix(v, c); ok = true; }
       if (!span) break; }
     if (ok) resplit(key); return ok; }
@@ -1016,6 +1024,7 @@ struct CS {
       for (int c : rnodes[(size_t)n].kid) { if (c >= 0) { st.push_back(c); continue; } const Vec& t = rterms[(size_t)(-1 - c)]; if (t.size() != W) return false; tiv[(size_t)(-1 - c)] = termRange(t); } }
     const I128 mn = -((I128)1 << (W - 1)), mx = ((I128)1 << (W - 1)) - 1;
     for (size_t i = ord.size(); i-- > 0;) { const RNode& N = rnodes[(size_t)ord[i]]; NIv a = ivOf(N.kid[0]), b = ivOf(N.kid[1]); NIv r{a.lo + b.lo, a.hi + b.hi}; if (r.lo < mn || r.hi > mx) return false; niv[(size_t)ord[i]] = r; }   // 폭을 넘으면 합이 잘려서 돈다: 구간으로 셈할 수 없다
+    nst.resize(rnodes.size()); for (size_t i = ord.size(); i-- > 0;) { const RNode& N = rnodes[(size_t)ord[i]]; NSt a = stOf(N.kid[0]), b = stOf(N.kid[1]); nst[(size_t)ord[i]] = {a.mu + b.mu, a.var + b.var, a.open + b.open}; }
     for (int n : ord) {
       const RNode& N = rnodes[(size_t)n]; if (n != root) within(N.full, niv[(size_t)n]);
       if (N.full.back() > 1) sat.top(N.full.back()); for (int c : N.kid) if (c < 0) { const Vec& t = rterms[(size_t)(-1 - c)]; within(t, tiv[(size_t)(-1 - c)]); if (t.back() > 1) sat.top(t.back()); } }
@@ -1041,9 +1050,15 @@ struct CS {
     vector<int> st{root}; int stuck = 0;
     while (!st.empty()) {
       int n = st.back(); st.pop_back(); const int k0 = rnodes[(size_t)n].kid[0], k1 = rnodes[(size_t)n].kid[1]; if (k0 < 0 && k1 < 0) continue;
-      I128 P = nodeVal(n); NIv a = ivOf(k0), b = ivOf(k1);
-      if (k0 >= 0) { if (!nodePick(k0, std::max(a.lo, P - b.hi), std::min(a.hi, P - b.lo), nleaf[(size_t)n])) continue; if (k1 >= 0) { I128 c = P - nodeVal(k0); if (!nodePick(k1, c, c, 1)) continue; } }
-      else if (!nodePick(k1, std::max(b.lo, P - a.hi), std::min(b.hi, P - a.lo), nleaf[(size_t)n])) continue;
+      I128 P = nodeVal(n); NIv a = ivOf(k0), b = ivOf(k1); NSt sa = stOf(k0), sb = stOf(k1);
+      // 두 가지의 합이 P일 때 한 가지의 값: 평균은 남는 몫(P - 두 평균의 합)을 분산의 비로 나눈 것, 분산은 va*vb/(va+vb)
+      double vs = sa.var + sb.var, rest = (double)P - sa.mu - sb.mu, sd = vs > 0 ? std::sqrt(sa.var * sb.var / vs) : 0, ma = sa.mu + (vs > 0 ? rest * sa.var / vs : 0);
+      // P가 합의 구간의 한쪽 끝에 가까우면 원소는 고르게가 아니라 그 끝에 몰려 나온다: 끝에서 잰 여유를 열린 원소들이 나눠 가진 평균 m에 분산 m(m+1)로 보고, 둘 가운데 좁은 쪽을 쓴다
+      double lows = (double)(P - a.lo - b.lo), his = (double)(a.hi + b.hi - P), ko = (double)sa.open + (double)sb.open;
+      if (ko > 0) { double s = std::min(lows, his), m = s / ko, g = std::sqrt((double)sa.open * (double)sb.open / ko * m * (m + 1)); if (g < sd) { sd = g; ma = lows <= his ? (double)a.lo + m * sa.open : (double)a.hi - m * sa.open; } }
+      if (sa.open == 1 && sb.open == 1) sd = -1;
+      if (k0 >= 0) { if (!nodePick(k0, std::max(a.lo, P - b.hi), std::min(a.hi, P - b.lo), ma, sd)) continue; if (k1 >= 0) { I128 c = P - nodeVal(k0); if (!nodePick(k1, c, c, 0, 0)) continue; } }
+      else if (!nodePick(k1, std::max(b.lo, P - a.hi), std::min(b.hi, P - a.lo), (double)P - ma, sd)) continue;
       Lit x = openLit(k0), y = openLit(k1); if (x >= 0 && y >= 0 && sat.group(x) == sat.group(y) && ++stuck > 2) return;   // 갈라지지 않았다. 두 가지를 잇는 제약이 몇 개뿐이면(a[0] < a[499]) 더 아래에서는 갈라지므로 세 번까지는 내려가 본다
       if (k1 >= 0 && y >= 0 && bigScope(y)) st.push_back(k1);
       if (k0 >= 0 && x >= 0 && bigScope(x)) st.push_back(k0); } }
