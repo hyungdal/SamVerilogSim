@@ -1,0 +1,8 @@
+positive offset PASS
+answers differ PASS
+not at the ends PASS
+negative only PASS
+negative not at the ends PASS
+across zero PASS
+both signs PASS
+offset 1000 PASS

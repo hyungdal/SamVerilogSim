@@ -217,6 +217,10 @@ struct CS {
     int flip = (a ^ b) & 1; a &= ~1; b &= ~1; if (a > b) std::swap(a, b); if (a == b) return LF ^ flip; if (a == LT) return b ^ 1 ^ flip;
     Lit* h = gh.slot(1ull << 63 | (u64)a << 32 | (u32)b); if (*h >= 0) return *h ^ flip;
     Lit o = *h = sat.newVar(false); sat.add({o ^ 1, a, b}); sat.add({o ^ 1, a ^ 1, b ^ 1}); sat.add({o, a ^ 1, b}); sat.add({o, a, b ^ 1}); return o ^ flip; }
+  Lit Maj(Lit a, Lit b, Lit c) {   // 셋 가운데 둘 이상이 참(덧셈의 올림, 견주기의 한 자리). 변수 하나로 만든다. 같은 입력을 다시 쓰는 곳이 없어 gh에 넣지 않는다
+    if (a > b) std::swap(a, b); if (b > c) std::swap(b, c); if (a > b) std::swap(a, b);
+    if (a == LT) return Or(b, c); if (a == LF) return And(b, c); if (a == b || b == c) return b; if ((a ^ 1) == b) return c; if ((b ^ 1) == c) return a;
+    Lit o = sat.newVar(false); for (auto [p, q] : {std::pair{a, b}, std::pair{a, c}, std::pair{b, c}}) { sat.add({o ^ 1, p, q}); sat.add({o, p ^ 1, q ^ 1}); } return o; }
   Lit Mux(Lit s, Lit t, Lit e) { if (s == LT || t == e) return t; if (s == LF) return e; return Or(And(s, t), And(s ^ 1, e)); }
   typedef vector<Lit> Vec;
   static Vec constv(u64 c, size_t w) { Vec r(w); for (size_t k = 0; k < w; k++) r[k] = k < 64 && (c >> k & 1) ? LT : LF; return r; }   // 상수 c의 w비트
@@ -1014,7 +1018,7 @@ struct CS {
     for (size_t i = ord.size(); i-- > 0;) { const RNode& N = rnodes[(size_t)ord[i]]; NIv a = ivOf(N.kid[0]), b = ivOf(N.kid[1]); NIv r{a.lo + b.lo, a.hi + b.hi}; if (r.lo < mn || r.hi > mx) return false; niv[(size_t)ord[i]] = r; }   // 폭을 넘으면 합이 잘려서 돈다: 구간으로 셈할 수 없다
     for (int n : ord) {
       const RNode& N = rnodes[(size_t)n]; if (n != root) within(N.full, niv[(size_t)n]);
-      if (N.full.back() > 1) sat.top(N.full.back()); for (int c : N.kid) if (c < 0 && rterms[(size_t)(-1 - c)].back() > 1) sat.top(rterms[(size_t)(-1 - c)].back()); }
+      if (N.full.back() > 1) sat.top(N.full.back()); for (int c : N.kid) if (c < 0) { const Vec& t = rterms[(size_t)(-1 - c)]; within(t, tiv[(size_t)(-1 - c)]); if (t.back() > 1) sat.top(t.back()); } }
     // 자식은 부모보다 클 수 없다(둘 다 가장 작은 값에서 잰 크기로). 덧셈 회로의 전파만으로는 윗자리를 정할 때 이것이 보이지 않아, 자식에 너무 큰 값을 준 결정이 아랫자리까지 다 정한 뒤에야 충돌한다
     // 자리마다 덧셈에서 따라 나오는 절 넷을 더한다(새 변수 없음): 나가는 올림이 없고 합의 비트가 0이면 두 항의 비트와 들어오는 올림도 0이다. 윗자리부터 값을 정해 내려갈 때 전파가 끊기지 않는다
     // 오른쪽 가지의 가장 작은 값 lo가 0이 아니면 "왼쪽 <= 부모 - lo"를 견주는 회로를 따로 둔다(위의 절은 lo가 0일 때의 것이다). 상수는 부모 쪽에 더한다: 부모가 먼저 정해지므로 전파만으로 한계가 나온다
@@ -1023,7 +1027,13 @@ struct CS {
       const Vec &x0 = fullOf(N.kid[0]), &x1 = fullOf(N.kid[1]);
       for (u32 k = 0; k + 1 < W; k++) { Lit p = N.full[k], ci = N.cin[k], co = N.cin[k + 1]; for (Lit c : {x0[k], x1[k]}) { sat.add({c ^ 1, p, co}); sat.add({c, p, ci ^ 1, co}); } }
       I128 lo1 = ivOf(N.kid[1]).lo;
-      if (lo1 != 0 && niv[(size_t)n].hi - lo1 <= mx && niv[(size_t)n].lo - lo1 >= mn) sat.add({ltv(addv(N.full, constv((u64)(-lo1), W), LF), x0, true) ^ 1}); }
+      if (lo1 == 0 || niv[(size_t)n].hi - lo1 > mx || niv[(size_t)n].lo - lo1 < mn) continue;
+      // 두 값(왼쪽, 부모 - lo)은 모두 [왼쪽의 lo, 부모의 hi - lo]에 있다. 그 구간이 들어가는 가장 좁은 부호 있는 폭의 아랫자리만 견주고(윗자리는 부호의 반복이다), 이미 굳은 비트는 상수로 접는다: 회로가 값의 범위만큼만 커진다
+      u32 Wm = 1; while (Wm < W && (ivOf(N.kid[0]).lo < -((I128)1 << (Wm - 1)) || niv[(size_t)n].hi - lo1 >= ((I128)1 << (Wm - 1)))) Wm++;
+      auto low = [&](const Vec& v) { Vec r(v.begin(), v.begin() + Wm); for (Lit& l : r) if (int f = sat.fixed(l); f >= 0) l = f ? LT : LF; return r; };
+      Vec d = low(N.full), y = low(x0); Lit c = LF, lt = LF;   // d = 부모 - lo(상수를 더한다), lt = d < 왼쪽. 올림과 견주기는 자리마다 다수결 게이트 하나다
+      for (u32 k = 0; k < Wm; k++) { Lit pk = d[k], ck = (u64)(-lo1) >> k & 1 ? LT : LF; d[k] = Xor(Xor(pk, ck), c); c = Maj(pk, ck, c); Lit a = d[k], b = y[k]; if (k + 1 == Wm) std::swap(a, b); lt = Maj(a ^ 1, b, lt); }
+      sat.add({lt ^ 1}); }
     return sat.ok; }
   void nodeFirst(int root) {
     if (!nprep.count(root)) return;

@@ -1,0 +1,4 @@
+positive offset keeps all PASS
+negative keeps all PASS
+across zero keeps all PASS
+across a power of two keeps all PASS
