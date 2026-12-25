@@ -1,0 +1,11 @@
+chain PASS
+linked ends PASS
+WARNING: tests_agent/cons_node_mix.sv:61: randomize() failed: the constraints cannot be satisfied together
+value sets PASS
+two sums PASS
+soft, dist PASS
+WARNING: tests_agent/cons_node_mix.sv:90: randomize() failed: the constraints cannot be satisfied together
+implication PASS
+row sums PASS
+WARNING: tests_agent/cons_node_mix.sv:107: randomize() failed: the constraints cannot be satisfied together
+random index PASS

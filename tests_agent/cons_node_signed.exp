@@ -1,0 +1,13 @@
+signed range PASS
+both signs PASS
+WARNING: tests_agent/cons_node_signed.sv:44: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_node_signed.sv:45: randomize() failed: the constraints cannot be satisfied together
+signed outside PASS
+WARNING: tests_agent/cons_node_signed.sv:55: randomize() failed: the constraints cannot be satisfied together
+sign-extended bytes PASS
+WARNING: tests_agent/cons_node_signed.sv:62: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_node_signed.sv:63: randomize() failed: the constraints cannot be satisfied together
+negative only PASS
+wrapping sum PASS
+WARNING: tests_agent/cons_node_signed.sv:76: randomize() failed: the constraints cannot be satisfied together
+unsigned cast PASS

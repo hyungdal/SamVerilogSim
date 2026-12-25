@@ -5,6 +5,7 @@
 
 struct Sat {
   enum { True = 0, False = 1 };
+  enum { Learnt = 1 << 30, LenMask = Learnt - 1 };   // 절의 길이 칸(mem[c])에 붙이는 표시: 풀이가 배운 절이다(split이 지울 수 있다)
   // 펴는 동안 넣은 절의 기록(변수 만들기, 절, link의 순서)과, 그 기록대로 넣은 뒤의 풀이기 상태. 같은 제약을 다시 펼 때 쓴다(DESIGN.md "펼친 논리식 다시 쓰기")
   struct Tape {
     vector<int> log; bool full = false, snap = false;   // full: log가 끝까지 편 한 번의 기록이다. snap: 아래 상태가 그 기록의 것이다
@@ -24,7 +25,9 @@ struct Sat {
   int solve(const vector<int>& assume, const vector<int>& scope);   // scope(한 묶음의 변수들)만 푼다. 1: 풀림(val로 읽는다), 0: 풀 수 없음, -1: 한도를 넘어 포기
   bool val(int lit) const { return (model[(size_t)lit >> 1] != 0) != ((lit & 1) != 0); }   // 그 변수의 묶음이 마지막으로 풀린 답
   int fixed(int lit) const { size_t x = (size_t)lit >> 1; return as[x] == 0 ? -1 : (as[x] > 0) != ((lit & 1) != 0); }   // 가정 없이도 정해진 값(모르면 -1). 풀고 있지 않을 때만 쓴다
-  void shuffle(const vector<int>& scope, bool zero = false);   // 다음 solve가 다른 답을 찾도록 결정 방향과 순서를 섞는다. zero: 방향은 모두 0 쪽으로
+  void shuffle(const vector<int>& scope, int zero = 0);
+  void probe(const vector<int>& want, vector<char>& got);   // 전파만으로: want를 차례로 참으로 넣어 보고 충돌하면 거짓으로 둔다(값의 한계를 싸게 구한다). 풀고 있지 않을 때만
+  void top(int lit) { neg[(size_t)lit >> 1] |= 2; }   // 부호 비트다: shuffle의 '큰 값 쪽'(2)에서 0으로 둔다. first 뒤에 부른다   // 다음 solve가 다른 답을 찾도록 결정 방향과 순서를 섞는다. zero: 방향은 모두 0 쪽으로
   void hint(int lit, double pri) { size_t x = (size_t)lit >> 1; phase[x] = !(lit & 1); act[x] = inc * pri; }   // 다음 solve가 이 변수를 먼저(pri가 클수록), lit이 참인 쪽으로 결정하게 한다
   void first(int lit, double p) { size_t x = (size_t)lit >> 1; if (pri[x] < p) { dec[x] = 1; pri[x] = p; act[x] = inc * p; neg[x] = lit & 1; } }   // 게이트의 출력이어도 결정하고, 다른 변수보다 먼저(p가 클수록) 결정한다. shuffle 뒤에도 남는다
   void prio(int lit, double p) { act[(size_t)lit >> 1] = inc * p; }   // 다음 solve들이 이 변수를 먼저(p가 클수록) 결정하게 한다. 방향은 그대로 둔다
@@ -42,6 +45,6 @@ struct Sat {
   int level() const { return (int)lim.size(); }
   u32 rnd();
   int root(int x); int attach(const vector<int>& c);
-  void enqueue(int l, int reason); int propagate(); void analyze(int confl, vector<int>& out, int& bt); void cancel(int level);
+  void enqueue(int l, int reason); int propagate(); void analyze(int confl, vector<int>& out, int& bt); void cancel(int level, bool refill = true, bool save = true);
   void bump(int x); void up(int i); void down(int i); void push(int x); int pick();
 };

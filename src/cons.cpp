@@ -219,7 +219,7 @@ struct CS {
   Lit Mux(Lit s, Lit t, Lit e) { if (s == LT || t == e) return t; if (s == LF) return e; return Or(And(s, t), And(s ^ 1, e)); }
   typedef vector<Lit> Vec;
   Vec muxv(Lit s, const Vec& t, const Vec& e) { Vec r(t.size()); for (size_t i = 0; i < r.size(); i++) r[i] = Mux(s, t[i], e[i]); return r; }
-  Vec addv(const Vec& a, const Vec& b, Lit c) { Vec s(a.size()); for (size_t i = 0; i < a.size(); i++) { Lit x = Xor(a[i], b[i]); s[i] = Xor(x, c); c = Or(And(a[i], b[i]), And(x, c)); } return s; }
+  Vec addv(const Vec& a, const Vec& b, Lit c, Vec* cin = nullptr) { Vec s(a.size()); if (cin) cin->resize(a.size()); for (size_t i = 0; i < a.size(); i++) { if (cin) (*cin)[i] = c; Lit x = Xor(a[i], b[i]); s[i] = Xor(x, c); c = Or(And(a[i], b[i]), And(x, c)); } return s; }
   static Vec notv(Vec a) { for (Lit& l : a) l ^= 1; return a; }
   Vec negv(const Vec& a) { return addv(notv(a), Vec(a.size(), LF), LT); }
   Vec mulv(const Vec& a, const Vec& b) {   // 상수 비트가 많은 쪽으로 곱한다
@@ -266,8 +266,9 @@ struct CS {
   B3 b3(const BV& v) { Lit o = orv(v.b); return {And(o, v.x ^ 1), And(o ^ 1, v.x ^ 1)}; }
   BV bv(B3 c) { BV r; r.b = {c.t}; r.x = And(c.t ^ 1, c.f ^ 1); return r; }
   struct Tr { CS& s; vector<const SolveVar*>* old; vector<const SolveVar*> got; Tr(CS& c) : s(c), old(c.trace) { s.trace = &got; } ~Tr() { s.trace = old; if (old) old->insert(old->end(), got.begin(), got.end()); } };
+  // RNode의 full: 값의 모든 비트(상수 포함), cin: 덧셈의 자리마다 들어오는 올림. nodeFirst가 쓴다
   // sum()의 덧셈 트리: 마디(둘을 더한 값)의 비트와 부모. rleaf: 난수 변수가 든 원소가 처음 들어간 마디
-  struct RNode { Vec bits; int up, kid[2]; }; vector<RNode> rnodes; std::unordered_map<const SolveVar*, vector<std::pair<int, int>>> rleaf;   // kid: 자식 마디. 원소면 -1 - (rterms의 자리)
+  struct RNode { Vec bits; int up, kid[2]; Vec full, cin; }; vector<RNode> rnodes; std::unordered_map<const SolveVar*, vector<std::pair<int, int>>> rleaf;   // kid: 자식 마디. 원소면 -1 - (rterms의 자리)
   vector<Vec> rterms;
   struct USet { vector<Vec> leaf; Lit on; vector<Vec> d[2]; vector<SolveVar*> sv[2]; }; vector<USet> usets;   // unique 하나: 원소의 비트, "서로 다르다"의 리터럴, 정렬된 쪽의 d(부호 없는 순서, 부호 있는 순서)
   struct SumRec { vector<Vec> terms; Vec root; u32 W; vector<std::pair<Lit, double>> pend; }; vector<SumRec> sums; double pbase = 0; bool noRec = false;   // 합(항이 넷 이상인 덧셈 트리)마다: 항, 결과, 폭, 미뤄 둔 마디의 결정 순서(sortedView가 쓰거나 버린다). pbase: fold가 매기는 순서에 더하는 값, noRec: 이 fold는 적지 않는다
@@ -282,7 +283,9 @@ struct CS {
       for (; n >= 0; prev = n, n = rnodes[(size_t)n].up) {
         put(rnodes[(size_t)n].bits);
         for (int c : rnodes[(size_t)n].kid) if (c != prev) st.push_back(c);
-        while (!st.empty()) { int c = st.back(); st.pop_back(); if (c < 0) { put(rterms[(size_t)(-1 - c)]); continue; } put(rnodes[(size_t)c].bits); st.push_back(rnodes[(size_t)c].kid[1]); st.push_back(rnodes[(size_t)c].kid[0]); } } } }
+        while (!st.empty()) { int c = st.back(); st.pop_back(); if (c < 0) { put(rterms[(size_t)(-1 - c)]); continue; } put(rnodes[(size_t)c].bits); st.push_back(rnodes[(size_t)c].kid[1]); st.push_back(rnodes[(size_t)c].kid[0]); }
+        bool open = false; for (Lit l : rnodes[(size_t)n].bits) if (sat.fixed(l) < 0) { open = true; break; }
+        if (!open) break; } } }   // 이 마디의 값이 굳었으면 그 위의 트리는 v와 무관하다(nodeFirst가 굳힌 마디)
   std::unordered_set<const SolveVar*> idxVars;   // 난수 인덱스에 쓰인 변수. 배열의 모든 원소를 한 묶음으로 이으므로 값을 고를 때 먼저 정한다(정해지면 묶음이 다시 갈라진다)
   BV anyIdx(BX* ix) { Tr tr(*this); BV r = any(ix); idxVars.insert(tr.got.begin(), tr.got.end()); return r; }
   Vec& bitsOf(SolveVar& v) {   // 처음 쓰일 때 SAT 변수를 만든다. enum은 이름 있는 값만 갖는다 (18.4)
@@ -475,7 +478,7 @@ struct CS {
   // 항들을 둘씩 묶어 올라가며 합친다(ts[0]에 결과). sum() 등의 축약 메서드와 `+`로 길게 이은 식이 쓴다. kind: 0 더하기, 1 곱하기, 2 and, 3 or, 4 xor. tv: 항마다 그 안의 난수 변수
   void fold(vector<Vec>& ts, const vector<vector<const SolveVar*>>& tv, u32 W, int kind) {
     // 원소를 차례로 잇지 않고 둘씩 묶어 올라간다(연산이 모두 결합법칙을 따르므로 값은 같다). 일렬로 더하면 부분합의 폭이 단마다 한 비트씩 늘고 한 원소의 값이 끝까지 퍼지는 데 원소 수만큼의 단을 지난다
-    auto op = [&](vector<Lit>& a, const vector<Lit>& c) { switch (kind) { case 0: a = addv(a, c, LF); break; case 1: a = mulv(a, c); break; default: for (u32 i = 0; i < W; i++) a[i] = kind == 2 ? And(a[i], c[i]) : kind == 3 ? Or(a[i], c[i]) : Xor(a[i], c[i]); break; } };
+    Vec cin; auto op = [&](vector<Lit>& a, const vector<Lit>& c) { switch (kind) { case 0: a = addv(a, c, LF, &cin); break; case 1: a = mulv(a, c); break; default: for (u32 i = 0; i < W; i++) a[i] = kind == 2 ? And(a[i], c[i]) : kind == 3 ? Or(a[i], c[i]) : Xor(a[i], c[i]); break; } };
     size_t nterm = ts.size(); vector<int> id(nterm, -1), par(nterm, -1);   // id: 지금 ts[i]의 마디(-1이면 아직 원소 그대로), par: 원소가 처음 들어간 마디
     auto pos = [&](size_t start, u32 lv, u32 k) { return pbase + 1e9 * (1 - (((double)start + 1) * 64 - 2 * lv - (double)(k + 1) / 64) / ((double)nterm * 64 + 64)); };   // 뿌리부터, 왼쪽 가지부터, 마디 다음에 바로 그 자식(깊이 우선). 한 마디 안에서는 윗자리부터
     size_t rbase = rterms.size(); SumRec* sr = nullptr; if (kind == 0 && nterm >= 4 && !noRec) { sums.push_back({ts, {}, W, {}}); sr = &sums.back(); }
@@ -486,7 +489,7 @@ struct CS {
         if (i + 1 < ts.size()) {
           op(ts[i], ts[i + 1]);
           if (kind == 0) {
-            int nid = (int)rnodes.size(); rnodes.push_back({{}, -1, {0, 0}});
+            int nid = (int)rnodes.size(); rnodes.push_back({{}, -1, {0, 0}, ts[i], cin});
             for (size_t j = i; j <= i + 1; j++) { if (id[j] >= 0) { rnodes[(size_t)id[j]].up = nid; rnodes[(size_t)nid].kid[j - i] = id[j]; } else { par[j << (lv - 1)] = nid; rnodes[(size_t)nid].kid[j - i] = -1 - (int)(rbase + (j << (lv - 1))); } }
             for (u32 k = 0; k < W; k++) if (ts[i][k] > 1) { rnodes.back().bits.push_back(ts[i][k]); if (sr) sr->pend.push_back({ts[i][k], pos(i << (lv - 1), lv, k)}); else sat.first(ts[i][k], pos(i << (lv - 1), lv, k)); }
             id[i] = nid; } }
@@ -755,7 +758,7 @@ struct CS {
   // 다시 나눠도 갈라지지 않는 묶음(unique, sum: 모든 원소가 서로 이어져 있다)에서는 헛일이고 풀이 한 번만큼 든다. 갈라지지 않았으면 다음에는 굳힌 변수 2, 4, 8, …개를 건너뛰고 나서 다시 본다
   std::unordered_map<int, std::pair<u32, u32>> whole;   // 묶음마다 (건너뛸 횟수, 지난번에 건너뛴 횟수)
   void resplit(int key) {
-    auto it = scopes.find(key); if (it == scopes.end() || it->second.size() < 128) return;   // 작은 묶음은 풀이가 싸서 나누는 일이 더 든다
+    auto it = scopes.find(key); if (it == scopes.end() || it->second.size() < NodeMin) return;   // 작은 묶음은 풀이가 싸서 나누는 일이 더 든다
     auto im0 = members.find(key); u32 left = 0; if (im0 != members.end()) for (SolveVar* v : im0->second) if (!v->solved && ++left >= 2) break;
     if (left < 2) return;   // 남은 변수가 하나면 갈라져도 풀이 몇 번을 아낄 뿐이다
     auto iw = whole.find(key); u32 back = 0; if (iw != whole.end()) { if (iw->second.first) { iw->second.first--; return; } back = iw->second.second; whole.erase(iw); }
@@ -775,7 +778,7 @@ struct CS {
     for (u32 i = 0; i < n; i++) { Lit l = v.bits[i]; if (sat.fixed(l) < 0) sat.hint(bitOf(c, i) ? l : l ^ 1, 1e12 + i); } }
   int tryTop(const SolveVar& v, const Value& c, u32 k, const vector<int>& scope) {   // v의 k번째부터 위의 비트가 c와 같게 풀리는가
     vector<int> as; for (u32 i = v.w; i-- > k;) { Lit l = v.bits[i]; bool want = bitOf(c, i); int fx = sat.fixed(l); if (fx >= 0) { if ((fx != 0) != want) return 0; continue; } as.push_back(want ? l : l ^ 1); }
-    if (k) aim(v, c, k); return quick(as, scope); }
+    if (k) aim(v, c, k); else if (greedy) sat.shuffle(scope, 2); return quick(as, scope); }
   int tryVal(const SolveVar& v, const Value& c, const vector<int>& scope) { return tryTop(v, c, 0, scope); }   // v == c로 풀리는가
   // c 쪽으로 내려간다: k번째부터 위는 c와 같고(방금 tryTop이 그렇게 풀었다), 그 아래는 윗자리부터 c의 비트로 풀리면 그것을, 아니면 반대를 고른다. 끝나면 마지막 답이 그 값이다
   // lo, hi(가장 작은 해와 큰 해)를 알면 그 밖으로 나가는 쪽은 묻지 않는다: "hi보다 큰 해는 없다"를 풀이기가 증명하는 것은 나눗셈에서 아주 느리다. tl, th: 지금까지 고른 윗부분이 lo, hi의 것과 같다
@@ -834,6 +837,101 @@ struct CS {
     if (size && !hard && tryVal(v, lo, scope) == 1) { fix(v, lo); return true; }   // 크기는 가장 작은 값으로
     if (!same || hard) { sat.shuffle(scope); stop = sat.conflicts + budget; quick({}, scope); }   // 그래도 없으면 풀이기가 찾은 답을 쓴다(실패하면 지난 답이 그대로 남아 있다)
     fix(v, valOf(v)); return true; }
+  // 큰 합의 마디를 원소보다 먼저 굳힌다(DESIGN.md "마디 먼저 굳히기"). 풀이 한 번은 묶음의 크기에 비례하는데, 합은 모든 원소를 한 묶음으로 이어서 원소를 굳혀도 갈라지지 않는다
+  // 마디(부분합)의 값을 뿌리부터 굳히면 "왼쪽 + 오른쪽 = 굳은 값"의 두 가지가 서로 무관해져 resplit이 묶음을 가른다. 단마다 드는 풀이가 원소 수에 비례해, 전체가 원소 수의 제곱에서 n log n이 된다
+  // 마디의 값은 풀이기에 범위를 묻지 않고 셈으로 정한다: 항마다 전파만으로 본 가장 작은 값과 큰 값(Sat::probe)을 더해 마디의 구간을 얻고, 그 구간을 절로도 넣는다(늘 참이지만 풀이기는 원소까지 내려가야 안다)
+  // 뿌리의 값이 굳어 있지 않거나(sum() < k), 구간의 합이 폭을 넘거나(잘려서 도는 합), 가지를 굳혀도 갈라지지 않으면(원소끼리 다른 제약으로 이어져 있다: unique, 사슬) 쓰지 않거나 거기서 그만둔다
+#ifndef CONS_NODE_MIN
+#define CONS_NODE_MIN 128
+#endif
+#ifndef CONS_PREP_MIN
+#define CONS_PREP_MIN 32
+#endif
+  enum { NodeMin = CONS_NODE_MIN };   // 이보다 작은 묶음은 풀이가 싸서 원소를 바로 고른다(resplit의 한도와 같다). 검증용 빌드는 -DCONS_NODE_MIN=2 -DCONS_PREP_MIN=2로 작은 합도 이 길로 보낸다
+  typedef __int128 I128; struct NIv { I128 lo, hi; };
+  std::deque<SolveVar> nvars; std::unordered_set<int> nroots, nprep; vector<u32> nleaf;   // nprep: 준비된 합의 뿌리
+  enum { PrepMin = CONS_PREP_MIN };   // 항이 이보다 적은 합은 그대로 둔다
+  void prepAll() {
+    nleaf.assign(rnodes.size(), 0); for (size_t i = 0; i < rnodes.size(); i++) for (int c : rnodes[i].kid) nleaf[i] += c < 0 ? 1 : nleaf[(size_t)c];   // 자식 마디가 늘 먼저 만들어진다(fold)
+    for (size_t i = 0; i < rnodes.size(); i++) if (rnodes[i].up < 0 && prepTree((int)i)) nprep.insert((int)i); }
+  vector<NIv> niv, tiv; bool greedy = false;   // niv, tiv: 마디와 항의 구간(부호 있는 값). greedy: 마디를 고르는 중이다(tryTop이 결정 방향을 큰 값 쪽으로 둔다)
+  Lit openLit(int c) {   // 가지 c(마디, 음수면 원소)에서 아직 정해지지 않은 리터럴 하나. 없으면 -1
+    vector<int> st{c};
+    while (!st.empty()) { int x = st.back(); st.pop_back(); const Vec& b = x < 0 ? rterms[(size_t)(-1 - x)] : rnodes[(size_t)x].bits; for (Lit l : b) if (l > 1 && sat.fixed(l) < 0) return l; if (x >= 0) { st.push_back(rnodes[(size_t)x].kid[1]); st.push_back(rnodes[(size_t)x].kid[0]); } }
+    return -1; }
+  static I128 sext(u64 raw, u32 W) { return W >= 64 ? (I128)(i64)raw : (I128)(i64)(raw << (64 - W)) >> (64 - W); }
+  NIv termRange(const Vec& t) {   // 전파만으로 본 항의 범위(부호 있는 값). 실제 범위를 담는다
+    u32 W = (u32)t.size(); NIv r{0, 0}; vector<int> want(W); vector<char> got;
+    for (int mx = 0; mx < 2; mx++) {
+      for (u32 i = 0; i < W; i++) { bool one = (i == 0) != (mx != 0); want[i] = one ? t[W - 1 - i] : t[W - 1 - i] ^ 1; }   // 가장 큰 값: 부호 비트는 0, 나머지는 1
+      sat.probe(want, got); u64 raw = 0;
+      for (u32 i = 0; i < W; i++) { bool one = (i == 0) != (mx != 0); if (got[i] ? one : !one) raw |= 1ull << (W - 1 - i); }
+      (mx ? r.hi : r.lo) = sext(raw, W); }
+    return r; }
+  void leConst(Vec x, u64 u) {   // 부호 없는 x <= u를 절로: u의 비트가 0인 자리마다 "그 위가 u 이상이면 이 비트는 0"
+    vector<int> cl; u32 W = (u32)x.size();
+    for (u32 k = 0; k < W; k++) if (!(u >> k & 1) && x[k] != LF) { cl.assign(1, x[k] ^ 1); for (u32 q = k + 1; q < W; q++) if (u >> q & 1) cl.push_back(x[q] ^ 1); sat.addClause(cl); } }
+  void within(Vec x, NIv iv) {   // 부호 있는 lo <= x <= hi
+    u32 W = (u32)x.size(); u64 m = maskW(W), top = 1ull << (W - 1); x.back() ^= 1;
+    leConst(x, ((u64)iv.hi ^ top) & m); for (Lit& l : x) l ^= 1; leConst(x, ~((u64)iv.lo ^ top) & m); }
+  I128 nodeVal(int n) { const Vec& b = rnodes[(size_t)n].full; u64 raw = 0; for (size_t k = 0; k < b.size(); k++) if (sat.fixed(b[k]) == 1) raw |= 1ull << k; return sext(raw, (u32)b.size()); }
+  bool oneGroup(const Vec& b) { int key = -1; for (Lit l : b) if (sat.fixed(l) < 0) { int g = sat.group(l); if (key < 0) key = g; else if (g != key) return false; } return true; }
+  // 마디 n의 값을 [A, B]에서 고른다. 부모의 원소 k개가 고르게 나눠 가진 것처럼 가운데로 몰아 뽑는다(고른 수 k개의 평균과 같은 퍼짐). 구간에서 고르게 뽑으면 단마다 한쪽으로 쏠려 원소가 양 끝의 값만 갖는다
+  // false: 고르지 못했다(다른 제약 때문에 뽑은 값들이 안 되거나 어렵다). 그 아래는 전처럼 원소를 바로 고른다
+  bool nodePick(int n, I128 A, I128 B, u32 k) {
+    const Vec& b = rnodes[(size_t)n].full; u32 W = (u32)b.size(); int f = -1; for (u32 i = 0; i < W && f < 0; i++) if (sat.fixed(b[i]) < 0) f = (int)i;
+    if (f < 0) return true; if (A > B || !oneGroup(b)) return false;
+    nvars.emplace_back(); SolveVar& v = nvars.back(); v.w = W; v.ty = tyBit; v.bits = b;
+    int key = sat.group(b[(size_t)f]); vector<int>& scope = scopes[key]; scope.erase(std::remove_if(scope.begin(), scope.end(), [&](int x) { return sat.fixed(2 * x) >= 0; }), scope.end());
+    members[key].push_back(&v); whole.erase(key); hard = false; stop = sat.conflicts + 200; greedy = true; bool ok = false; u64 span = (u64)(B - A);
+    for (int t = 0; t < 4 && !hard && !ok; t++) {
+      double g = -6; for (int i = 0; i < 12; i++) g += (double)(rnd64() >> 11) / 9007199254740992.0; g = 0.5 + g / std::sqrt(12.0 * (double)k);
+      u64 off = g <= 0 ? 0 : std::min<u64>(span, (u64)(g * ((double)span + 1)));
+      Value c = Value::mkInt(W, (u64)(A + (I128)off) & maskW(W)); if (tryVal(v, c, scope) == 1) { fix(v, c); ok = true; }
+      if (!span) break; }
+    greedy = false; if (ok) resplit(key); return ok; }
+  // 합 하나를 준비한다(sample이 묶음을 만들기 전에 부른다): 항과 마디의 구간을 구해 절로 넣는다. false면 이 합에는 쓰지 않는다
+  bool prepTree(int root) {
+    u32 W = (u32)rnodes[(size_t)root].full.size(); if (W < 2 || W > 64 || !sat.ok) return false;
+    for (Lit l : rnodes[(size_t)root].full) if (sat.fixed(l) < 0) return false;   // 뿌리의 값이 정해져 있을 때만(sum() == 상수나 상태 변수)
+    if (nleaf[(size_t)root] < PrepMin) return false;
+    niv.resize(rnodes.size()); tiv.resize(rterms.size());
+    vector<int> ord, st{root};
+    while (!st.empty()) {
+      int n = st.back(); st.pop_back(); ord.push_back(n); if (rnodes[(size_t)n].full.size() != W) return false;
+      for (int c : rnodes[(size_t)n].kid) { if (c >= 0) { st.push_back(c); continue; } const Vec& t = rterms[(size_t)(-1 - c)]; if (t.size() != W) return false; tiv[(size_t)(-1 - c)] = termRange(t); } }
+    auto iv = [&](int c) { return c < 0 ? tiv[(size_t)(-1 - c)] : niv[(size_t)c]; };
+    const I128 mn = -((I128)1 << (W - 1)), mx = ((I128)1 << (W - 1)) - 1;
+    for (size_t i = ord.size(); i-- > 0;) { const RNode& N = rnodes[(size_t)ord[i]]; NIv a = iv(N.kid[0]), b = iv(N.kid[1]); NIv r{a.lo + b.lo, a.hi + b.hi}; if (r.lo < mn || r.hi > mx) return false; niv[(size_t)ord[i]] = r; }   // 폭을 넘으면 합이 잘려서 돈다: 구간으로 셈할 수 없다
+    for (int n : ord) {
+      const RNode& N = rnodes[(size_t)n]; if (n != root) within(N.full, niv[(size_t)n]);
+      if (N.full.back() > 1) sat.top(N.full.back()); for (int c : N.kid) if (c < 0 && rterms[(size_t)(-1 - c)].back() > 1) sat.top(rterms[(size_t)(-1 - c)].back()); }
+    // 자식은 부모보다 클 수 없다(둘 다 가장 작은 값에서 잰 크기로). 덧셈 회로의 전파만으로는 윗자리를 정할 때 이것이 보이지 않아, 자식에 너무 큰 값을 준 결정이 아랫자리까지 다 정한 뒤에야 충돌한다
+    // 자리마다 덧셈에서 따라 나오는 절 넷을 더한다(새 변수 없음): 나가는 올림이 없고 합의 비트가 0이면 두 항의 비트와 들어오는 올림도 0이다. 윗자리부터 값을 정해 내려갈 때 전파가 끊기지 않는다
+    // 오른쪽 가지의 가장 작은 값 lo가 0이 아니면 "왼쪽 <= 부모 - lo"를 견주는 회로를 따로 둔다(위의 절은 lo가 0일 때의 것이다). 상수는 부모 쪽에 더한다: 부모가 먼저 정해지므로 전파만으로 한계가 나온다
+    for (int n : ord) {
+      const RNode& N = rnodes[(size_t)n]; if (N.cin.size() != W) continue;
+      const Vec& x0 = N.kid[0] < 0 ? rterms[(size_t)(-1 - N.kid[0])] : rnodes[(size_t)N.kid[0]].full; const Vec& x1 = N.kid[1] < 0 ? rterms[(size_t)(-1 - N.kid[1])] : rnodes[(size_t)N.kid[1]].full;
+      for (u32 k = 0; k + 1 < W; k++) { Lit p = N.full[k], ci = N.cin[k], co = N.cin[k + 1]; for (Lit c : {x0[k], x1[k]}) { sat.add({c ^ 1, p, co}); sat.add({c, p, ci ^ 1, co}); } }
+      I128 lo1 = iv(N.kid[1]).lo;
+      if (lo1 != 0 && niv[(size_t)n].hi - lo1 <= mx && niv[(size_t)n].lo - lo1 >= mn) { Vec c(W); for (u32 k = 0; k < W; k++) c[k] = (u64)(-lo1) >> k & 1 ? LT : LF; sat.add({ltv(addv(N.full, c, LF), x0, true) ^ 1}); } }
+    return sat.ok; }
+  void nodeFirst(int root) {
+    if (!nprep.count(root)) return;
+    Lit l0 = openLit(root); if (l0 < 0 || scopes[sat.group(l0)].size() < NodeMin) return;
+    auto iv = [&](int c) { return c < 0 ? tiv[(size_t)(-1 - c)] : niv[(size_t)c]; };
+    vector<int> st{root}; int stuck = 0;
+    while (!st.empty()) {
+      int n = st.back(); st.pop_back(); const int k0 = rnodes[(size_t)n].kid[0], k1 = rnodes[(size_t)n].kid[1]; if (k0 < 0 && k1 < 0) continue;
+      I128 P = nodeVal(n); NIv a = iv(k0), b = iv(k1);
+      if (k0 >= 0) { if (!nodePick(k0, std::max(a.lo, P - b.hi), std::min(a.hi, P - b.lo), nleaf[(size_t)n])) continue; if (k1 >= 0) { I128 c = P - nodeVal(k0); if (!nodePick(k1, c, c, 1)) continue; } }
+      else if (!nodePick(k1, std::max(b.lo, P - a.hi), std::min(b.hi, P - a.lo), nleaf[(size_t)n])) continue;
+      Lit x = openLit(k0), y = openLit(k1); if (x >= 0 && y >= 0 && sat.group(x) == sat.group(y) && ++stuck > 2) return;   // 갈라지지 않았다. 두 가지를 잇는 제약이 몇 개뿐이면(a[0] < a[499]) 더 아래에서는 갈라지므로 세 번까지는 내려가 본다
+      if (k1 >= 0 && y >= 0 && scopes[sat.group(y)].size() >= NodeMin) st.push_back(k1);
+      if (k0 >= 0 && x >= 0 && scopes[sat.group(x)].size() >= NodeMin) st.push_back(k0); } }
+  void nodeFirstFor(const SolveVar& v) {   // v가 든 합마다 한 번씩
+    auto it = rleaf.find(&v); if (it == rleaf.end()) return;
+    for (auto [n, prev] : it->second) { while (rnodes[(size_t)n].up >= 0) n = rnodes[(size_t)n].up; if (nroots.insert(n).second) nodeFirst(n); } }
   int ask(Lit l) {   // l을 더해도 풀리는가. 풀리면 굳힌다
     if (l == LT) return 1; if (l == LF || sat.fixed(l) == 0) return 0; if (sat.fixed(l) == 1) return 1;
     int r = sat.solve({l}, scopes[sat.group(l)]); if (r == 1) sat.add({l}); return r; }
@@ -871,14 +969,19 @@ struct CS {
     for (SolveVar& v : vars) if (!v.bits.empty()) { if (!sizing) order.push_back(&v); for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]); }
     for (SolveVar& v : svars) for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]);
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { if (!only) order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
+    static const bool nodeOff = getenv("VSIM_CONS_NONODE") != nullptr;   // 검증용: 합의 마디를 먼저 굳히지 않는다(전의 방식)
+    const bool nf = !sizing && !only && befores.empty() && svars.empty() && !canSort && !nodeOff;
+    std::unordered_set<int> big; if (nf) prepAll();   // big: 준비된 합이 든 묶음
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
+    for (int r : nprep) { Lit l = openLit(r); if (l >= 0) big.insert(sat.group(l)); }
     for (SolveVar& v : vars) if (!v.bits.empty()) members[sat.group(v.bits[0])].push_back(&v);
     for (SolveVar& v : svars) members[sat.group(v.bits[0])].push_back(&v);
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) members[sat.group(a.sz.bits[0])].push_back(&a.sz);
     if (sizing) for (SolveVar* v : order) need.insert(sat.group(v->bits[0]));
     for (auto& s : scopes) if (s.second.size() > 1 && (!sizing || need.count(s.first))) {
+      // 준비된 합이 든 묶음(big)은 처음부터 큰 값 쪽으로 결정한다: 구간의 절 덕에 충돌 없이 풀린다
       // 같은 문제도 처음 고른 결정 순서에 따라 conflict 수가 수십 배 다르다(x % y == k: 보통 수백, 가끔 2만). 한도를 작게 시작해, 넘으면 순서를 새로 섞고 한도를 두 배로 늘려 다시 푼다(배운 절은 남는다)
-      u64 lim = sat.limit; int r = -1; for (u64 l = 500; r < 0; l *= 2) { if (canSort && l > 4000) { sat.limit = lim; return 3; } sat.shuffle(s.second, l == 1000); sat.limit = std::min(l, lim); r = sat.solve({}, s.second); if (l >= lim) break; }
+      u64 lim = sat.limit; int r = -1; for (u64 l = 500; r < 0; l *= 2) { if (canSort && l > 4000) { sat.limit = lim; return 3; } sat.shuffle(s.second, l == 500 && big.count(s.first) ? 2 : l == 1000); sat.limit = std::min(l, lim); r = sat.solve({}, s.second); if (l >= lim) break; }
       sat.limit = lim; if (r != 1) return r; }
     for (size_t i = order.size(); i > 1; i--) std::swap(order[i - 1], order[rnd64() % i]);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다
@@ -889,7 +992,7 @@ struct CS {
     auto sorted = [&] { for (SolveVar* v : sv) pick(*v, false, false); sv.clear(); };
     if (only) { std::unordered_set<const SolveVar*> keep(only->begin(), only->end()); order.erase(std::remove_if(order.begin(), order.end(), [&](SolveVar* v) { return !keep.count(v); }), order.end()); }
     vector<SolveVar*> late; bool may = !sizing && befores.empty() && order.size() > 1;   // 순서가 정해져 있으면(solve before, randc) 미루지 않는다
-    size_t tried = 0; for (SolveVar* v : order) { tried++; if (!pick(*v, sizing, may && !v->cyc)) { late.push_back(v); if (late.size() >= 3 && 2 * late.size() >= tried) { if (canSort) return 3; sorted(); } } }
+    size_t tried = 0; for (SolveVar* v : order) { if (nf && !v->cyc && !v->solved) nodeFirstFor(*v); tried++; if (!pick(*v, sizing, may && !v->cyc)) { late.push_back(v); if (late.size() >= 3 && 2 * late.size() >= tried) { if (canSort) return 3; sorted(); } } }
     if (!late.empty()) sorted(); for (SolveVar* v : late) pick(*v, sizing, false);
     if (sizing) for (SolveArr& a : arrs) if (a.pend) { a.sized = true; a.n = a.sz.solved ? (u32)a.sz.out.a : (u32)a.at->g->size(); }   // 크기를 쓴 제약이 모두 미뤄졌으면 지금 크기로 굳힌다
     return sat.ok ? 1 : 0; }

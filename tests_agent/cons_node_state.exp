@@ -1,0 +1,10 @@
+target changes PASS
+WARNING: tests_agent/cons_node_state.sv:28: randomize() failed: the constraints cannot be satisfied together
+bound changes PASS
+WARNING: tests_agent/cons_node_state.sv:35: randomize() failed: the constraints cannot be satisfied together
+constraint_mode PASS
+size changes PASS
+WARNING: tests_agent/cons_node_state.sv:50: randomize() failed: the constraint at tests_agent/cons_node_state.sv:8 cannot be satisfied (an expression has x or z bits)
+x target, two objects PASS
+WARNING: tests_agent/cons_node_state.sv:65: randomize() failed: the constraints cannot be satisfied together
+rand_mode PASS

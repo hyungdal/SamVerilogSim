@@ -1,0 +1,7 @@
+sum 16000 PASS
+answers differ PASS
+spread PASS
+sum 100000 PASS
+spread PASS
+sum 100 PASS
+queue PASS

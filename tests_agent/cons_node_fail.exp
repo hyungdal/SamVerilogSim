@@ -1,0 +1,11 @@
+WARNING: tests_agent/cons_node_fail.sv:31: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_node_fail.sv:34: randomize() failed: the constraints cannot be satisfied together
+parity PASS
+WARNING: tests_agent/cons_node_fail.sv:40: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_node_fail.sv:42: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_node_fail.sv:44: randomize() failed: the constraint at tests_agent/cons_node_fail.sv:44 cannot be satisfied
+pinned elements PASS
+WARNING: tests_agent/cons_node_fail.sv:52: randomize() failed: the constraints cannot be satisfied together
+open root PASS
+WARNING: tests_agent/cons_node_fail.sv:63: randomize() failed: the constraints cannot be satisfied together
+solve before PASS

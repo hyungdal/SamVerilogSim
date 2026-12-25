@@ -51,21 +51,47 @@ int Sat::newVar(bool decide) {
   int x = (int)as.size(); as.push_back(0); phase.push_back(rnd() & 1); seen.push_back(0); model.push_back(0); dec.push_back(decide); neg.push_back(0); pri.push_back(0); lvl.push_back(0); why.push_back(-1); uf.push_back(x);
   act.push_back((rnd() & 0xffff) * 1e-9); hpos.push_back(-1); if (watch.size() < 2 * as.size()) watch.resize(2 * as.size()); return 2 * x;
 }
-void Sat::shuffle(const vector<int>& scope, bool zero) { if (cmp) diverge(); for (int x : scope) { phase[(size_t)x] = zero ? neg[(size_t)x] : rnd() & 1; act[(size_t)x] = pri[(size_t)x] + (rnd() & 0xffff) * 1e-9; } inc = 1; }
+void Sat::shuffle(const vector<int>& scope, int zero) { if (cmp) diverge(); for (int x : scope) { phase[(size_t)x] = zero == 2 ? (pri[(size_t)x] > 0 ? ((neg[(size_t)x] & 1) != 0) == ((neg[(size_t)x] & 2) != 0) : phase[(size_t)x]) : zero ? neg[(size_t)x] & 1 : rnd() & 1; act[(size_t)x] = pri[(size_t)x] + (rnd() & 0xffff) * 1e-9; } inc = 1; }
+// 전파만으로 본 한계: want의 리터럴을 차례로 참으로 넣어 보고, 전파가 충돌하면 거짓으로 둔다. got[i]: 참으로 남았는가
+// 윗자리부터 넣으면 값의 가장 큰(작은) 쪽 한계가 나온다: 충돌이 없다고 참인 해가 있는 것은 아니어서 실제 최대보다 클 수 있지만 작지는 않다
+void Sat::probe(const vector<int>& want, vector<char>& got) {
+  if (cmp) diverge(); got.assign(want.size(), 1); if (!ok) return;
+  for (size_t i = 0; i < want.size(); i++) {
+    int l = want[i]; if (v(l) > 0) continue; if (v(l) < 0) { got[i] = 0; continue; }
+    lim.push_back((int)trail.size()); enqueue(l, -1); if (propagate() < 0) continue;
+    cancel(level() - 1, false, false); lim.push_back((int)trail.size()); enqueue(l ^ 1, -1);
+    if (propagate() >= 0) { cancel(level() - 1, false, false); break; }   // 어느 쪽도 안 된다: 앞에서 고른 윗자리가 이미 없는 값이다. 남은 자리는 바라는 쪽으로 둔다(한계로는 여전히 맞다)
+    got[i] = 0; }
+  cancel(0, false, false);
+}
 int Sat::root(int x) { while (uf[(size_t)x] != x) { uf[(size_t)x] = uf[(size_t)uf[(size_t)x]]; x = uf[(size_t)x]; } return x; }
 void Sat::join(int a, int b) { a = root(a >> 1); b = root(b >> 1); if (a != b) uf[(size_t)a] = b; }
 void Sat::link(int a, int b) { if (tape) { int p[2] = {a, b}; if (tap(-1, p, 2)) return; } join(a, b); }
 int Sat::group(int lit) { if (cmp) diverge(); return root(lit >> 1); }
 // 변수를 굳히면 그 변수를 거쳐서만 이어지던 부분들이 갈라진다(a[i] >= a[i-1]의 사슬). 남은 절로 묶음을 다시 만든다.
-// 아직 참이 아닌 절은 감시하는 두 리터럴이 모두 정해지지 않은 변수이므로(단위 절의 전파가 끝난 뒤다) scope 변수의 감시 목록만 보면 다 나온다. 배운 절도 잇는 것으로 본다
+// 아직 참이 아닌 절은 감시하는 두 리터럴이 모두 정해지지 않은 변수이므로(단위 절의 전파가 끝난 뒤다) scope 변수의 감시 목록만 보면 다 나온다
+// 배운 절은 잇는 것으로 보지 않는다: 원래 절로 갈라진 두 묶음에 걸친 배운 절은 지운다(배운 절은 원래 절에서 따라 나오므로 없어도 답이 같다). 그대로 두면 conflict를 많이 겪은 묶음은 굳혀도 갈라지지 않는다
 void Sat::split(const vector<int>& scope) {
   if (cmp) diverge();
   for (int x : scope) uf[(size_t)x] = x;
+  bool learnt = false;
   for (int x : scope) for (int l = 2 * x; l <= 2 * x + 1; l++) for (int ci : watch[(size_t)l]) {
+    if (mem[(size_t)ci] & Learnt) { learnt = true; continue; }
     const int* c = &mem[(size_t)ci + 1]; int n = mem[(size_t)ci], f = -1; bool sat = c[0] != l;   // 절은 감시 목록 두 곳에 있다. 한 번만 본다
     for (int k = 0; k < n && !sat; k++) sat = v(c[k]) > 0;
     if (sat) continue;
     for (int k = 0; k < n; k++) if (!v(c[k])) { if (f < 0) f = c[k]; else join(f, c[k]); } }
+  if (!learnt) return;
+  for (int x : scope) for (int l = 2 * x; l <= 2 * x + 1; l++) {
+    auto& ws = watch[(size_t)l]; size_t j = 0;
+    for (int ci : ws) {
+      bool keep = true;
+      if (mem[(size_t)ci] & Learnt) {
+        const int* c = &mem[(size_t)ci + 1]; int n = mem[(size_t)ci] & LenMask, f = -1; bool sat = false;
+        for (int k = 0; k < n && !sat; k++) sat = v(c[k]) > 0;
+        if (!sat) for (int k = 0; k < n && keep; k++) if (!v(c[k])) { int r = root(c[k] >> 1); if (f < 0) f = r; else if (r != f) keep = false; } }
+      if (keep) ws[j++] = ci; }
+    ws.resize(j); }
 }
 
 // ---- 활동도 순서 힙(큰 것이 위). 결정 변수만 들어간다
@@ -103,16 +129,16 @@ void Sat::addReal(vector<int>& c) {
   attach(c);
 }
 void Sat::enqueue(int l, int reason) { size_t x = (size_t)l >> 1; as[x] = l & 1 ? -1 : 1; lvl[x] = level(); why[x] = reason; trail.push_back(l); }
-void Sat::cancel(int level) {
+void Sat::cancel(int level, bool refill, bool save) {   // refill이 false면 힙에 되돌려 넣지 않는다(풀이를 끝낼 때: 다음 solve가 힙을 새로 만든다). save가 false면 결정 방향을 남기지 않는다
   if (this->level() <= level) return;
-  for (size_t i = trail.size(); i-- > (size_t)lim[(size_t)level];) { size_t x = (size_t)trail[i] >> 1; phase[x] = as[x] > 0; as[x] = 0; push((int)x); }
+  for (size_t i = trail.size(); i-- > (size_t)lim[(size_t)level];) { size_t x = (size_t)trail[i] >> 1; if (save) phase[x] = as[x] > 0; as[x] = 0; if (refill) push((int)x); }
   trail.resize((size_t)lim[(size_t)level]); lim.resize((size_t)level); qh = trail.size();
 }
 int Sat::propagate() {   // 충돌한 절의 자리, 없으면 -1
   while (qh < trail.size()) {
     int np = trail[qh++] ^ 1; auto& ws = watch[(size_t)np]; size_t j = 0;
     for (size_t i = 0; i < ws.size(); i++) {
-      int ci = ws[i]; int* c = &mem[(size_t)ci + 1]; int n = mem[(size_t)ci]; if (c[0] == np) std::swap(c[0], c[1]);
+      int ci = ws[i]; int* c = &mem[(size_t)ci + 1]; int n = mem[(size_t)ci] & LenMask; if (c[0] == np) std::swap(c[0], c[1]);
       if (v(c[0]) > 0) { ws[j++] = ci; continue; }
       bool moved = false; for (int k = 2; k < n; k++) if (v(c[k]) >= 0) { std::swap(c[1], c[k]); watch[(size_t)c[1]].push_back(ci); moved = true; break; }
       if (moved) continue;
@@ -125,7 +151,7 @@ int Sat::propagate() {   // 충돌한 절의 자리, 없으면 -1
 void Sat::analyze(int confl, vector<int>& out, int& bt) {   // 첫 UIP까지 거슬러 올라가 배운 절을 만든다
   out.assign(1, 0); int pathC = 0, p = -1; size_t idx = trail.size();
   do {
-    const int* c = &mem[(size_t)confl + 1]; int n = mem[(size_t)confl];
+    const int* c = &mem[(size_t)confl + 1]; int n = mem[(size_t)confl] & LenMask;
     for (int k = p == -1 ? 0 : 1; k < n; k++) { int q = c[k]; size_t x = (size_t)q >> 1; if (seen[x] || lvl[x] == 0) continue; seen[x] = 1; bump((int)x); if (lvl[x] >= level()) pathC++; else out.push_back(q); }
     while (!seen[(size_t)trail[--idx] >> 1]) {}
     p = trail[idx]; confl = why[(size_t)p >> 1]; seen[(size_t)p >> 1] = 0; pathC--;
@@ -143,18 +169,18 @@ int Sat::solve(const vector<int>& assume, const vector<int>& scope) {
     if (confl >= 0) {
       conflicts++; since++; if (level() == 0) { ok = false; return 0; }
       int bt; analyze(confl, learnt, bt); cancel(bt);
-      if (learnt.size() == 1) enqueue(learnt[0], -1); else enqueue(learnt[0], attach(learnt));
+      if (learnt.size() == 1) enqueue(learnt[0], -1); else { int ci = attach(learnt); mem[(size_t)ci] |= Learnt; enqueue(learnt[0], ci); }
       inc *= 1 / 0.95; continue; }
-    if (conflicts - start > limit) { cancel(0); return -1; }
+    if (conflicts - start > limit) { cancel(0, false); return -1; }
     if (since >= restart) { since = 0; restart += restart / 2; cancel(0); continue; }
     int next = -1;
     while (level() < (int)assume.size()) {   // 가정을 차례로 결정으로 넣는다
       int p = assume[(size_t)level()]; if (v(p) > 0) { lim.push_back((int)trail.size()); continue; }
-      if (v(p) < 0) { cancel(0); return 0; }
+      if (v(p) < 0) { cancel(0, false); return 0; }
       next = p; break; }
     if (next < 0) next = pick();
     if (next < 0 && trail.size() - base < open) for (int x : scope) if (!as[(size_t)x]) { next = 2 * x + (phase[(size_t)x] ? 0 : 1); break; }   // 결정 변수가 다 정해졌는데 남은 변수(드물다)
-    if (next < 0) { for (int x : scope) model[(size_t)x] = as[(size_t)x] > 0; cancel(0); return 1; }
+    if (next < 0) { for (int x : scope) model[(size_t)x] = as[(size_t)x] > 0; cancel(0, false); return 1; }
     lim.push_back((int)trail.size()); enqueue(next, -1);
   }
 }
