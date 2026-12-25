@@ -1,0 +1,9 @@
+two objects, different sizes PASS
+WARNING: tests_agent/cons_memo_objs.sv:48: randomize() failed: the constraints cannot be satisfied together
+same size, different state PASS
+WARNING: tests_agent/cons_memo_objs.sv:29: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_memo_objs.sv:30: randomize() failed: the constraints cannot be satisfied together
+with clauses PASS
+WARNING: tests_agent/cons_memo_objs.sv:68: randomize() failed: the constraints cannot be satisfied together
+derived class PASS
+array of handles PASS

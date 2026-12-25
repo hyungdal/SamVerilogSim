@@ -98,6 +98,12 @@
 - `cons_tree_state.sv` [exp]: 큰 합 제약에서 호출 사이에 바뀌는 상태(목표와 크기, 원소의 위쪽 한계, constraint_mode, 객체 배열 원소의 rand_mode와 그것만으로 합을 넘는 경우).
 - `cons_tree_mix.sv` [exp]: 큰 합 제약과 다른 기능의 조합(원소마다의 범위, 서로 묶인 두 합, soft, dist와 solve-before, 함의 안의 합, unique, 2차원 배열의 행 합).
 - `cons_tree_idx.sv` [exp]: 큰 배열을 가리키는 난수 인덱스(사슬의 한 자리, 될 수 있는 자리가 넷뿐이거나 없는 경우, 인덱스 둘, randc 인덱스, solve-before로 순서가 정해진 인덱스, 꺼 둔 인덱스). 인덱스 변수를 먼저 정하는 순서(`idxVars`)를 본다.
+- `cons_memo_basic.sv` [exp]: 펼친 논리식 다시 쓰기(`Sat::Tape`)의 기본 동작. 같은 객체를 같은 상태로 거듭 풀 때 제약을 지키고 답이 달라지는지(사슬, 덧셈이 낀 짝, `unique`), 같은 클래스의 다른 객체, 사이에 낀 `randomize(null)`.
+- `cons_memo_state.sv` [exp]: 호출 사이에 바뀌는 상태. 기록의 앞(범위)·끝(마지막 제약의 상수)·가운데(묶는 자리)에서 달라지는 경우, 두 상태를 번갈아 쓰기, 풀 수 없는 상태를 지나 돌아오기, 상태가 고르는 가지.
+- `cons_memo_size.sv` [exp]: 난수 변수의 집합이 바뀌는 경계. 배열 크기 0~220(짧아지고 길어진다), `rand_mode`로 변수가 상태가 되는 경우, `constraint_mode`, `randomize(목록)`, 큐의 넣고 빼기.
+- `cons_memo_objs.sv` [exp]: 한 제약 블록을 쓰는 여러 객체와 호출 자리. 크기·상태가 다른 두 객체 번갈아 풀기, 호출한 쪽 변수를 읽는 with 절 둘, 물려받은 제약, 핸들 배열.
+- `cons_memo_mix.sv` [exp]: 다른 기능과의 조합. 다 편 뒤에 더하는 것(randc의 순환, soft, dist의 상태 가중치, solve-before)과 여러 번 펴는 것(난수 인자의 함수 호출, 제약으로 정하는 큐 크기).
+- `cons_memo_many.sv` [exp]: 기록 자리(16개)보다 많은 제약 블록(매개변수 클래스의 특수화 19개)을 돌려 가며 풀기, 버려진 기록으로 돌아오기, 사이에 낀 `std::randomize()`. 속성은 메서드로만 건드린다(TASKS.md의 매개변수 클래스 버그).
 - `cons_sparse.sv` [exp]: 해가 드문 제약의 분포(`x % 상수 == k`의 16~96비트, 서로 먼 값 셋, 구멍 난 구간, 두 구간)와 난수 나눗수(`x % y == k`), 곱(`a * b == p`).
 - `cons_assoc.sv` [exp]: 연관 배열의 난수 인덱스. 상태·난수 원소, 음수·좁은·넓은 키와 키 형 없는 배열, 없는 키(해가 없고 원소가 생기지 않는다), 배열의 배열, 인덱스의 x.
 - `assoc_key_conv.sv` [exp]: 연관 배열 인덱스의 키 형 변환(좁은 부호 없는 값은 0으로 늘린다), exists·delete·first·next.

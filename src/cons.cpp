@@ -169,6 +169,24 @@ struct Gates {   // 같은 게이트를 다시 만들지 않기 위한 표: (종
 };
 struct Work { Sat sat{1}; Gates gh; };   // 풀이기와 표는 randomize()마다 새로 만들지 않고 돌려 쓴다
 static vector<Work*> gWork;
+// 펼친 논리식 다시 쓰기: 같은 제약 블록들을 같은 단계에서 편 지난번의 기록(Sat::Tape). 열쇠는 맞을 법한 기록을 찾는 데만 쓰고, 다시 써도 되는지는 풀이기가 절의 순서를 하나하나 견줘서 정한다
+struct Memo { vector<u64> key; Sat::Tape tape; u64 stamp = 0; };
+static vector<Memo*> gMemo; static u64 gMemoClock = 0;
+static bool memoOn() { static const bool on = !getenv("VSIM_CONS_NOMEMO"); return on; }   // 끄고 돌린 결과와 견줄 때 쓴다(결과는 같아야 한다)
+static Memo* memoFor(const vector<ConsUse>& uses, int pass, const vector<SolveVar>& vars, const vector<SolveArr>& arrs) {
+  if (!memoOn()) return nullptr;
+  vector<u64> key; for (const ConsUse& u : uses) key.push_back((u64)(uintptr_t)u.p); u64 pre = 0, fx = 0; for (const SolveVar& v : vars) pre += v.pre; for (const SolveArr& a : arrs) fx += a.fixed;
+  key.push_back((u64)pass); key.push_back(pre); key.push_back(fx);
+  for (Memo* m : gMemo) if (m->key == key) { m->stamp = ++gMemoClock; return m; }
+  Memo* m = new Memo; m->key.swap(key); m->stamp = ++gMemoClock; gMemo.push_back(m); return m;
+}
+static void memoTrim(Memo* cur) {   // 기록은 16개, 모두 합쳐 256MB까지 둔다. 넘으면 오래 안 쓴 것부터 버린다(지금 것이 혼자 넘으면 그것도)
+  const size_t maxN = 16, maxBytes = (size_t)256 << 20;
+  for (;;) {
+    size_t total = 0; Memo* old = nullptr; for (Memo* m : gMemo) { total += m->tape.bytes(); if (m != cur && (!old || m->stamp < old->stamp)) old = m; }
+    if (gMemo.size() <= maxN && total <= maxBytes) return; if (!old) old = cur;
+    gMemo.erase(std::find(gMemo.begin(), gMemo.end(), old)); delete old; if (old == cur) return; }
+}
 
 struct CS {
   Work* wk; Sat& sat; Gates& gh; vector<SolveVar>& vars; vector<SolveArr>& arrs; u64* rng; std::unordered_map<const Value*, vector<int>> at; std::unordered_map<const Value*, bool> aggHas;
@@ -831,12 +849,14 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
   for (SolveArr& a : arrs) { a.pend = false; a.sz.solved = false; }
   Poked poked;
   if (held) for (const SolveVar& h : *held) for (SolveVar& v : vars) if (v.at == h.at && v.lsb == h.lsb && v.w == h.w) { v.pre = v.solved = true; v.out = h.out; v.newCyc = h.newCyc; poked.put(v); break; }   // 앞선 호출(배열의 크기를 정하기 전)에서 먼저 정한 변수
-  for (;;) {   // 원소를 이미 본 배열의 크기가 뒤에서 난수로 쓰이면(redo) 그 배열을 미루도록 하고 처음부터 다시 편다
+  for (int pass = 0;; pass++) {   // 원소를 이미 본 배열의 크기가 뒤에서 난수로 쓰이면(redo) 그 배열을 미루도록 하고 처음부터 다시 편다
     CS s(vars, arrs, rng); const CItem* bad = nullptr; bool sizing = false;
+    Memo* memo = memoFor(uses, pass, vars, arrs); if (memo) s.sat.begin(&memo->tape);
     for (const ConsUse& u : uses) {
       Frame* f = u.f ? u.f : newFrame(u.p->fi, nullptr, u.self); s.p = u.p; s.f = f; s.grp = u.f ? 0 : u.rank + 1;
       for (CItem* it : u.p->items) { Lit l = s.item(it); if (l == LF && !bad) bad = it; s.sat.add({l}); }
       if (!u.f) release(f); }
+    if (memo) { s.sat.commit(); memoTrim(memo); }
     if (s.redo) continue;
     int r = 1;
     if (!s.waits.empty()) {   // 함수의 인자인 변수를 나머지 제약으로 먼저 정해 상태로 굳히고 다시 편다 (18.5.12)

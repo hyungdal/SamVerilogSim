@@ -6,27 +6,66 @@
 void Sat::reset(u64 seed) {
   for (size_t i = 0; i < 2 * as.size(); i++) watch[i].clear();
   as.clear(); phase.clear(); seen.clear(); model.clear(); dec.clear(); neg.clear(); pri.clear(); lvl.clear(); why.clear(); uf.clear(); act.clear(); hpos.clear(); mem.clear(); trail.clear(); lim.clear(); heap.clear();
+  tape = nullptr; cmp = rec = false; cur = 0;
   qh = 0; inc = 1; ok = true; conflicts = 0; limit = 400000; rs = seed | 1; newVar(false); as[0] = 1;   // 변수 0 = 참
+}
+
+// ---- 펼친 논리식 다시 쓰기: 기록의 한 항목은 머리와 내용이다. 머리가 0 이상이면 그 길이의 절, -1이면 link(a, b), -2면 newVar(decide)
+// 변수는 늘 실제로 만든다(번호와 난수 소비가 기록이 없을 때와 같다). 절과 link만 미룬다. 그래서 되살린 상태는 같은 순서로 실제로 넣은 것과 똑같다
+#ifndef SAT_TAPE_MIN
+#define SAT_TAPE_MIN 4096   // 검증할 때는 0으로 빌드해 작은 제약도 이 길을 타게 한다(HANDOFF.md)
+#endif
+void Sat::begin(Tape* t) {
+  tape = t; cur = 0; if (!t) return;
+  if (t->full && t->log.size() >= SAT_TAPE_MIN) { cmp = true; return; }   // 작은 제약은 되살리는 것이 더 싸지 않다
+  t->log.clear(); t->full = t->snap = false; rec = true;
+}
+bool Sat::tap(int head, const int* p, size_t n) {   // true: 기록과 같아서 넣지 않아도 된다
+  vector<int>& L = tape->log;
+  if (cmp) { if (cur + 1 + n <= L.size() && L[cur] == head && std::equal(p, p + n, L.begin() + (std::ptrdiff_t)cur + 1)) { cur += 1 + n; return true; } diverge(); }
+  if (rec) { L.push_back(head); L.insert(L.end(), p, p + n); }
+  return false;
+}
+void Sat::replay(size_t n) {
+  const vector<int>& L = tape->log; vector<int> c;
+  for (size_t i = 0; i < n;) { int h = L[i]; if (h >= 0) { c.assign(L.begin() + (std::ptrdiff_t)i + 1, L.begin() + (std::ptrdiff_t)i + 1 + h); addReal(c); i += 1 + (size_t)h; } else if (h == -1) { join(L[i + 1], L[i + 2]); i += 3; } else i += 2; }
+}
+void Sat::diverge() { cmp = false; tape->full = tape->snap = false; tape->log.resize(cur); replay(cur); rec = true; }   // 기록과 달라졌다: 같았던 데까지를 실제로 넣고 거기서부터 새로 기록한다
+void Sat::commit() {
+  Tape* t = tape; if (!t) return;
+  if (cmp && cur != t->log.size()) diverge();   // 이번이 더 짧다
+  if (cmp && t->snap) {
+    as = t->as; why = t->why; uf = t->uf; trail = t->trail; mem = t->mem; qh = t->qh; ok = t->ok;
+    for (size_t l = 0; l + 1 < t->woff.size(); l++) watch[l].assign(t->wdat.begin() + t->woff[l], t->wdat.begin() + t->woff[l + 1]); }
+  else if (cmp) {   // 같은 기록이 두 번째다: 실제로 넣고 그 상태를 떠 둔다
+    cmp = false; replay(t->log.size());
+    t->as = as; t->why = why; t->uf = uf; t->trail = trail; t->mem = mem; t->qh = qh; t->ok = ok; t->woff.assign(1, 0); t->wdat.clear();
+    for (size_t l = 0; l < 2 * as.size(); l++) { t->wdat.insert(t->wdat.end(), watch[l].begin(), watch[l].end()); t->woff.push_back((int)t->wdat.size()); }
+    t->snap = true; }
+  t->full = true; tape = nullptr; cmp = rec = false;
 }
 u32 Sat::rnd() { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (u32)(rs >> 16); }
 
 int Sat::newVar(bool decide) {
+  if (tape) { int d = decide; tap(-2, &d, 1); }
   int x = (int)as.size(); as.push_back(0); phase.push_back(rnd() & 1); seen.push_back(0); model.push_back(0); dec.push_back(decide); neg.push_back(0); pri.push_back(0); lvl.push_back(0); why.push_back(-1); uf.push_back(x);
   act.push_back((rnd() & 0xffff) * 1e-9); hpos.push_back(-1); if (watch.size() < 2 * as.size()) watch.resize(2 * as.size()); return 2 * x;
 }
-void Sat::shuffle(const vector<int>& scope, bool zero) { for (int x : scope) { phase[(size_t)x] = zero ? neg[(size_t)x] : rnd() & 1; act[(size_t)x] = pri[(size_t)x] + (rnd() & 0xffff) * 1e-9; } inc = 1; }
+void Sat::shuffle(const vector<int>& scope, bool zero) { if (cmp) diverge(); for (int x : scope) { phase[(size_t)x] = zero ? neg[(size_t)x] : rnd() & 1; act[(size_t)x] = pri[(size_t)x] + (rnd() & 0xffff) * 1e-9; } inc = 1; }
 int Sat::root(int x) { while (uf[(size_t)x] != x) { uf[(size_t)x] = uf[(size_t)uf[(size_t)x]]; x = uf[(size_t)x]; } return x; }
-void Sat::link(int a, int b) { a = root(a >> 1); b = root(b >> 1); if (a != b) uf[(size_t)a] = b; }
-int Sat::group(int lit) { return root(lit >> 1); }
+void Sat::join(int a, int b) { a = root(a >> 1); b = root(b >> 1); if (a != b) uf[(size_t)a] = b; }
+void Sat::link(int a, int b) { if (tape) { int p[2] = {a, b}; if (tap(-1, p, 2)) return; } join(a, b); }
+int Sat::group(int lit) { if (cmp) diverge(); return root(lit >> 1); }
 // 변수를 굳히면 그 변수를 거쳐서만 이어지던 부분들이 갈라진다(a[i] >= a[i-1]의 사슬). 남은 절로 묶음을 다시 만든다.
 // 아직 참이 아닌 절은 감시하는 두 리터럴이 모두 정해지지 않은 변수이므로(단위 절의 전파가 끝난 뒤다) scope 변수의 감시 목록만 보면 다 나온다. 배운 절도 잇는 것으로 본다
 void Sat::split(const vector<int>& scope) {
+  if (cmp) diverge();
   for (int x : scope) uf[(size_t)x] = x;
   for (int x : scope) for (int l = 2 * x; l <= 2 * x + 1; l++) for (int ci : watch[(size_t)l]) {
     const int* c = &mem[(size_t)ci + 1]; int n = mem[(size_t)ci], f = -1; bool sat = c[0] != l;   // 절은 감시 목록 두 곳에 있다. 한 번만 본다
     for (int k = 0; k < n && !sat; k++) sat = v(c[k]) > 0;
     if (sat) continue;
-    for (int k = 0; k < n; k++) if (!v(c[k])) { if (f < 0) f = c[k]; else link(f, c[k]); } }
+    for (int k = 0; k < n; k++) if (!v(c[k])) { if (f < 0) f = c[k]; else join(f, c[k]); } }
 }
 
 // ---- 활동도 순서 힙(큰 것이 위). 결정 변수만 들어간다
@@ -51,7 +90,8 @@ int Sat::pick() {
 // ---- 절
 int Sat::attach(const vector<int>& c) { int ci = (int)mem.size(); mem.push_back((int)c.size()); mem.insert(mem.end(), c.begin(), c.end()); watch[(size_t)c[0]].push_back(ci); watch[(size_t)c[1]].push_back(ci); return ci; }
 void Sat::add(std::initializer_list<int> c) { tmp.assign(c); addClause(tmp); }
-void Sat::addClause(vector<int>& c) {
+void Sat::addClause(vector<int>& c) { if (tape && tap((int)c.size(), c.data(), c.size())) return; addReal(c); }
+void Sat::addReal(vector<int>& c) {
   if (!ok) return; std::sort(c.begin(), c.end()); size_t n = 0;
   for (size_t i = 0; i < c.size(); i++) {
     int l = c[i]; if (v(l) > 0 || (n && c[n - 1] == (l ^ 1))) return;   // 이미 참이거나 x와 ~x가 함께 있다
@@ -59,7 +99,7 @@ void Sat::addClause(vector<int>& c) {
   c.resize(n);
   if (c.empty()) { ok = false; return; }
   if (c.size() == 1) { enqueue(c[0], -1); if (propagate() >= 0) ok = false; return; }
-  for (size_t i = 1; i < c.size(); i++) link(c[0], c[i]);
+  for (size_t i = 1; i < c.size(); i++) join(c[0], c[i]);
   attach(c);
 }
 void Sat::enqueue(int l, int reason) { size_t x = (size_t)l >> 1; as[x] = l & 1 ? -1 : 1; lvl[x] = level(); why[x] = reason; trail.push_back(l); }
@@ -94,6 +134,7 @@ void Sat::analyze(int confl, vector<int>& out, int& bt) {   // 첫 UIP까지 거
   for (size_t i = 1; i < out.size(); i++) { size_t x = (size_t)out[i] >> 1; seen[x] = 0; if (lvl[x] > bt) { bt = lvl[x]; std::swap(out[1], out[i]); } }
 }
 int Sat::solve(const vector<int>& assume, const vector<int>& scope) {
+  if (cmp) diverge();
   if (!ok) return 0;
   for (int x : heap) hpos[(size_t)x] = -1; heap.clear(); size_t open = 0; for (int x : scope) if (!as[(size_t)x]) { open++; push(x); }
   u64 start = conflicts, restart = 100, since = 0; size_t base = trail.size(); vector<int> learnt;

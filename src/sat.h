@@ -5,7 +5,15 @@
 
 struct Sat {
   enum { True = 0, False = 1 };
+  // 펴는 동안 넣은 절의 기록(변수 만들기, 절, link의 순서)과, 그 기록대로 넣은 뒤의 풀이기 상태. 같은 제약을 다시 펼 때 쓴다(DESIGN.md "펼친 논리식 다시 쓰기")
+  struct Tape {
+    vector<int> log; bool full = false, snap = false;   // full: log가 끝까지 편 한 번의 기록이다. snap: 아래 상태가 그 기록의 것이다
+    vector<signed char> as; vector<int> why, uf, trail, mem, woff, wdat; size_t qh = 0; bool ok = true;
+    size_t bytes() const { return (log.capacity() + why.capacity() + uf.capacity() + trail.capacity() + mem.capacity() + woff.capacity() + wdat.capacity()) * sizeof(int) + as.capacity(); }
+  };
   explicit Sat(u64 seed) { reset(seed); }
+  void begin(Tape* t);                            // reset 바로 뒤에 부른다. commit까지의 newVar, add, addClause, link를 t의 기록과 견준다: 같은 동안은 절을 넣지 않고, 달라지면 거기까지를 실제로 넣고 새로 기록한다
+  void commit();                                  // 다 폈다. 기록과 끝까지 같았으면 그 상태를 되살린다(두 번째로 같았을 때는 실제로 넣고 상태를 떠 둔다). begin과 commit 사이에는 fixed, val, ok를 읽지 않는다
   void reset(u64 seed);                           // 비운다(잡아 둔 메모리는 다시 쓴다)
   int newVar(bool decide = true);                 // 새 변수의 양의 리터럴. decide가 false면 다른 변수가 정해지면 따라 정해지는 변수(게이트의 출력)라 결정하지 않는다
   void add(std::initializer_list<int> c);         // 절을 더한다(풀고 있지 않을 때만)
@@ -28,6 +36,8 @@ struct Sat {
   vector<int> mem; vector<vector<int>> watch;     // 절: mem[c]가 길이, 그 뒤가 리터럴. watch: 리터럴마다 그것을 지켜보는 절
   vector<signed char> as; vector<char> phase, seen, model, dec, neg; vector<int> lvl, why, trail, lim, uf, tmp; size_t qh = 0;
   vector<double> act, pri; double inc = 1; vector<int> heap, hpos; u64 rs;
+  Tape* tape = nullptr; bool cmp = false, rec = false; size_t cur = 0;   // cmp: 기록과 견주는 중(절을 넣지 않았다). rec: 기록하는 중. cur: 견준 자리
+  bool tap(int head, const int* p, size_t n); void diverge(); void replay(size_t n); void addReal(vector<int>& c); void join(int a, int b);
   int v(int l) const { int a = as[(size_t)l >> 1]; return l & 1 ? -a : a; }
   int level() const { return (int)lim.size(); }
   u32 rnd();

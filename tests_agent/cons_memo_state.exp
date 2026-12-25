@@ -1,0 +1,10 @@
+same state PASS
+range changed PASS
+pin changed PASS
+alternating PASS
+WARNING: tests_agent/cons_memo_state.sv:52: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_memo_state.sv:53: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_memo_state.sv:55: randomize() failed: the constraints cannot be satisfied together
+unsolvable in between PASS
+WARNING: tests_agent/cons_memo_state.sv:63: randomize() failed: the constraints cannot be satisfied together
+branch chosen by state PASS
