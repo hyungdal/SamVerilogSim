@@ -1,0 +1,21 @@
+one element: r=1 v=200
+empty, target 0: r=1
+WARNING: tests_agent/cons_osum_edge.sv:21: randomize() failed: the constraint at tests_agent/cons_osum_edge.sv:7 cannot be satisfied
+empty, target 5: r=0
+smallest: r=1 sum=0
+largest: r=1 sum=1020
+largest - 1: r=1 sum=1019
+WARNING: tests_agent/cons_osum_edge.sv:25: randomize() failed: the constraints cannot be satisfied together
+largest + 1: r=0 sum=12
+last is state: r=1 sum=90 last=5
+only first random: r=1 first=30
+only middle random: r=1 middle=80
+all state, matching: r=1
+WARNING: tests_agent/cons_osum_edge.sv:34: randomize() failed: the constraint at tests_agent/cons_osum_edge.sv:7 cannot be satisfied
+all state, not matching: r=0
+handles not rand: r=1 z=67
+shared object: r=1 sum=101 odd=1
+WARNING: tests_agent/cons_osum_edge.sv:38: randomize() failed: the constraint at tests_agent/cons_osum_edge.sv:7 cannot be satisfied
+shared object, odd target: r=0
+forty: r=1 sum=3000
+forty, largest: r=1 sum=10200

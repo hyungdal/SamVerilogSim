@@ -338,6 +338,20 @@ struct CS {
       case BO::Elem: case BO::Sel: case BO::Slice: for (size_t i = 1; i < b->k.size(); i++) if (hasRand(b->k[i])) r = 2; break;
       case BO::Field: case BO::Conv: case BO::Prop: break;
       default: return r; } }
+  // 배열 메서드의 with 절을 원소 하나에 묶는다(item, index의 값과 alias). 없어질 때 전의 것으로 되돌린다
+  struct Bind { CS& s; WithInfo* w; Value it, ix; bool had = false; Pl old{};
+    Bind(CS& c, WithInfo* q) : s(c), w(q) { if (!w) return; it = w->it->v; ix = w->ix->v; auto f = s.alias.find(w->it); if (f != s.alias.end()) { had = true; old = f->second; } }
+    ~Bind() { if (!w) return; w->it->v = std::move(it); w->ix->v = std::move(ix); if (had) s.alias[w->it] = old; else s.alias.erase(w->it); }
+    void set(Value* el, Value idx, u32 elW) { w->it->v = *el; w->ix->v = std::move(idx); s.alias[w->it] = {LT, el, 0, elW, false}; } };
+  template <class F> void eachEl(const Type* at, Agg* g, F&& fn) {   // 배열의 원소마다 fn(원소, 인덱스 값). fn이 true를 돌려주면 그만 돈다
+    if (g->k == Agg::Assoc) { for (auto& e : *g->m) if (fn(&e.second, keyVal(e.first, at->key))) return; }
+    else for (size_t i = 0; i < g->size(); i++) if (fn(&g->at(i), Value::mkInt(32, (u64)(at->k == Type::Fixed ? (at->l <= at->r ? at->l + (i64)i : at->l - (i64)i) : (i64)i)))) return; }
+  // with 절이 있는 메서드 b의 with 식을 원소마다 묶어 fn()을 부른다(true면 그만 돈다). 묶지 않고 보면 item이 지난번에 남은 값(처음에는 null)이라 객체 배열의 item.v가 딴 객체를 가리킨다.
+  // 배열을 알 수 없으면(좌변이 아니거나 난수 인덱스를 거친다) false를 돌려주고 아무것도 하지 않는다
+  template <class F> bool withEach(BX* b, F&& fn) {
+    auto* wi = (WithInfo*)b->aux; BX* arr = b->k.empty() ? nullptr : b->k[0]; if (!arr || !arr->ty->array()) return false;
+    Value* av = nullptr; try { av = arrOf(arr); } catch (Unsup&) { return false; } if (!av || av->k != VK::Agg) return false;
+    Bind keep(*this, wi); eachEl(arr->ty, av->g, [&](Value* el, Value idx) { keep.set(el, std::move(idx), arr->ty->el->w); return fn(); }); return true; }
   bool hasRand(BX* b) {   // b의 값이 난수 변수에 달려 있는가
     if (!b || b->isConst) return false;
     switch (b->op) {
@@ -360,7 +374,8 @@ struct CS {
         break;
       default: break; }
     for (BX* k : b->k) if (hasRand(k)) return true;
-    if (b->op == BO::Method && b->aux) return hasRand(((WithInfo*)b->aux)->e); if (b->op == BO::Agg && b->aux) return hasRand((BX*)b->aux);
+    if (b->op == BO::Method && b->aux) { BX* e = ((WithInfo*)b->aux)->e; bool r = false; return withEach(b, [&] { return r = hasRand(e); }) ? r : hasRand(e); }
+    if (b->op == BO::Agg && b->aux) return hasRand((BX*)b->aux);
     return false; }
 
   // ---- 난수 인자의 함수 호출 (18.5.12): 함수는 풀기 전에 부르고 결과는 상태다. 그래서 인자에 쓰인 난수 변수를 먼저 정한다.
@@ -393,12 +408,14 @@ struct CS {
     if (b->op == BO::Sig && !alias.empty()) { auto it = alias.find(b->sig); if (it != alias.end()) { Loc L = plLoc(it->second); under(L.v, L.part ? &L : nullptr, waits); return; } }
     if (isSize(b)) { if (!sizes) return; if (Value* v = arrOf(b->k[0])) if (SolveArr* a = randArr(v)) { sizeBV(*a); sizeWait = true; } return; }   // 크기는 배열 크기를 정하는 단계가 정한다
     if ((b->op == BO::Sig || b->op == BO::Local || b->op == BO::Prop || b->op == BO::Elem || b->op == BO::Field || b->op == BO::Sel || b->op == BO::Slice) && gElab->isLv(b) && !walked(b)) { Loc L; if (locOf(b, L) && L.v) under(L.v, L.part ? &L : nullptr, waits); return; }
+    if (gElab->isLv(b) && walked(b) == 1) { vector<Pl> ps; Lit px = LF; places(b, ps, px); for (Pl& q : ps) { Loc L = plLoc(q); under(L.v, L.part ? &L : nullptr, waits); } return; }   // with 절의 item에서 시작한 자리(item.v)
     for (BX* k : b->k) argVars(k, sizes);
-    if (b->op == BO::Method && b->aux) argVars(((WithInfo*)b->aux)->e, sizes); if (b->op == BO::Agg && b->aux) argVars((BX*)b->aux, sizes); }
+    if (b->op == BO::Method && b->aux) { BX* e = ((WithInfo*)b->aux)->e; if (!withEach(b, [&] { argVars(e, sizes); return false; })) argVars(e, sizes); }
+    if (b->op == BO::Agg && b->aux) argVars((BX*)b->aux, sizes); }
   bool inner(BX* b) {   // b 안에 난수 인자의 호출이 있으면 가장 안쪽 것의 인자 변수를 모은다
     if (!b || !hasRand(b)) return false;
     bool in = false; for (BX* k : b->k) in = inner(k) || in;
-    if (b->op == BO::Method && b->aux) in = inner(((WithInfo*)b->aux)->e) || in;
+    if (b->op == BO::Method && b->aux) { BX* e = ((WithInfo*)b->aux)->e; if (!withEach(b, [&] { in = inner(e) || in; return false; })) in = inner(e) || in; }
     if (in) return true;
     if (b->op != BO::Call && (b->op != BO::Sys || sysGate(b))) return false;
     for (BX* k : b->k) argVars(k); return true; }
@@ -547,17 +564,13 @@ struct CS {
     if (kind < 0 || b->k.size() != 1 || !b->ty->bits() || !arr->ty->array()) throw Unsup{b->loc, "this method call on a value"};
     Value* av = arrOf(arr); if (!av || av->k != VK::Agg) throw Unsup{b->loc, "this method call on a value"}; touch(av);
     auto* wi = (WithInfo*)b->aux; u32 W = b->ty->w; BV r; r.b.assign(W, kind == 2 ? LT : LF); if (kind == 1) r.b[0] = LT;
-    struct Keep { CS& s; WithInfo* w; Value it, ix; bool had = false; Pl old{};
-      Keep(CS& c, WithInfo* q) : s(c), w(q) { if (!w) return; it = w->it->v; ix = w->ix->v; auto f = s.alias.find(w->it); if (f != s.alias.end()) { had = true; old = f->second; } }
-      ~Keep() { if (!w) return; w->it->v = std::move(it); w->ix->v = std::move(ix); if (had) s.alias[w->it] = old; else s.alias.erase(w->it); } } keep(*this, wi);
+    Bind keep(*this, wi);
     vector<vector<Lit>> ts; vector<vector<const SolveVar*>> tv;
     auto term = [&](Value* el, Value idx) {
       Tr tr(*this);
-      BV t; if (wi) { wi->it->v = *el; wi->ix->v = std::move(idx); alias[wi->it] = {LT, el, 0, arr->ty->el->w, false}; t = ext(any(wi->e), W, wi->e->ty->sg); } else t = bvAt(el, 0, W);
-      r.x = Or(r.x, t.x); ts.push_back(std::move(t.b)); tv.push_back(tr.got); };
-    Agg* g = av->g; const Type* at = arr->ty;
-    if (g->k == Agg::Assoc) { for (auto& e : *g->m) term(&e.second, keyVal(e.first, at->key)); }
-    else for (size_t i = 0; i < g->size(); i++) term(&g->at(i), Value::mkInt(32, (u64)(at->k == Type::Fixed ? (at->l <= at->r ? at->l + (i64)i : at->l - (i64)i) : (i64)i)));
+      BV t; if (wi) { keep.set(el, std::move(idx), arr->ty->el->w); t = ext(any(wi->e), W, wi->e->ty->sg); } else t = bvAt(el, 0, W);
+      r.x = Or(r.x, t.x); ts.push_back(std::move(t.b)); tv.push_back(tr.got); return false; };
+    eachEl(arr->ty, av->g, term);
     fold(ts, tv, W, kind);
     if (!ts.empty()) r.b = std::move(ts[0]);
     return r; }

@@ -1,0 +1,23 @@
+WARNING: tests_agent/cons_osum_fail.sv:14: randomize() failed: the constraints cannot be satisfied together
+too large, first: r=0 kept=24
+then largest: r=1 sum=1020
+WARNING: tests_agent/cons_osum_fail.sv:16: randomize() failed: the constraint at tests_agent/cons_osum_fail.sv:7 cannot be satisfied
+negative: r=0 kept=1020
+then 1: r=1 sum=1
+WARNING: tests_agent/cons_osum_fail.sv:19: randomize() failed: the constraints cannot be satisfied together
+element limit, first: r=0 kept=8
+element limit, at the limit: r=1 sum=36
+one limit raised: r=1 sum=127 second=100
+WARNING: tests_agent/cons_osum_fail.sv:23: randomize() failed: the constraints cannot be satisfied together
+inline contradiction, first: r=0 kept=16
+inline, first takes all: r=1 first=100 sum=100
+WARNING: tests_agent/cons_osum_fail.sv:25: randomize() failed: the constraints cannot be satisfied together
+inline, first too large: r=0 kept=100
+WARNING: tests_agent/cons_osum_fail.sv:27: randomize() failed: the constraint at tests_agent/cons_osum_fail.sv:7 cannot be satisfied (an expression has x or z bits)
+x target, first: r=0 kept=32
+then 50: r=1 sum=50
+WARNING: tests_agent/cons_osum_fail.sv:30: randomize() failed: the constraint at tests_agent/cons_osum_fail.sv:7 cannot be satisfied
+state only, first: r=0 kept=40
+one random again: r=1 first=11
+WARNING: tests_agent/cons_osum_fail.sv:32: randomize() failed: the constraints cannot be satisfied together
+needs a negative element: r=0 kept=11

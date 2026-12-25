@@ -1,0 +1,19 @@
+changing target: bad=0
+last replaced: r=1 sum=500
+all replaced: r=1 sum=500 old object untouched=1
+grown to 6: r=1 sum=1400
+shrunk to 2: r=1 sum=300
+emptied: r=1
+refilled: r=1 sum=765
+last off: r=1 sum=200 last=150
+first and last off: r=1 middle=1
+all off, matching: r=1
+WARNING: tests_agent/cons_osum_state.sv:30: randomize() failed: the constraint at tests_agent/cons_osum_state.sv:7 cannot be satisfied
+all off, not matching: r=0
+last on again: r=1 last=151
+constraint off: r=1
+constraint on: r=1 sum=3
+a (last is state): r=1 sum=60
+b first after a: r=1 sum=999
+alternating: bad=0
+b (only last random) after a: r=1 last=70

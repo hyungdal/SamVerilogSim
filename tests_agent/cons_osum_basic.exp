@@ -1,0 +1,7 @@
+fixed first: r=1 sum=100
+fixed next 20: bad=0 varies=1
+second object first: r=1 sum=513
+dynamic first: r=1 sum=345
+queue first: r=1 sum=7
+sixteen first: r=1 sum=1000
+sixteen next 10: bad=0

@@ -1,0 +1,15 @@
+result variable, first: r=1 ok=1
+result variable, next 10: bad=0
+WARNING: tests_agent/cons_osum_fn.sv:55: randomize() failed: the constraint at tests_agent/cons_osum_fn.sv:14 cannot be satisfied
+odd target, first: r=0
+WARNING: tests_agent/cons_osum_fn.sv:56: randomize() failed: the constraint at tests_agent/cons_osum_fn.sv:14 cannot be satisfied
+odd target, second: r=0
+with ranges, first: r=1 bad=0
+with ranges, next 10: bad=0
+state argument, first: r=1 sum=280
+state argument, changed: r=1 sum=0
+index argument, first: r=1 sum=100
+ordering, first: r=1 bad=0
+ordering, next 10: bad=0
+nested calls, first: r=1 bad=0
+nested calls, next 10: bad=0

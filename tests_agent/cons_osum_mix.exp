@@ -1,0 +1,13 @@
+index: r=1 weighted=50
+conditional: r=1 count=2
+two properties: r=1 chk=30031
+xor/and/or/product: r=1 bad=0
+nested: r=1 bad=0
+foreach range: r=1 bad=0
+derived elements: r=1 bad=0
+implication, on: r=1 ok=1
+implication, off: r=1 ok=1
+implication, free: bad=0
+associative: r=1 sum=444
+inline with: r=1 sum=33
+inline, two sums: r=1 sum=600 front=120
