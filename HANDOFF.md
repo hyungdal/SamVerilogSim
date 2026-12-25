@@ -3,7 +3,7 @@
 갱신: 2026-12-25 (UTC), 세션 6. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-세션 5까지는 **`main`**에 있고, 세션 6(타이밍 체크)은 `main` 바로 위의 브랜치 **`claude/amazing-hawking-8tp6ei`**에 있다. `main`에 아직 합쳐지지 않았으면 `git fetch origin claude/amazing-hawking-8tp6ei && git merge FETCH_HEAD`로 가져온 뒤 시작한다.
+지금까지의 작업은 모두 **`main`**에 있다. `main`의 최신 커밋에서 시작한다. 세션 6의 작업 브랜치(`claude/amazing-hawking-8tp6ei`)는 합쳐져 쓰지 않는다.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
 2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
