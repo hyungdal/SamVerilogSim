@@ -5,16 +5,16 @@
 
 void Sat::reset(u64 seed) {
   for (size_t i = 0; i < 2 * as.size(); i++) watch[i].clear();
-  as.clear(); phase.clear(); seen.clear(); model.clear(); dec.clear(); lvl.clear(); why.clear(); uf.clear(); act.clear(); hpos.clear(); mem.clear(); trail.clear(); lim.clear(); heap.clear();
+  as.clear(); phase.clear(); seen.clear(); model.clear(); dec.clear(); neg.clear(); pri.clear(); lvl.clear(); why.clear(); uf.clear(); act.clear(); hpos.clear(); mem.clear(); trail.clear(); lim.clear(); heap.clear();
   qh = 0; inc = 1; ok = true; conflicts = 0; limit = 400000; rs = seed | 1; newVar(false); as[0] = 1;   // 변수 0 = 참
 }
 u32 Sat::rnd() { rs ^= rs << 13; rs ^= rs >> 7; rs ^= rs << 17; return (u32)(rs >> 16); }
 
 int Sat::newVar(bool decide) {
-  int x = (int)as.size(); as.push_back(0); phase.push_back(rnd() & 1); seen.push_back(0); model.push_back(0); dec.push_back(decide); lvl.push_back(0); why.push_back(-1); uf.push_back(x);
+  int x = (int)as.size(); as.push_back(0); phase.push_back(rnd() & 1); seen.push_back(0); model.push_back(0); dec.push_back(decide); neg.push_back(0); pri.push_back(0); lvl.push_back(0); why.push_back(-1); uf.push_back(x);
   act.push_back((rnd() & 0xffff) * 1e-9); hpos.push_back(-1); if (watch.size() < 2 * as.size()) watch.resize(2 * as.size()); return 2 * x;
 }
-void Sat::shuffle(const vector<int>& scope, bool zero) { for (int x : scope) { phase[(size_t)x] = zero ? 0 : rnd() & 1; act[(size_t)x] = (rnd() & 0xffff) * 1e-9; } inc = 1; }
+void Sat::shuffle(const vector<int>& scope, bool zero) { for (int x : scope) { phase[(size_t)x] = zero ? neg[(size_t)x] : rnd() & 1; act[(size_t)x] = pri[(size_t)x] + (rnd() & 0xffff) * 1e-9; } inc = 1; }
 int Sat::root(int x) { while (uf[(size_t)x] != x) { uf[(size_t)x] = uf[(size_t)uf[(size_t)x]]; x = uf[(size_t)x]; } return x; }
 void Sat::link(int a, int b) { a = root(a >> 1); b = root(b >> 1); if (a != b) uf[(size_t)a] = b; }
 int Sat::group(int lit) { return root(lit >> 1); }
