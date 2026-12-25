@@ -82,9 +82,12 @@ system task
 
 ## 이후 단계
 - [x] M5-1 randomize 뼈대: rand/randc, pre/post_randomize, rand_mode, constraint_mode, srandom·randstate, `std::randomize` (src/rand.cpp, tests_agent/rand_*.sv. 제약은 경고하고 무시한다)
-- [ ] M5-2 제약 풀이기: inside, dist, ->, if, foreach, unique, solve before, soft, `with`
-  - with 절의 이름 찾기(객체의 클래스 먼저, `local::`, `with (이름 목록)`, 18.7), 동적 배열과 큐의 `size()` 제약, randomize(null)과 인자 없는 std::randomize()의 검사 결과(지금은 늘 1)
-  - 거부할 것(sv-tests의 NOERR 3개): randc 변수를 `solve ... before`(18.5.10), `soft`(18.5.14), `dist`(18.5.4)에 쓴 것
+- [ ] M5-2 제약 풀이기 (src/cons.cpp, src/sat.cpp. 설계는 DESIGN.md "제약 풀이")
+  - [x] 1a 뼈대와 식 제약: 제약 바인딩, with 절의 이름 찾기(18.7, `local::`, `with (이름 목록)`), 식·`inside`·`->`·`if-else`, 객체 멤버의 제약, 비트 단위 SAT 풀이, 풀 수 없으면 0, randomize(null)과 std::randomize() with (tests_agent/cons_*.sv, reject/cons_*.v, 퍼저 tools/fuzz_cons.py)
+  - [ ] 1b 배열: `foreach`, 동적 배열·큐의 `size()` 제약(18.5.8.1), 배열 축약 메서드(18.5.8.2), `unique`, 난수 변수로 고르는 인덱스
+  - [ ] 1c 분포와 순서: `dist`의 가중치(지금은 `inside`처럼 고른다), `solve ... before`, `soft`와 `disable soft`, 제약이 걸린 randc의 순환
+    - 거부할 것(sv-tests의 NOERR 3개): randc 변수를 `solve ... before`(18.5.10), `soft`(18.5.14), `dist`(18.5.4)에 쓴 것
+  - [ ] 1d 나머지: 난수 인자의 함수 호출(18.5.12), 난수 지수의 `**`, 드문 해의 분포와 속도(`x % 상수 == k`가 호출당 1~7ms, 64비트나 난수 나눗수는 30~100ms), 호출 사이에 펼친 논리식 재사용
 - [ ] M5-3 clocking, `##` 지연
 - [ ] M5-4 SVA: sampled 함수, sequence, property, sequence event (16장, 9.4.2.4)
 - [ ] M5-5 covergroup (19장)

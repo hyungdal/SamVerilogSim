@@ -1,52 +1,48 @@
 # HANDOFF (덮어쓰기, 60줄 이내)
 
-갱신: 2026-12-25 (UTC), 세션 10. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
+갱신: 2026-12-25 (UTC), 세션 11. 할 일 목록은 TASKS.md, 설계와 Icarus 실측 동작은 docs/DESIGN.md, 전체 계획은 docs/PLAN.md.
 
 ## 새 세션 시작 순서
-세션 9까지의 작업은 **`main`**에 있고, 세션 10의 작업(포트 버퍼 코드 정리, 스트리밍 포트 연결 수정, randomize 뼈대)은 브랜치 **`claude/adoring-gates-jyxwk2`**에 있다(`claude/cool-mendel-aqi7s3`의 커밋도 여기에 들어 있다). `main`에 아직 합쳐지지 않았으면 그 브랜치에서 시작한다.
+세션 10까지의 작업은 **`main`**에 있고, 세션 11의 작업(제약 풀이기 1a)은 브랜치 **`claude/exciting-wright-cuh86m`**에 있다. `main`에 아직 합쳐지지 않았으면 그 브랜치에서 시작한다.
 1. `command -v iverilog || (apt-get update && apt-get install -y iverilog)` (기준 버전 12.0. `apt-get update`를 빼면 패키지를 못 찾는다), `tools/fetch_ext.sh` (ivtest, sv-tests, uvm-core를 ext/에 받는다. ext/는 git에 없음)
-2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다). 포트 연결이나 포트 버퍼를 고쳤으면 `exec build/vsim -gspecify -ginterconnect "$@"` 한 줄짜리 래퍼로 `tools/run_ivtest.py --sim 래퍼 .`(정규식을 주면 결과 파일을 덮어쓰지 않고 테스트별 결과를 찍는다)를 돌려 `-gspecify`만 붙인 래퍼의 결과와 같은지 본다(세션 10에서도 같았다)
+2. `tools/score.sh` (빌드, ivtest 세 목록·sv-tests·verify.sh 동시 채점, 새로 깨진 테스트 표시. 채점은 약 10초). 제약 풀이기를 고쳤으면 `for s in 1 2 3 4 5 6 7 8; do tools/fuzz_cons.py --seed $s --n 300 --depth $((2 + s % 4)) > /tmp/f.sv && build/vsim /tmp/f.sv | tail -1; done`도 돌린다(모두 `fails=0`이어야 한다. `--x`는 상태 변수에 x를 넣는다). 타이밍 체크를 고쳤으면 `tools/run_tchk.py [--sdf]`도 돌린다(Icarus의 VPI 감시 테스트에 적힌 위반 시각과 비교. 채점 목록에는 없는 테스트다). 포트 연결이나 포트 버퍼를 고쳤으면 `exec build/vsim -gspecify -ginterconnect "$@"` 한 줄짜리 래퍼로 `tools/run_ivtest.py --sim 래퍼 .`(정규식을 주면 결과 파일을 덮어쓰지 않고 테스트별 결과를 찍는다)를 돌려 `-gspecify`만 붙인 래퍼의 결과와 같은지 본다(세션 10에서도 같았다)
 3. "다음 할 일"의 **맨 위 하나만** 한다(CLAUDE.md). 끝나면 이 파일을 갱신해 push하고 멈춘다.
 4. 실패를 볼 때: `tools/why.py [-n 줄수] [-s] [-k NOERR,COMPILE,NOPASS,GOLD] sv|vlg|vvp [이름 정규식]` (diff의 `-`가 vsim). src/는 줄이 매우 길어 편집은 `tools/multiedit.py`가 안전하다. 긴 줄 중간에 `//` 주석을 넣으면 뒤 코드가 사라진다.
 
 ## 현재 상태
-M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았다. M5는 randomize 뼈대까지 했다. 작업 트리에 하다 만 코드는 없다. 표의 점수는 인계할 때 다시 잰 값이다. 세션 10: randomize(), std::randomize(), rand/randc, pre/post_randomize, rand_mode, constraint_mode, 객체의 난수 상태(srandom, get/set_randstate)를 넣었다(src/rand.cpp, 설계는 DESIGN.md "난수화", 테스트는 tests_agent/rand_*.sv와 reject/ 17개). 제약은 아직 풀지 않고 경고한다. `-ginterconnect`에서 스트리밍 포트 연결의 비트 순서도 고쳤다(tests_agent/port_stream_ic.sv).
+M0~M2 완료(SDF 일부 제외). M3 거의 끝. M4는 sequence event만 남았다. M5는 제약 풀이기의 첫 조각(1a)까지 했다. 작업 트리에 하다 만 코드는 없다. 표의 점수는 인계할 때 다시 잰 값이다. 세션 11: 제약 풀이기를 넣었다(src/cons.cpp, src/sat.cpp, 설계는 DESIGN.md "제약 풀이"). 제약 식을 비트 단위 논리식으로 펼쳐 자체 CDCL SAT 풀이기로 푼다. 되는 것: 클래스의 제약 블록과 `randomize() with`(이름 찾기 18.7, `local::`, `with (이름 목록)`), 산술·비교·논리·비트·시프트 연산, 선택, 연결, `?:`, `inside`, `->`, `if-else`, 객체 멤버의 제약(18.5.9), 상속(18.5.2), 상태 식 안의 함수 호출·실수·문자열, 풀 수 없으면 0(값은 그대로, 18.6.1), randomize(null)과 std::randomize() with. 테스트는 tests_agent/cons_*.sv 5개와 reject/cons_*.v 5개. 퍼저(tools/fuzz_cons.py: 무작위 제약 식의 풀이 결과를 모든 값 조합의 식 계산과 견준다)는 시드 1~80(제약 24000개)에서 어긋남이 없다. 속도(호출당): 단순한 제약 0.3ms, `i % 7 == 3` 1.5ms, `u % 1000 == 999` 7ms, 64비트 나눗셈이나 난수 나눗수 30~100ms.
 
-| 채점 | 세션 9 | 지금 | Icarus 12 |
+| 채점 | 세션 10 | 지금 | Icarus 12 |
 |---|---|---|---|
 | ivtest vlg / sv | 1757/1776, 897/918 | **1757/1776, 897/918** | 1731/1775, 808/918 |
-| ivtest vvp | 1419/1565 | **1420/1565** | 491/1565 |
-| sv-tests | 897/1028 | **909/1028** | 609/1028 |
-| verify.sh | 131/131 | **154/154** | |
+| ivtest vvp | 1420/1565 | **1420/1565** | 491/1565 |
+| sv-tests | 909/1028 | **909/1028** | 609/1028 |
+| verify.sh | 154/154 | **164/164** | |
 
 vvp 목록은 Icarus 개발판(13 이후)용이라 문구와 새 확장이 다르다. `tools/run_tchk.py --sdf`는 237개 중 200개 통과, 21개는 비교할 시각이 없고, 16개는 원인을 확인했다: VPI로 한계를 바꿈 2(*_hdl_vpi_put), 도구가 세지 못하는 체크 4(period_hdl_objects, period/width_hdl_sdf_units, recrem_delayed_enable), 나머지 10은 아래 "타이밍 체크"의 차이.
 
 ## 다음 할 일 (한 세션에 하나씩, 위에서부터)
-1. **제약 풀이기** (M5-2. 세션 11에서 넷으로 나눴다. 재료: 클래스의 제약 목록 `ClassType::cons`, with 절 `RandCall::cons/withIds/sc`, 켜짐 여부 `consOn`, 값을 정하는 자리는 src/rand.cpp `randomizeObj`의 가운데 단계)
-   - **1a 뼈대와 식 제약** (세션 11에서 하는 중): 제약 식 바인딩(클래스 블록, `with` 절의 이름 찾기 18.7과 `local::`), 식 제약(산술·비교·논리·비트 연산, 선택, 연결, `?:`, `inside`), `->`, `if-else`, 객체 멤버의 제약(18.5.9), 비트 단위 SAT 풀이, 풀 수 없으면 randomize()가 0, randomize(null)과 std::randomize() with의 검사 결과.
-   - **1b 배열**: `foreach`, 동적 배열·큐의 `size()` 제약(크기를 먼저 푼다, 18.5.8.1), 배열 축약 메서드(`sum()` 등, 18.5.8.2), `unique`, 난수 변수로 고르는 인덱스.
-   - **1c 분포와 순서**: `dist`의 가중치, `solve ... before`, `soft`와 `disable soft`(18.5.14), 제약이 걸린 randc, 거부할 것(sv-tests의 NOERR 3개: randc를 solve·soft·dist에 쓴 것).
-   - **1d 나머지**: 제약 안의 함수 호출(인자를 먼저 푼다, 18.5.12), 분포 품질(구간 도메인), 성능.
-   18장의 남은 실패 66개 중 63개는 UVM을 쓰는 테스트라 이것만으로는 점수가 3개쯤 오른다. UVM의 전제다.
-2. **clocking과 `##` 지연**, 3. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 4. **covergroup**, 5. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개. 지금 uvm_pkg.sv는 `reg/uvm_reg_model.svh:300`의 `negative value for unsigned enum 'UVM_CVR_ALL'`에서 먼저 멈춘다. 원인은 아직 보지 않았다).
+1. **제약 1b 배열**: `foreach`(반복 변수마다 항목을 펼친다), 동적 배열·큐의 `size()` 제약(크기를 먼저 풀고 원소를 만든다, 18.5.8.1), 배열 축약 메서드(`sum()` 등, 18.5.8.2), `unique`, 난수 변수로 고르는 인덱스(지금은 `CS::ref`가 Unsup을 던진다). 지금은 모두 경고하고 그 제약을 뺀다(tests_agent/cons_unsup.sv를 같이 바꾼다). 1~3은 제약 풀이기(M5-2)의 남은 세 조각이다. 풀이기의 구조는 DESIGN.md "제약 풀이"에 있다. 항목마다 퍼저에 그 기능을 넣어 견준다.
+2. **제약 1c 분포와 순서**: `dist`의 가중치(지금은 `inside`처럼 고른다), `solve ... before`, `soft`와 `disable soft`(18.5.14), 제약이 걸린 randc의 순환, 거부할 것(sv-tests의 NOERR 3개: randc를 solve·soft·dist에 쓴 것).
+3. **제약 1d 나머지**: 난수 인자의 함수 호출(인자를 먼저 푼다, 18.5.12), 난수 지수의 `**`, 드문 해의 분포와 속도(값을 고를 때 최솟값·최댓값을 찾는 풀이 2W번이 시간을 다 쓴다. 후보의 윗부분만 가정하고 아래는 풀이기에 맡기는 방법을 생각했다), 펼친 논리식을 호출 사이에 다시 쓰기. 18장의 남은 실패 66개 중 63개는 UVM을 쓰는 테스트라 점수는 3개쯤 오른다.
+4. **clocking과 `##` 지연**, 5. **SVA**(sampled 함수, sequence, property, sequence event 9.4.2.4), 6. **covergroup**, 7. **UVM 구동**(ext/uvm-core, sv-tests의 약 100개. 지금 uvm_pkg.sv는 `reg/uvm_reg_model.svh:300`의 `negative value for unsigned enum 'UVM_CVR_ALL'`에서 먼저 멈춘다. 원인은 아직 보지 않았다).
 
 ## 아직 stub인 기능 (src/stubs.cpp, 쓰면 컴파일 오류를 낸다)
 covergroup, clocking, concurrent assertion, DPI, wait_order, `##` 지연, sampled value 함수.
-경고만 내는 것: constraint 블록과 `randomize() with`(무시하고 제약이 없는 것처럼 값을 고른다. randomize(null)과 인자 없는 std::randomize()는 늘 1), PATHPULSE$, pulsestyle/showcancelled, SDF의 NETDELAY, RETAIN, TIMINGENV, 펄스 한계와 `-ginterconnect` 없이 읽은 INTERCONNECT·PORT, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환). 작은 제한: randomize()의 인자는 속성 이름만 되고, randc는 64비트까지이며, 큐 원소의 rand_mode는 위치를 따른다. randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다. INTERCONNECT는 한 부하 비트에 출발 포트마다 다른 지연을 따로 두지 못하고(마지막 값, 경고), 버퍼가 없는 포트(inout, 이어지지 않은 포트, 식·상수·스트리밍 연결, 바깥에 다른 드라이버가 있는 output, 경로 지연의 목적지 output)가 부하면 `Could not find intermodpath!`라고 한다. VPI로 intermodpath를 보는 테스트는 채점 목록에 없다. `-ginterconnect`에서 output 포트에 이은 스트리밍 연결은 비트 순서가 틀린다(TASKS.md, 아직 고치지 않음).
+경고만 내는 것: 제약 중 아직 풀지 못하는 것(그 제약만 빼고 나머지는 지킨다: foreach, unique, soft와 disable soft, solve-before, 난수 배열의 size(), 난수 변수로 고르는 인덱스, 난수 인자의 함수·메서드 호출, 난수 지수의 `**`. dist는 가중치 없이 고르고, 제약에 쓰인 randc는 순환을 지키지 않는다), PATHPULSE$, pulsestyle/showcancelled, SDF의 NETDELAY, RETAIN, TIMINGENV, 펄스 한계와 `-ginterconnect` 없이 읽은 INTERCONNECT·PORT, `$sampled`(현재 값), LXT/FST 덤프(VCD로 쓴다), 코드 커버리지 함수(SV_COV_NOCOV 반환). 작은 제한: randomize()의 인자는 속성 이름만 되고, randc는 64비트까지이며, 큐 원소의 rand_mode는 위치를 따른다. randsequence의 인수는 input만, unpacked union 멤버로의 연속 대입은 오류, unpacked union은 VCD에 나오지 않는다. INTERCONNECT는 한 부하 비트에 출발 포트마다 다른 지연을 따로 두지 못하고(마지막 값, 경고), 버퍼가 없는 포트(inout, 이어지지 않은 포트, 식·상수·스트리밍 연결, 바깥에 다른 드라이버가 있는 output, 경로 지연의 목적지 output)가 부하면 `Could not find intermodpath!`라고 한다. VPI로 intermodpath를 보는 테스트는 채점 목록에 없다. `-ginterconnect`에서 output 포트에 이은 스트리밍 연결은 비트 순서가 틀린다(TASKS.md, 아직 고치지 않음).
 
 ## 실패한 접근과 이유
 - `connect()` 전에 컴파일한 함수를 그대로 쓰면 alias가 바뀐 신호를 가리킨다. connect 뒤에 다시 컴파일해야 한다.
 - `extend`가 계산 노드의 `w`를 바꾸면 `{a**b}`가 넓은 결과를 낸다. `Ex::ownW`인 노드는 MaskEx로 감싼다.
 - real의 0.0과 -0.0 변화를 연속 대입에만 전파하면 `a = -a` 고리가 끝나지 않는다(real_feedback). 그래서 전파하지 않는다(real_net_signed_zero 실패).
+- 제약의 나눗셈을 `q*d + r == n`(새 변수 q, r)으로 두면 n과 d가 정해져도 전파로 몫이 나오지 않아 큰 상수 나눗수(`a % 32'hfffffff8`)에서 풀이기가 포기한다. 나눗셈 회로로 바꿨다. 둘을 같이 넣으면 절만 두 배가 되고 더 빠르지 않았다. 값을 고르는 풀이에 conflict 한도가 없으면 `u % v == 17`이 호출당 1초를 넘는다.
 
 ## Icarus와 일부러 다르게 한 것
 Verilog
-- event 배열은 허용한다(1364-2005 문법, event_array). `$sscanf`의 빈 입력과 `%s`는 -1(21.3.4.3, scanf4). VCD에 Icarus라고 쓰지 않는다(dump_memword, vcd-dup, br_gh156).
-- `a <= @(ev) b`는 이벤트 뒤 NBA 영역에서 대입한다(4.9.4: nb_ec_*, pv_wr_vec*_nb_ec). 실수에 `%`는 거부한다(표 11-1).
+- event 배열은 허용한다(1364-2005 문법, event_array). `$sscanf`의 빈 입력과 `%s`는 -1(21.3.4.3, scanf4). VCD에 Icarus라고 쓰지 않는다(dump_memword, vcd-dup, br_gh156). `a <= @(ev) b`는 이벤트 뒤 NBA 영역에서 대입한다(4.9.4: nb_ec_*, pv_wr_vec*_nb_ec). 실수에 `%`는 거부한다(표 11-1).
 - 범위를 벗어난 넓은 인덱스는 상수여도 x를 읽고 쓰기는 버린다(signed_a. Icarus 12는 64비트로 잘라 쓴다). rnmos 등은 강도를 줄인다(28.13).
 - 경로 지연: 조건이 x면 참(30.4.4.1), 짧은 펄스는 없앤다(30.7), 병렬 경로는 비트마다 따로 계산한다(delayed_sfunc).
-- 같은 이벤트를 기다리는 스레드는 기다린 순서대로 깨운다(pic). pr1403406b, resetall의 gold는 iverilog 명령행 경고를 포함한다.
-- `%u`는 문자열 상수도 32비트 단위로 쓴다(string_const_vec_val). 같은 변수에 이은 두 포트는 서로 다른 net이라 하나를 force해도 다른 쪽은 그대로다(vlog95_port_alias_instance_nested).
+- 같은 이벤트를 기다리는 스레드는 기다린 순서대로 깨운다(pic). pr1403406b, resetall의 gold는 iverilog 명령행 경고를 포함한다. `%u`는 문자열 상수도 32비트 단위로 쓴다(string_const_vec_val). 같은 변수에 이은 두 포트는 서로 다른 net이라 하나를 force해도 다른 쪽은 그대로다(vlog95_port_alias_instance_nested).
 - 비트 선택의 procedural assign은 Icarus처럼 받고 경고한다(10.6.1). 위쪽 인스턴스의 parameter로 만든 상수식과 `!&a`는 받는다. `~ |a`류와 이항 `~&`(-gicarus-misc)는 거부한다.
 - `%p`, `%l`은 `-g2005`에서도 지원한다. br916*, pr1830834의 식 인자 제한은 따라 하지 않는다. 시각 0의 상수 입력 순서는 다를 수 있다.
 - 타이밍 체크: 표준이 허용하는 벡터 단자(31.8), 비트·부분 선택 단자, `edge [..]` 단자, `&&& (EN == 1'b1)`은 받는다: *_hdl_vector*_fail, *_selected_fail, *_edge_data/reference_fail, width_hdl_edge_unsupported, setuphold_hdl_data_condition_fail, timing_delayed_bit_*reference_fail(vvp의 NOERR 23개). 조건이 x면 `!==`도 거짓이다(31.7, pulse_cond_four_state). Icarus는 참으로 본다. 풀 수 있는 음수 한계는 0으로 바꾸지 않는다. Icarus는 체크가 겹치면 0으로 바꿔 위반이 더 나거나 원래 시각에 보고한다(recrem_shared_signed_fallback, recrem_falling_standalone_release, setuphold_shared_reference_fallback, recrem_falling_control_width_fallback, recrem_falling_removal_sdf_fallback, recrem_startup_groups).
@@ -55,11 +51,10 @@ Verilog
 - SDF의 INTERCONNECT: 출발 포트가 없거나 부하와 다른 net이면 경고하고 부하에 그대로 적용한다(32.4.4 [기억]). Icarus는 `Could not find intermodpath!`라며 건너뛴다(sdf_interconnect_declared_bit). `-ginterconnect`면 한 net에 이은 두 input 포트가 따로 갱신되므로 그 사이의 값이 보일 수 있다(tests_agent/sdf_cond.v에 강제로 붙이면 폭 0인 변화가 하나 더 나온다).
 SystemVerilog
 - `min/max`의 `with`는 그 식 값의 최소·최대(7.12.1. Icarus는 필터로 본다), `sum() with (x > 3)`은 1비트 합(7.12.3), `find`는 `with`가 필요하다(7.12.1).
-- 빈 배열의 `%p`는 `'{}`. class 메서드의 `%m`은 `모듈.클래스::메서드`. 형 없는 parameter의 폭은 식의 자기 결정 폭(6.20.2, param-width).
-- 부호 없는 문맥 안의 `>>>`는 0으로 채운다(11.8.2, array_query_invalid_signedness). 자동 변수는 deferred assert의 인자로 값이 전달된다(16.4, sv_deferred_*).
+- 빈 배열의 `%p`는 `'{}`. class 메서드의 `%m`은 `모듈.클래스::메서드`. 형 없는 parameter의 폭은 식의 자기 결정 폭(6.20.2, param-width). 부호 없는 문맥 안의 `>>>`는 0으로 채운다(11.8.2, array_query_invalid_signedness). 자동 변수는 deferred assert의 인자로 값이 전달된다(16.4, sv_deferred_*).
 - 함수 안의 fork-join_none, 배열 인자 동등(7.5.1), 6.24.1의 캐스트 등 표준이 허용하는 것은 Icarus가 거부해도 받는다: sv 목록의 always_latch_no_sens, br_gh840*, program3b, vvp 목록의 automatic_static_block_*, sv_vif_*_fail, sv_class_cast_*, sv_ref_arg_fail8~10 등.
 - virtual interface를 `@(vif.x)`로 기다리는 중에 핸들이 바뀌면 다시 계산한다(9.4.2, sv_vif_event). 이름은 선언 뒤에만 보이고(6.21), 파일별 컴파일 단위는 `-u`로 나눈다.
-- 매개변수가 있는 클래스를 `C::x`처럼 이름만으로 밖에서 쓰면 거부한다. `C#()::x`로 써야 한다(8.25.1, sv_class_param_scope_res, _static_call, _static_inherit). 정의되지 않은 forward typedef도 거부한다(6.18).
-- `type(a) == type(b)`는 동등이 아니라 일치로 본다(6.23, 6.22.1). `$ungetc`는 성공하면 0이다(21.3.4.1).
+- 매개변수가 있는 클래스를 `C::x`처럼 이름만으로 밖에서 쓰면 거부한다. `C#()::x`로 써야 한다(8.25.1, sv_class_param_scope_res, _static_call, _static_inherit). 정의되지 않은 forward typedef도 거부한다(6.18). `type(a) == type(b)`는 동등이 아니라 일치로 본다(6.23, 6.22.1). `$ungetc`는 성공하면 0이다(21.3.4.1).
 - 객체의 `srandom()`은 실제로 시드를 정한다(Icarus는 경고하고 무시한다, br_gh439). rand로 선언한 unpacked 구조체는 rand가 붙은 멤버만 난수로 만들고, `new`마다 스레드의 난수를 하나 쓰며(18.4, 18.14.3 [기억]), `rand_mode(2)`는 인자가 `bit`라 끈다(18.8).
+- 제약(Icarus는 풀지 않는다): 식에 x, z가 끼면(상태 변수의 x, 0으로 나누기) 오류로 멈추지 않고 그 해를 만족하지 않는 것으로 본다(18.3은 오류라고만 한다). `x ? a : b`의 조건이 x일 때처럼 일부 비트만 x여도 값 전체를 x로 본다. randomize()가 실패하면 이유를 `WARNING:`으로 찍는다. `local::`은 `randomize() with` 밖에서 오류다(18.7.1).
 - Verilog-AMS(약 15개), `$vpi_tree`, 새 버전 문구(eofmt_percent, br_gh1242 등)는 지원하지 않는다.

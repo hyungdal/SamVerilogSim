@@ -1,0 +1,3 @@
+WARNING: tests_agent/cons_unsup.sv:8: a function call with an argument that depends on a random variable is not supported in a constraint yet; the constraint is ignored
+WARNING: tests_agent/cons_unsup.sv:9: an index that depends on a random variable is not supported in a constraint yet; the constraint is ignored
+fails=0

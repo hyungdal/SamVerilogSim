@@ -1,0 +1,7 @@
+constraints hold, missing values: 0
+WARNING: tests_agent/cons_basic.sv:27: randomize() failed: the constraints cannot be satisfied together
+unsat: 0 kept=1
+WARNING: tests_agent/cons_basic.sv:28: randomize() failed: the constraint at tests_agent/cons_basic.sv:28 cannot be satisfied
+with unsat: 0
+a=25 b in range=1
+check: 1 0 kept=1

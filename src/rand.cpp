@@ -1,6 +1,6 @@
 // 난수화 (IEEE 1800-2017 18장): rand/randc 변수, randomize(), std::randomize(), rand_mode(), constraint_mode(), 객체의 난수 상태.
-// 제약(constraint 블록과 randomize() with)은 아직 풀지 않는다. 경고하고, 제약이 없는 것처럼 값을 고른다.
-#include "sys.h"
+// 제약(constraint 블록과 randomize() with)은 cons.cpp가 푼다. 제약에 나오지 않는 변수는 여기서 바로 값을 고른다.
+#include "cons.h"
 using namespace ast;
 
 enum { RK_OBJ, RK_SCOPE, RK_MODE, RK_CMODE, RK_SRANDOM, RK_GETSTATE, RK_SETSTATE };   // BO::Randomize인 BX의 n
@@ -10,7 +10,8 @@ bool randBuiltin(Atom n) { return n == aPre || n == aPost || n == aRandMode || n
 
 struct RandCall {   // BO::Randomize인 BX의 aux
   bool checker = false, hasList = false; vector<Symbol*> list;                    // randomize(null), randomize(a, b) (18.11)
-  vector<Item*>* cons = nullptr; Expr* withIds = nullptr; Scope* sc = nullptr;    // with 절과 그 스코프(아직 풀지 않는다)
+  vector<Item*>* cons = nullptr; Expr* withIds = nullptr; Scope* sc = nullptr;    // with 절과 그 스코프
+  ConsProg* prog = nullptr; Signal* self = nullptr;                               // 바인딩한 with 절. self: 그 안에서 난수화하는 객체를 가리키는 숨은 변수
   Symbol* var = nullptr; vector<BX*> steps;                                       // rand_mode의 대상 변수와 그 안의 원소·멤버
   Atom cname = nullptr;                                                           // constraint_mode의 대상(없으면 전부)
 };
@@ -37,6 +38,7 @@ void Elab::randChecks(ClassType* c) {
     else if (y->k == Symbol::Func && (y->name == aPre || y->name == aPost)) { FuncInfo* f = y->fn; if (f->isTask || f->isStatic || !f->decl->ports.empty()) err(y->loc, "%s() must be a non-static function without arguments", y->name->c_str()); }   // 18.6.2
     else if (isCons(y)) {
       ConstraintDecl* d = y->item->cons;
+      bindClassCons(c, y);
       if (d->pure) { if (!c->isVirtual) err(y->loc, "pure constraint '%s' is only allowed in a virtual class", y->name->c_str()); }
       else if (!d->hasBody) { if (d->isExtern) err(y->loc, "extern constraint '%s' of class '%s' has no definition", y->name->c_str(), c->name->c_str()); else warnAt(y->loc, "constraint '%s' has no definition and is treated as an empty constraint", y->name->c_str()); }   // 18.5.1
     }
@@ -54,9 +56,8 @@ BX* Elab::bindRandomize(BX* obj, Expr* call, Scope* s) {
   if (!obj) {   // std::randomize, 또는 이름만 쓴 randomize: 클래스의 메서드 안에서는 this.randomize (18.12)
     if (call->a[0]->k == EK::Scope) scope = true;
     else { Scope* q = s; for (; q; q = q->lex) { if (q->k == Scope::Func && q->fn && q->fn->isStatic) { q = nullptr; break; } if (q->k == Scope::Class) break; } if (q) obj = thisRef(s, l); else scope = true; } }
-  if (rc->cons) warnAt(l, "constraints in 'with' are not supported yet and are ignored by randomize()");
   if (scope) {
-    BX* b = mk(BO::Randomize, tyInt, l); b->n = RK_SCOPE; b->aux = rc;
+    BX* b = mk(BO::Randomize, tyInt, l); b->n = RK_SCOPE; b->aux = rc; if (rc->cons) rc->prog = bindWithCons(*rc->cons, nullptr, nullptr, s, rc->self, l);
     for (size_t i = 1; i <= na; i++) {
       Expr* a = call->a[i]; if (!a) { err(l, "std::randomize(): empty argument"); throw CompileError{}; }
       BX* v = bind(a, s); if (!isLv(v)) { err(a->loc, "std::randomize(): the argument must be a variable"); throw CompileError{}; }
@@ -69,7 +70,7 @@ BX* Elab::bindRandomize(BX* obj, Expr* call, Scope* s) {
     return b; }
   if (obj->ty->k != Type::Class || obj->op == BO::TypeR) { err(l, "randomize() needs an object"); throw CompileError{}; }
   ClassType* c = obj->ty->cls; if (c->layout == 0) layout(c);
-  BX* b = mk(BO::Randomize, tyInt, l, {obj}); b->n = RK_OBJ; b->aux = rc;
+  BX* b = mk(BO::Randomize, tyInt, l, {obj}); b->n = RK_OBJ; b->aux = rc; if (rc->cons) rc->prog = bindWithCons(*rc->cons, rc->withIds, c, s, rc->self, l);
   if (na == 1 && call->a[1] && call->a[1]->k == EK::Null) { rc->checker = true; return b; }
   for (size_t i = 1; i <= na; i++) {   // 이 호출에서 난수로 삼을 속성 이름 (18.11)
     Expr* a = call->a[i]; if (!a || a->k != EK::Ident) { err(a ? a->loc : l, "randomize(): the arguments must be names of properties of the object"); throw CompileError{}; }
@@ -111,7 +112,7 @@ BX* Elab::randMethod(BX* o, const string& n, Expr* call, Scope* s) {
 // ---------------------------------------------------------------- 실행
 struct RandVar { Symbol* y; bool randc; Lx* lx; };   // lx: 정적 속성의 자리. 객체의 속성은 p[y->idx]
 struct RandInfo { vector<RandVar> vars; FuncInfo *pre = nullptr, *post = nullptr; };   // 클래스의 rand 변수(기반 클래스의 것부터)와 pre/post_randomize
-struct RandRt { bool checker = false, hasList = false; vector<RandVar> list; };
+struct RandRt { bool checker = false, hasList = false; vector<RandVar> list; ConsProg* with = nullptr; Signal* self = nullptr; };
 struct PathStep { int field = -1; IdxEv idx; Ex* key = nullptr; bool keySg = false; const Type* at = nullptr; };
 static RandState gStatic;   // 정적 속성의 rand_mode와 randc 순환, 정적 제약의 constraint_mode (18.5.11, 18.8)
 
@@ -185,17 +186,28 @@ static void preObj(RCtx& cx, ClassObj* o, const RandRt* rc) {   // pre_randomize
     walk(*L.v, v.y->ty, false, modes, key, true, [&](Value& x, const Type* t, bool, const string&) { if (t->k == Type::Class && x.k == VK::Obj && x.o && x.o->otype == OT_CLASS) kids.push_back(x); }); });
   for (Value& k : kids) preObj(cx, (ClassObj*)k.o, nullptr);
 }
-static void consNotice(const ClassObj* o) {   // 아직 풀지 않는 제약: 켜져 있는 것을 처음 만났을 때 한 번 알린다
-  static std::set<std::pair<ClassType*, Atom>> told;
-  for (auto& ci : o->cls->cons) if (!ci.d->items.empty() && consOn(o, ci) && told.insert({ci.cls, ci.name}).second) warnAt(ci.d->loc, "constraint '%s::%s' is not supported yet and is ignored by randomize()", ci.cls->specName.c_str(), ci.name->c_str());
-}
-static u64 randomizeObj(ClassObj* top, const RandRt& rc) {
+static void randcNotice(const Symbol* y) { static std::set<const Symbol*> told; if (told.insert(y).second) rtWarn(y->loc, "randc variable '%s' is used in a constraint: its cyclic order is not kept yet", y->name->c_str()); }
+// 순서 (18.6): pre_randomize → 켜져 있는 제약을 모아 푼다 → 값을 쓴다 → post_randomize. 풀리지 않으면 값은 그대로 두고 0을 돌려준다
+static u64 randomizeObj(ClassObj* top, const RandRt& rc, Frame* f, SrcLoc l) {
   RCtx cx; cx.rng = &top->rng; preObj(cx, top, &rc);
-  for (Value& h : cx.objs) consNotice((ClassObj*)h.o);
+  vector<SolveVar> sv; vector<ConsUse> uses;
+  for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o; for (auto& ci : o->cls->cons) if (consOn(o, ci)) if (ConsProg* p = classCons(ci.cls, ci.name)) uses.push_back({p, o, nullptr}); }
+  if (rc.with) uses.push_back({rc.with, nullptr, f});
+  if (!uses.empty()) {   // 난수 변수의 자리를 알려 주고 푼다. 아래에서 값을 쓸 때와 같은 순서로 돈다
+    for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o;
+      eachVar(o, o == top ? &rc : nullptr, [&](const RandVar& v, const RandState* modes) {
+        Loc L; varLoc(o, v, L); if (!L.v) return; string key = varKey(v.y);
+        walk(*L.v, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string&) { if (!t->bits()) return; SolveVar s; s.at = &x; s.w = t->w; s.ty = t; s.randc = randc; sv.push_back(std::move(s)); }); }); }
+    Value keep; if (rc.self) { keep = rc.self->v; rc.self->v = Value::mkObj(top); }
+    int ok = solveCons(sv, uses, cx.rng, l, rc.checker); if (rc.self) rc.self->v = keep;
+    if (ok != 1) return 0; }
+  size_t n = 0;
   for (Value& h : cx.objs) { ClassObj* o = (ClassObj*)h.o;
     eachVar(o, o == top ? &rc : nullptr, [&](const RandVar& v, const RandState* modes) {
       Loc L; varLoc(o, v, L); if (!L.v) return; Value nv = *L.v; string key = varKey(v.y); bool any = false;
-      walk(nv, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string& k) { if (!t->bits()) return; x = randBits(cx, t, randc ? &stateOf(o, v.y)->cyc[k] : nullptr); any = true; });
+      walk(nv, v.y->ty, v.randc, modes, key, true, [&](Value& x, const Type* t, bool randc, const string& k) {
+        if (!t->bits()) return; size_t i = n++; any = true;
+        if (i < sv.size() && sv[i].solved) { x = sv[i].out; if (randc) randcNotice(v.y); } else x = randBits(cx, t, randc ? &stateOf(o, v.y)->cyc[k] : nullptr); });
       if (any) storeVal(L, std::move(nv)); }); }
   for (Value& h : cx.objs) hook(randInfo(((ClassObj*)h.o)->cls)->post, (ClassObj*)h.o);
   return 1;
@@ -205,11 +217,18 @@ Ex* Elab::lowerRandomize(BX* b) {
   auto* rc = (RandCall*)b->aux; SrcLoc l = b->loc; auto* e = new FnEx; Ex* ox = b->n != RK_SCOPE && !b->k.empty() && b->k[0]->ty->k == Type::Class ? lower(b->k[0]) : nullptr;
   auto arg = [&]() -> Ex* { return b->k.size() > (ox ? 1u : 0u) ? lower(b->k.back()) : nullptr; };
   switch (b->n) {
-    case RK_OBJ: { auto* rt = new RandRt; rt->checker = rc->checker; rt->hasList = rc->hasList; for (Symbol* y : rc->list) rt->list.push_back(mkVar(y, rc->sc));
-      e->fn = [=](Frame* f, Value& o) { Value h; ClassObj* c = objOf(ox, f, l, h); o = Value::mkInt(32, randomizeObj(c, *rt)); }; break; }
-    case RK_SCOPE: { vector<std::pair<Lx*, const Type*>> tg; for (BX* k : b->k) tg.push_back({lowerL(k), k->ty});   // 스레드의 난수를 쓴다 (18.12)
-      e->fn = [=](Frame* f, Value& o) { RCtx cx; cx.rng = curRng();
-        for (auto& t : tg) { Loc L; t.first->loc(f, L); if (!L.v) continue; Value nv; loadVal(L, nv); string key; bool any = false; walk(nv, t.second, false, nullptr, key, true, [&](Value& x, const Type* ty, bool, const string&) { if (!ty->bits()) return; x = randBits(cx, ty, nullptr); any = true; }); if (any) storeVal(L, std::move(nv)); }
+    case RK_OBJ: { auto* rt = new RandRt; rt->checker = rc->checker; rt->hasList = rc->hasList; for (Symbol* y : rc->list) rt->list.push_back(mkVar(y, rc->sc)); if (rc->prog) { rt->with = consAt(rc->prog, curFi); rt->self = rc->self; }
+      e->fn = [=](Frame* f, Value& o) { Value h; ClassObj* c = objOf(ox, f, l, h); o = Value::mkInt(32, randomizeObj(c, *rt, f, l)); }; break; }
+    case RK_SCOPE: { vector<std::pair<Lx*, const Type*>> tg; for (BX* k : b->k) tg.push_back({lowerL(k), k->ty}); ConsProg* wp = rc->prog ? consAt(rc->prog, curFi) : nullptr;   // 스레드의 난수를 쓴다 (18.12)
+      e->fn = [=](Frame* f, Value& o) { RCtx cx; cx.rng = curRng(); vector<SolveVar> sv;
+        if (wp) {   // with 절: 인자가 난수 변수다. 인자가 없으면 검사만 한다 (18.12.1)
+          for (auto& t : tg) { Loc L; t.first->loc(f, L); if (!L.v) continue; SolveVar s; s.at = L.v; s.lsb = L.lsb; s.w = L.w; s.ty = t.second; if (L.part) { sv.push_back(std::move(s)); continue; }
+            string key; walk(*L.v, t.second, false, nullptr, key, true, [&](Value& x, const Type* ty, bool, const string&) { if (!ty->bits()) return; SolveVar q; q.at = &x; q.w = ty->w; q.ty = ty; sv.push_back(std::move(q)); }); }
+          if (solveCons(sv, {{wp, nullptr, f}}, cx.rng, l, tg.empty()) != 1) { o = Value::mkInt(32, 0); return; } }
+        size_t n = 0;
+        for (auto& t : tg) { Loc L; t.first->loc(f, L); if (!L.v) continue; Value nv; loadVal(L, nv); string key; bool any = false;
+          walk(nv, t.second, false, nullptr, key, true, [&](Value& x, const Type* ty, bool, const string&) { if (!ty->bits()) return; size_t i = n++; any = true; if (i < sv.size() && sv[i].solved) x = sv[i].out; else x = randBits(cx, ty, nullptr); });
+          if (any) storeVal(L, std::move(nv)); }
         o = Value::mkInt(32, 1); }; break; }
     case RK_SRANDOM: { Ex* a = arg(); e->fn = [=](Frame* f, Value& o) { Value h; ClassObj* c = objOf(ox, f, l, h); c->rng = seedRng((u32)a->ev(f).a); o.clear(); }; break; }
     case RK_GETSTATE: e->fn = [=](Frame* f, Value& o) { Value h; ClassObj* c = objOf(ox, f, l, h); o = Value::mkStr(rngText(c->rng)); }; break;

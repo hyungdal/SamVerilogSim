@@ -605,7 +605,7 @@ ConstraintDecl* Parser::constraint() {
 vector<ConsItem*> Parser::constraintBlock() {
   vector<ConsItem*> v; need(T::LBrace); while (!is(T::RBrace)) { if (is(T::Eof)) unexpected("'}'"); if (accept(T::Semi)) continue; v.push_back(consItem()); } p++; return v;
 }
-vector<ConsItem*> Parser::consSet() { if (is(T::LBrace)) return constraintBlock(); return {consItem()}; }
+vector<ConsItem*> Parser::consSet() { if (is(T::LBrace) && !binaryAfterBrace(toks[skipBal(p)].k)) return constraintBlock(); return {consItem()}; }   // `{a, b} == c`는 블록이 아니라 연결식이다
 ConsItem* Parser::consItem() {
   ConsItem* c = new ConsItem; c->loc = loc(); c->k = ConsItem::ExprC;
   if (accept(T::kw_solve)) {

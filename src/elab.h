@@ -111,6 +111,7 @@ struct Elab {
   BX* assocKey(BX* i, Type* k, SrcLoc l); void connectConcat(Scope* c, PortInfo& p, ast::Expr* e, SrcLoc l); BX* lvPart(BX* b, u32 off, u32 w, SrcLoc l);
   bool pure(BX* b); BX* freezeIdx(struct CodeGen& g, BX* l, bool all = false); BX* slotTmp(struct CodeGen& g, BX* v); WithInfo* bindWith(ast::Expr* call, Type* el, Type* idxTy, Scope* s); i64 dimInfo(Type* t, int dim, Type*& at); FrameInfo* curFi = nullptr; BX* asgOp(BX* l, T op, BX* r, SrcLoc loc);
   BX* sampledFn(ast::Expr* e, Scope* s, BX* b); Type* preludeType(const string& n, vector<BX*>& k, Scope* s); BX* randMethod(BX* o, const string& n, ast::Expr* call, Scope* s); void randChecks(ClassType* c);   // rand.cpp
+  struct ConsProg* bindCons(const vector<ast::ConsItem*>& items, Scope* s); void bindClassCons(ClassType* c, Symbol* y); struct ConsProg* bindWithCons(const vector<ast::Item*>& blocks, ast::Expr* ids, ClassType* c, Scope* s, Signal*& self, SrcLoc l);   // cons.cpp
   BX* bindClkVar(Symbol* y, BX* vif, SrcLoc l); BX* seqMethod(Symbol* y, Atom name, Scope* s, SrcLoc l); BX* aggSlice(BX* b, i64 lo, i64 n, bool dyn, BX* off, SrcLoc l);
   Value constVal(ast::Expr* e, Scope* s, Type* want = nullptr); i64 constInt(ast::Expr* e, Scope* s); Value evalConst(BX* b); vector<BX*> dollar; int constOnly = 0; Atom asgName = nullptr;   // asgName: 대입 패턴 경고에 쓰는 대상 이름
   bool noSpec = false, zeroOk = false; bool quietBind = false; Type* withTy = nullptr;

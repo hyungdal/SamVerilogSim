@@ -1,5 +1,5 @@
 // rand_mode()와 constraint_mode() (IEEE 1800-2017 18.8, 18.9), randomize(null)과 randomize(변수 목록) (18.11).
-// constraint는 아직 풀지 않지만 constraint_mode의 상태는 둔다.
+// 제약 c1~c3은 풀린다. 꺼 둔 변수는 상태 변수라 그 값이 제약에 맞아야 한다(x는 7로 둔다).
 typedef enum { RED, GREEN, BLUE } color_t;
 typedef struct { rand bit [3:0] a; int keep; randc bit [1:0] c; } st_t;
 class Sub;
@@ -33,9 +33,9 @@ module top;
     repeat (3) begin seen = 0; dup = 0; for (i = 0; i < 8; i++) begin void'(c.randomize()); if (seen[c.cyc]) dup = 1; seen[c.cyc] = 1; end $display("randc %b %b", seen, dup); end
     begin bit [2:0] s3; repeat (2) begin s3 = 0; dup = 0; for (i = 0; i < 3; i++) begin void'(c.randomize()); if (s3[c.ccol]) dup = 1; s3[c.ccol] = 1; end $display("randc enum %b %b", s3, dup); end end
     // rand_mode: 변수
-    c.x = 16'h1234; c.x.rand_mode(0); n = 0; repeat (10) begin void'(c.randomize()); if (c.x != 16'h1234) n++; end
+    c.x = 16'h0007; c.x.rand_mode(0); n = 0; repeat (10) begin void'(c.randomize()); if (c.x != 16'h0007) n++; end
     $display("x off: changed %0d mode x=%0d y=%0d", n, c.x.rand_mode(), c.y.rand_mode());
-    c.x.rand_mode(1); n = 0; repeat (10) begin void'(c.randomize()); if (c.x != 16'h1234) n++; end $display("x on: changed %b", n > 5);
+    c.x.rand_mode(1); n = 0; repeat (10) begin void'(c.randomize()); if (c.x != 16'h0007) n++; end $display("x on: changed %b", n > 5);
     // 객체 전체
     c.rand_mode(0); ox = c.x; oy = c.y; oarr = c.arr; n = 0; repeat (10) begin void'(c.randomize()); if (c.x != ox || c.y != oy || !same4(c.arr, oarr)) n++; end
     $display("all off: changed %0d modes %0d %0d %0d", n, c.x.rand_mode(), c.arr[1].rand_mode(), c.sub.rand_mode());

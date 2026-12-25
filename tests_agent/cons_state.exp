@@ -1,0 +1,4 @@
+WARNING: tests_agent/cons_state.sv:35: randomize() failed: the constraint at tests_agent/cons_state.sv:18 cannot be satisfied
+WARNING: tests_agent/cons_state.sv:36: randomize() failed: the constraint at tests_agent/cons_state.sv:19 cannot be satisfied
+WARNING: tests_agent/cons_state.sv:38: randomize() failed: the constraint at tests_agent/cons_state.sv:27 cannot be satisfied (an expression has x or z bits)
+fails=0

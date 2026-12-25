@@ -206,7 +206,7 @@ Symbol* Elab::scopedLookup(Expr* e, Scope* s, bool quiet, Scope** outScope) {
   Expr* l = e->a[0];
   if (l->k == EK::Ident && !l->params) {
     if (*l->name == "$unit") { Scope* cu = unitOf(s); Symbol* y = findIn(cu, e->name); if (y && ordered(y) && y->sc == cu && y->loc.seq > e->loc.seq) { if (!quiet) err(e->loc, "'%s' is used before its declaration (%s)", e->name->c_str(), locStr(y->loc).c_str()); return nullptr; } if (!y && !quiet) err(e->loc, "'%s' not found in $unit", e->name->c_str()); return y; }
-    if (*l->name == "local") return find(s, e->name);
+    if (*l->name == "local") { if (!quiet) err(e->loc, "'local::' can only be used in the constraint block of randomize() with"); return nullptr; }   // 18.7.1. with 안의 것은 bindWithCons가 미리 바꿔 둔다
     Symbol* c = find(s, l->name, false, l->loc, true);
     if (c && c->k == Symbol::ClassS && !quiet) {   // 8.25.1: 매개변수가 있는 클래스를 이름만으로 쓰는 것은 그 클래스 안에서만 된다
       bool has = false, in = false; for (VarDecl* p : c->cdecl->params) has |= !p->isLocalParam; for (Scope* q = s; q; q = q->lex) in |= q->k == Scope::Class && q->cls->sym == c;
