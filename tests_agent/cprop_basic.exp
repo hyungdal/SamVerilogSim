@@ -1,0 +1,15 @@
+ok   c1 fresh top: 0
+ok   c1 fresh a: '{0, 0, 0}
+ok   d fresh v: xxxxxxxx
+ok   c1 after top: '{0, 0, 0} 7 0
+ok   c1.top: 7
+ok   c1 after tag,a: '{0, 43981, 0} 7 -3
+ok   c1.a outside: '{0, 43981, 0}
+ok   c2: '{0, 0, 9} 100 0
+ok   c1 untouched: '{0, 43981, 0} 7 -3
+ok   c0: '{0, 0, 0} 0 5
+ok   d: 5a 42 01 xx ff
+ok   d outside: 5a 42 ff
+ok   e: x -1 c
+ok   e $bits: 4 1
+PASS

@@ -70,7 +70,7 @@ system task
 - [x] 이름은 선언된 뒤에만 보이게(6.21), 컴파일 단위(`-u`), 복합 대입 첨자 한 번 계산, 2-state 대상의 x/z 제거
 - [x] 변수의 혼합 구동 검사(6.5), modport·const·ref 검사, 이어 붙인 포트의 방향별 연결
 - [ ] vvp에 남은 작은 것: HANDOFF의 차이가 아닌 것은 vlog95_*, sv_type_identifier_dim_unpacked_fail, always4A
-- [ ] 매개변수 클래스의 속성을 클래스 밖에서 읽고 쓰면 한 칸 어긋난 자리를 건드린다(세션 21에 찾음, 원인은 보지 않았다). `class C #(int K = 1); bit [15:0] a[3]; int unsigned top; function new(); top = 100 * K; endfunction endclass`와 `C #(1) c1 = new;`에서 `c1.top = 7; $display("%p %0d", c1.a, c1.top);`이 `? 7`을 찍고(a가 깨진다), 쓰지 않고 읽으면 `c1.top`이 쓰레기 값이다. `int z`를 top 뒤에 두고 `c1.z = 7`을 하면 top이 7이 된다. 매개변수가 없는 클래스, 메서드 안에서의 접근은 맞다. 고치면 tests_agent에 테스트를 넣고 tests_agent/cons_memo_many.sv의 setTop/ends를 직접 접근으로 바꿔도 된다
+- [x] 매개변수 클래스의 속성을 클래스 밖에서 읽고 쓰면 다른 자리를 건드리던 것(세션 22). 원인: `findMember`가 클래스를 배치(`layout`)하기 전에 심볼을 찾아 돌려줘서, 밖에서 먼저 쓰인 특수화는 속성의 자리(`idx`)가 아직 0이었다(모든 속성이 0번 자리를 가리켰다. 메서드 안은 배치 뒤에 묶여서 맞았다). 찾기 전에 배치하게 고쳤다. 테스트: tests_agent/cprop_basic, _edge, _inherit, _state, _mix, reject/cprop_local, cprop_missing.
 
 ## M4 SV 검증 기능 (sv-tests 897/1028)
 - [x] class: 특수화, 상속, 가상·pure·interface class, static, 얕은 복사, 범위 밖 정의

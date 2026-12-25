@@ -66,6 +66,8 @@
 - `iface_method_conflict.v`: 서로 다른 특수화에서 온 메서드의 충돌(8.26.6.3).
 - `iface_type_conflict.v`: 두 interface class에서 온 같은 이름의 타입(8.26.6.2).
 - `local_access.v`: 클래스 밖에서 local 멤버 쓰기(8.18).
+- `cprop_local.v`: 매개변수 클래스의 local 속성을 밖에서 쓰기(8.18).
+- `cprop_missing.v`: 형 매개변수로 고른 기반 클래스에 없는 속성을 밖에서 쓰기(8.25).
 - `local_new.v`: local 생성자는 파생 클래스에서도 부를 수 없다(8.18).
 - `static_this.v`: static 메서드에서 비정적 멤버 쓰기(8.10).
 - `mailbox_type.v`: 형을 정한 mailbox에 다른 타입 넣기(15.4.9).

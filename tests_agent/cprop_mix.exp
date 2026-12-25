@@ -1,0 +1,12 @@
+ok   chain: 0 3 32 59 42 3 0
+ok   chain read: 3 42 5 10
+ok   args: 17 36 32 59 42 -4 0
+ok   rand with: 19 20 17
+ok   rand_mode: 5 6 0
+WARNING: tests_agent/cprop_mix.sv:46: randomize() failed: the constraint at tests_agent/cprop_mix.sv:14 cannot be satisfied
+ok   unsat: 0 5 2
+ok   PW: 12 16 0 0 4095 xx 0 0 1 / 48879 0
+ok   wait: 3 30
+ok   event: 5 3
+ok   after: 31 5 2 59 42 -4 3
+PASS

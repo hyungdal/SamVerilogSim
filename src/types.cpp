@@ -250,8 +250,8 @@ Symbol* Elab::findIn(Scope* s, Atom n) {
 }
 Symbol* Elab::findMember(ClassType* c, Atom n) {
   for (ClassType* k = c; k; k = k->base) {
+    if (k->layout == 0) layout(k);   // 속성의 자리(idx)는 배치할 때 정해진다. 찾기 전에 배치해야 밖에서 먼저 쓰인 특수화의 속성이 0번 자리를 가리키지 않는다
     auto it = k->scope->syms.find(n); if (it != k->scope->syms.end()) return it->second;
-    if (k->layout == 0) layout(k);
     for (ClassType* i : k->ifaces) if (Symbol* y = findMember(i, n)) if (y->k == Symbol::TypeS || y->k == Symbol::Param || y->k == Symbol::EnumC || k->decl->isInterface) return y;
   }
   return nullptr;

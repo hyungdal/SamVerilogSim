@@ -1,0 +1,15 @@
+ok   one: 11 11
+ok   many last: 1900 1900 0
+ok   many first: 1901 1 0
+ok   many mid: 2091 90 100
+ok   many read: 1 90 100 0 1900
+ok   ty byte: 100 0 0 7 -2
+ok   ty byte wrap: -56 8
+ok   ty shortint: 0 0 -1 32767
+ok   ty int: 0 5 6
+ok   static: 9 300 0 1 6
+ok   ty byte kept: -56 0 0 7 -2
+ok   dyn tail: |'{}|'{}|0|3
+ok   dyn all: hey|'{2, 4}|'{0, 8}|1|3
+ok   dyn read: 2 2 1 HEY 3
+PASS
