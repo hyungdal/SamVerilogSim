@@ -469,22 +469,8 @@ struct CS {
     BV r; r.b.assign(w, LF); r.x = px; Lit hit = LF;
     if (px != LT) for (Pl& q : ps) { BV e = bvAt(q.v, q.lsb, w); hit = Or(hit, q.g); r.x = Or(r.x, And(q.g, e.x)); for (u32 i = 0; i < w; i++) r.b[i] = Or(r.b[i], And(q.g, e.b[i])); }
     r.x = Or(r.x, hit ^ 1); if (r.x == LT) sawX = true; return r; }
-  BV reduce(BX* b) {   // 배열 축약 메서드 (18.5.8.2): 원소(with가 있으면 그 식)를 차례로 더한다. 폭과 빈 배열의 값은 methods.cpp와 같다
-    const string& n = *b->name; int kind = n == "sum" ? 0 : n == "product" ? 1 : n == "and" ? 2 : n == "or" ? 3 : n == "xor" ? 4 : -1; BX* arr = b->k[0];
-    if (kind < 0 || b->k.size() != 1 || !b->ty->bits() || !arr->ty->array()) throw Unsup{b->loc, "this method call on a value"};
-    Value* av = arrOf(arr); if (!av || av->k != VK::Agg) throw Unsup{b->loc, "this method call on a value"}; touch(av);
-    auto* wi = (WithInfo*)b->aux; u32 W = b->ty->w; BV r; r.b.assign(W, kind == 2 ? LT : LF); if (kind == 1) r.b[0] = LT;
-    struct Keep { CS& s; WithInfo* w; Value it, ix; bool had = false; Pl old{};
-      Keep(CS& c, WithInfo* q) : s(c), w(q) { if (!w) return; it = w->it->v; ix = w->ix->v; auto f = s.alias.find(w->it); if (f != s.alias.end()) { had = true; old = f->second; } }
-      ~Keep() { if (!w) return; w->it->v = std::move(it); w->ix->v = std::move(ix); if (had) s.alias[w->it] = old; else s.alias.erase(w->it); } } keep(*this, wi);
-    vector<vector<Lit>> ts; vector<vector<const SolveVar*>> tv;
-    auto term = [&](Value* el, Value idx) {
-      Tr tr(*this); struct Fin { vector<vector<const SolveVar*>>& o; Tr& t; ~Fin() { o.push_back(t.got); } } fin{tv, tr};
-      BV t; if (wi) { wi->it->v = *el; wi->ix->v = std::move(idx); alias[wi->it] = {LT, el, 0, arr->ty->el->w, false}; t = ext(any(wi->e), W, wi->e->ty->sg); } else t = bvAt(el, 0, W);
-      r.x = Or(r.x, t.x); ts.push_back(std::move(t.b)); };
-    Agg* g = av->g; const Type* at = arr->ty;
-    if (g->k == Agg::Assoc) { for (auto& e : *g->m) term(&e.second, keyVal(e.first, at->key)); }
-    else for (size_t i = 0; i < g->size(); i++) term(&g->at(i), Value::mkInt(32, (u64)(at->k == Type::Fixed ? (at->l <= at->r ? at->l + (i64)i : at->l - (i64)i) : (i64)i)));
+  // 항들을 둘씩 묶어 올라가며 합친다(ts[0]에 결과). sum() 등의 축약 메서드와 `+`로 길게 이은 식이 쓴다. kind: 0 더하기, 1 곱하기, 2 and, 3 or, 4 xor. tv: 항마다 그 안의 난수 변수
+  void fold(vector<Vec>& ts, const vector<vector<const SolveVar*>>& tv, u32 W, int kind) {
     // 원소를 차례로 잇지 않고 둘씩 묶어 올라간다(연산이 모두 결합법칙을 따르므로 값은 같다). 일렬로 더하면 부분합의 폭이 단마다 한 비트씩 늘고 한 원소의 값이 끝까지 퍼지는 데 원소 수만큼의 단을 지난다
     auto op = [&](vector<Lit>& a, const vector<Lit>& c) { switch (kind) { case 0: a = addv(a, c, LF); break; case 1: a = mulv(a, c); break; default: for (u32 i = 0; i < W; i++) a[i] = kind == 2 ? And(a[i], c[i]) : kind == 3 ? Or(a[i], c[i]) : Xor(a[i], c[i]); break; } };
     size_t nterm = ts.size(); vector<int> id(nterm, -1), par(nterm, -1);   // id: 지금 ts[i]의 마디(-1이면 아직 원소 그대로), par: 원소가 처음 들어간 마디
@@ -504,13 +490,39 @@ struct CS {
         if (n != i) { ts[n] = std::move(ts[i]); id[n] = id[i]; } n++; }
       ts.resize(n); }
     for (size_t j = 0; j < nterm; j++) if (par[j] >= 0) for (const SolveVar* v : tv[j]) rleaf[v].push_back({par[j], -1 - (int)(rbase + j)});
+  }
+  BV reduce(BX* b) {   // 배열 축약 메서드 (18.5.8.2): 원소(with가 있으면 그 식)를 차례로 더한다. 폭과 빈 배열의 값은 methods.cpp와 같다
+    const string& n = *b->name; int kind = n == "sum" ? 0 : n == "product" ? 1 : n == "and" ? 2 : n == "or" ? 3 : n == "xor" ? 4 : -1; BX* arr = b->k[0];
+    if (kind < 0 || b->k.size() != 1 || !b->ty->bits() || !arr->ty->array()) throw Unsup{b->loc, "this method call on a value"};
+    Value* av = arrOf(arr); if (!av || av->k != VK::Agg) throw Unsup{b->loc, "this method call on a value"}; touch(av);
+    auto* wi = (WithInfo*)b->aux; u32 W = b->ty->w; BV r; r.b.assign(W, kind == 2 ? LT : LF); if (kind == 1) r.b[0] = LT;
+    struct Keep { CS& s; WithInfo* w; Value it, ix; bool had = false; Pl old{};
+      Keep(CS& c, WithInfo* q) : s(c), w(q) { if (!w) return; it = w->it->v; ix = w->ix->v; auto f = s.alias.find(w->it); if (f != s.alias.end()) { had = true; old = f->second; } }
+      ~Keep() { if (!w) return; w->it->v = std::move(it); w->ix->v = std::move(ix); if (had) s.alias[w->it] = old; else s.alias.erase(w->it); } } keep(*this, wi);
+    vector<vector<Lit>> ts; vector<vector<const SolveVar*>> tv;
+    auto term = [&](Value* el, Value idx) {
+      Tr tr(*this); struct Fin { vector<vector<const SolveVar*>>& o; Tr& t; ~Fin() { o.push_back(t.got); } } fin{tv, tr};
+      BV t; if (wi) { wi->it->v = *el; wi->ix->v = std::move(idx); alias[wi->it] = {LT, el, 0, arr->ty->el->w, false}; t = ext(any(wi->e), W, wi->e->ty->sg); } else t = bvAt(el, 0, W);
+      r.x = Or(r.x, t.x); ts.push_back(std::move(t.b)); };
+    Agg* g = av->g; const Type* at = arr->ty;
+    if (g->k == Agg::Assoc) { for (auto& e : *g->m) term(&e.second, keyVal(e.first, at->key)); }
+    else for (size_t i = 0; i < g->size(); i++) term(&g->at(i), Value::mkInt(32, (u64)(at->k == Type::Fixed ? (at->l <= at->r ? at->l + (i64)i : at->l - (i64)i) : (i64)i)));
+    fold(ts, tv, W, kind);
     if (!ts.empty()) r.b = std::move(ts[0]);
     return r; }
+  void plusTerms(BX* b, vector<BX*>& out) {   // `+`로 이은 식의 항들(왼쪽부터). 난수 변수가 없는 부분식은 한 항으로 둔다
+    if (b->op == BO::Bin && b->t == T::Plus && b->k[0]->ty->bits() && b->k[1]->ty->bits() && hasRand(b)) { plusTerms(b->k[0], out); plusTerms(b->k[1], out); } else out.push_back(b); }
   BV ctx(BX* b, u32 W, bool S) {
     if (b->op == BO::Unbased) { BV r; r.b.assign(W, b->n == 1 ? LT : LF); if (b->n > 1) { r.x = LT; sawX = true; } return r; }
     if (!hasRand(b)) { Value v; exOf(b, W, S)->evv(f, v); return konst(v, W, false); }
     if (b->op == BO::Bin && b->k[0]->ty->bits() && b->k[1]->ty->bits()) {
       BX *l = b->k[0], *r = b->k[1];
+      if (b->t == T::Plus) {   // a + b + c + …: 항이 넷 이상이면 sum()처럼 둘씩 묶어 더한다(같은 문맥 폭의 덧셈은 묶는 순서와 상관없이 값이 같다, 11.6.1). 일렬로 더하면 값을 고를 때 원소 128개에서 호출당 30초가 걸렸다
+        vector<BX*> ad; plusTerms(b, ad);
+        if (ad.size() >= 4) {
+          BV o; vector<Vec> ts; vector<vector<const SolveVar*>> tv;
+          for (BX* e : ad) { Tr tr(*this); BV t = ctx(e, W, S); o.x = Or(o.x, t.x); ts.push_back(std::move(t.b)); tv.push_back(tr.got); }
+          fold(ts, tv, W, 0); o.b = std::move(ts[0]); return o; } }
       switch (b->t) {
         case T::Plus: case T::Minus: case T::Star: case T::Slash: case T::Percent: case T::And: case T::Or: case T::Xor: case T::Xnor: {
           BV x = ctx(l, W, S), y = ctx(r, W, S), o; o.x = Or(x.x, y.x); o.b.resize(W);

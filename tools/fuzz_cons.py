@@ -161,6 +161,12 @@ def expr(d):
         return "(%s inside {%s})" % (expr(d - 1), ", ".join(items))
     if k == 17: return "%s'(%s)" % (R.choice(["signed", "unsigned", "3", "6", "int"]), expr(d - 1))
     if k == 18: return "%s(%s)" % (R.choice(["$countones", "$onehot", "$onehot0"]), expr(d - 1))
+    if k == 19:   # 항이 넷 이상인 덧셈: 풀이기가 둘씩 묶어 더한다(왼쪽으로, 오른쪽으로, 섞어서 이은 것)
+        ts = [expr(d - 2) for _ in range(R.randrange(4, 10))]; sh = R.randrange(3)
+        if sh == 0: return "(%s)" % " + ".join(ts)
+        e = ts[-1]
+        for t in reversed(ts[:-1]): e = "(%s + %s)" % (t, e) if sh == 1 or R.randrange(2) else "(%s + %s)" % (e, t)
+        return e
     if k == 20: return "(%s %s 4'b%s)" % (expr(d - 1), R.choice(["==?", "!=?"]), "".join(R.choice("01xz?") for _ in range(4)))   # 오른쪽의 x, z는 "아무 값"이다
     if k == 21: return power(d - 1)
     return "(%s %s %s)" % (expr(d - 1), R.choice(["==", "<", "!=", ">=", "&&", "||"]), expr(d - 1))

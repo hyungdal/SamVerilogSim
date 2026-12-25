@@ -1,0 +1,4 @@
+WARNING: tests_agent/cons_add_big.sv:27: randomize() failed: the constraints cannot be satisfied together
+128 terms PASS
+256 terms PASS
+200 ranged terms PASS

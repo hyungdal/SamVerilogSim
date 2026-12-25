@@ -1,0 +1,11 @@
+WARNING: tests_agent/cons_add_edge.sv:42: randomize() failed: the constraints cannot be satisfied together
+three PASS
+four forced PASS
+WARNING: tests_agent/cons_add_edge.sv:52: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_add_edge.sv:53: randomize() failed: the constraint at tests_agent/cons_add_edge.sv:10 cannot be satisfied
+four infeasible PASS
+wraps in 8 bits PASS
+wraps in concat PASS
+negative PASS
+WARNING: tests_agent/cons_add_edge.sv:71: randomize() failed: the constraints cannot be satisfied together
+constants between PASS

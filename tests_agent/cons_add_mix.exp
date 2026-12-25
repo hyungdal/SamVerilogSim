@@ -1,0 +1,10 @@
+windows PASS
+implication PASS
+WARNING: tests_agent/cons_add_mix.sv:55: randomize() failed: the constraints cannot be satisfied together
+soft PASS
+dist and solve-before PASS
+unique PASS
+WARNING: tests_agent/cons_add_mix.sv:64: randomize() failed: the constraints cannot be satisfied together
+std::randomize PASS
+size from a sum PASS
+object members PASS
