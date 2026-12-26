@@ -1,0 +1,9 @@
+only one head value works PASS
+WARNING: tests_agent/cons_sbsum_fail.sv:22: randomize() failed: the constraints cannot be satisfied together
+no head value works: randomize()=0, values kept PASS
+solvable again PASS
+WARNING: tests_agent/cons_sbsum_fail.sv:27: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sbsum_fail.sv:29: randomize() failed: the constraints cannot be satisfied together
+inline contradiction PASS
+WARNING: tests_agent/cons_sbsum_fail.sv:10: the 'solve ... before' constraints form a cycle; the ordering of those variables is ignored
+cyclic ordering is ignored PASS

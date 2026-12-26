@@ -1,0 +1,4 @@
+head is uniform although one value has few solutions PASS
+sum value first: uniform over its range PASS
+elements spread around the mean PASS
+without the ordering the sum leans to the mean PASS

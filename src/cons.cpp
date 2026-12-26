@@ -1368,6 +1368,19 @@ struct CS {
     vector<SolveVar*> out; while (!q.empty()) { size_t i = q.top(); q.pop(); out.push_back(ord[i]); for (size_t j : nx[i]) if (!--deg[j]) q.push(j); }
     if (out.size() != ord.size()) { if (once(bloc)) rtWarn(bloc, "the 'solve ... before' constraints form a cycle; the ordering of those variables is ignored"); for (size_t i = 0; i < ord.size(); i++) if (deg[i] > 0) out.push_back(ord[i]); }
     ord.swap(out); }
+  // solve-before와 마디 먼저 굳히기(세션 40): 합이나 마디의 값을 먼저 고르면 그 뒤에 정하는 변수의 분포가 달라지므로, "먼저 정할 변수"는 그 전에 값 가운데서 고르게 뽑아야 한다(18.5.10).
+  // fr: solve-before의 앞쪽 변수와, 그것보다 먼저 정해야 하는 변수. ord의 앞으로 모은다(앞쪽 변수의 앞에 올 변수는 모두 fr에 있으므로 순서를 어기지 않는다). fr이 다 정해진 뒤에 rootFirst, nodeFirst를 한다.
+  // 준비된 합의 원소가 모두 앞쪽 변수면(solve a before m) 그 원소들은 fr에 넣지 않는다: 원소 모두를 함께 고르게 뽑는 것이 곧 합의 해를 고르게 뽑는 것이고, 마디 먼저 굳히기가 그 근사다
+  void heads(vector<SolveVar*>& ord, std::unordered_set<const SolveVar*>& fr) {
+    std::unordered_map<const SolveVar*, vector<const SolveVar*>> pred; std::unordered_set<const SolveVar*> first; vector<const SolveVar*> st;
+    for (auto& e : befores) for (SolveVar* a : e.first) for (SolveVar* b : e.second) if (a != b) { pred[b].push_back(a); first.insert(a); }
+    std::unordered_map<const SolveVar*, vector<int>> rootsOf; std::unordered_set<int> mixed;   // rootsOf: 변수가 원소로 든 준비된 합들(견주기나 뺄셈의 작은 트리는 세지 않는다). mixed: 앞쪽 변수가 아닌 원소가 있는 합
+    for (auto& e : rleaf) for (auto [n, prev] : e.second) { while (rnodes[(size_t)n].up >= 0) n = rnodes[(size_t)n].up; if (!nprep.count(n)) continue; if (first.count(e.first)) rootsOf[e.first].push_back(n); else mixed.insert(n); }
+    for (const SolveVar* a : first) {
+      auto it = rootsOf.find(a); bool whole = it != rootsOf.end(); if (whole) for (int n : it->second) whole = whole && !mixed.count(n);
+      if (!whole && !a->solved && fr.insert(a).second) st.push_back(a); }
+    while (!st.empty()) { const SolveVar* v = st.back(); st.pop_back(); if (auto it = pred.find(v); it != pred.end()) for (const SolveVar* p : it->second) if (!p->solved && fr.insert(p).second) st.push_back(p); }
+    if (!fr.empty()) std::stable_partition(ord.begin(), ord.end(), [&](const SolveVar* v) { return v->cyc || fr.count(v); }); }
   void cycles() {   // 제약에 나온 randc 변수: 이번 순환에서 이미 나온 값을 막는 절을 스위치 리터럴과 함께 넣어 둔다
     vector<u64> used;
     for (SolveVar& v : vars) if (v.cyc && !v.bits.empty()) {
@@ -1381,7 +1394,8 @@ struct CS {
     for (SolveVar& v : svars) for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]);
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { if (!only) order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
     static const bool nodeOff = getenv("VSIM_CONS_NONODE") != nullptr;   // 검증용: 합의 마디를 먼저 굳히지 않는다(전의 방식)
-    const bool plain = !sizing && !only && befores.empty() && svars.empty() && !canSort, nf = plain && !nodeOff;   // plain: 순서나 단계가 따로 없는 보통의 호출
+    const bool plain = !sizing && !only && befores.empty() && svars.empty() && !canSort;   // plain: 순서나 단계가 따로 없는 보통의 호출
+    const bool nf = !sizing && !only && svars.empty() && !canSort && !nodeOff;   // 합의 마디를 먼저 굳힌다. solve-before가 있으면 먼저 정할 변수(heads)를 다 정한 뒤부터
     std::unordered_set<int> big; if (nf) prepAll();   // big: 준비된 합이 든 묶음
     lazy = lazy && plain && nprep.empty();
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
@@ -1401,14 +1415,16 @@ struct CS {
     mix(order);
     std::stable_sort(order.begin(), order.end(), [](const SolveVar* a, const SolveVar* b) { return a->w > b->w; });   // 값이 많은 변수부터 정한다
     if (!idxVars.empty()) std::stable_partition(order.begin(), order.end(), [&](const SolveVar* v) { return idxVars.count(v) != 0; });
-    this->order(order); prefer(sizing);
+    this->order(order); std::unordered_set<const SolveVar*> front; if (nf && !befores.empty() && !nprep.empty()) heads(order, front);
+    prefer(sizing);
     // unique와 합의 정렬된 쪽(sortedView의 d): 원소의 후보가 연달아 한도를 넘겨 미뤄지면(합이 빠듯하다) d를 먼저 정한다. 그 뒤의 원소는 정해진 값들의 순열이라 전파로 풀린다. 미뤄지는 원소가 없으면 d는 정하지 않는다(값이 필요 없다)
     vector<SolveVar*> sv; if (!sizing && !only) { for (SolveVar& v : svars) sv.push_back(&v); mix(sv); }
     auto sorted = [&] { for (SolveVar* v : sv) pick(*v, false, false); sv.clear(); };
     if (only) { std::unordered_set<const SolveVar*> keep(only->begin(), only->end()); order.erase(std::remove_if(order.begin(), order.end(), [&](SolveVar* v) { return !keep.count(v); }), order.end()); }
     vector<SolveVar*> late; bool may = !sizing && befores.empty() && order.size() > 1;   // 순서가 정해져 있으면(solve before, randc) 미루지 않는다
-    if (nf) for (size_t i = 0; i < rnodes.size(); i++) if (rnodes[i].up < 0 && nprep.count((int)i)) rootFirst((int)i);
-    size_t tried = 0; for (SolveVar* v : order) { if (nf && !v->cyc && !v->solved) nodeFirstFor(*v); tried++; if (!pick(*v, sizing, may && !v->cyc)) { late.push_back(v); if (late.size() >= 3 && 2 * late.size() >= tried) { if (canSort) return 3; sorted(); } } if (lazyBad) return bad(); }
+    bool rooted = !nf; auto roots = [&] { if (rooted) return; rooted = true; for (size_t i = 0; i < rnodes.size(); i++) if (rnodes[i].up < 0 && nprep.count((int)i)) rootFirst((int)i); };
+    if (front.empty()) roots();
+    size_t tried = 0; for (SolveVar* v : order) { if (nf && !v->cyc && !v->solved && !front.count(v)) { roots(); nodeFirstFor(*v); } tried++; if (!pick(*v, sizing, may && !v->cyc)) { late.push_back(v); if (late.size() >= 3 && 2 * late.size() >= tried) { if (canSort) return 3; sorted(); } } if (lazyBad) return bad(); }
     if (!late.empty()) sorted(); for (SolveVar* v : late) { pick(*v, sizing, false); if (lazyBad) return bad(); }
     while (!stale.empty() || !virgin.empty()) { int k = stale.empty() ? *virgin.begin() : *stale.begin(); if (!fresh(k, scopes[k])) return bad(); }   // 확인을 미룬 묶음과 아직 풀지 않은 묶음을 한 번씩 푼다
     if (sizing) for (SolveArr& a : arrs) if (a.pend) { a.sized = true; a.n = a.sz.solved ? (u32)a.sz.out.a : (u32)a.at->g->size(); }   // 크기를 쓴 제약이 모두 미뤄졌으면 지금 크기로 굳힌다

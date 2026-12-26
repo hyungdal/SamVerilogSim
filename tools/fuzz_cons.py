@@ -24,6 +24,7 @@ randomize()가 0을 돌려주는 것은 맞는 동작이고 "xonly"로 센다. �
 --pair: 한 배열 u(2~3비트 원소 4~6개)에 합을 둘이나 셋 건다(풀이기가 자리가 맞는 트리를 함께 내려가는 꼴, DESIGN.md "한 배열에 걸린 여러 합").
 합은 `u.sum() with (item.index 조건 ? 항 : 0)`(앞쪽·뒤쪽·짝수 자리·한 자리, 거꾸로 쓴 조건, int'·longint'·제 폭 그대로·가중치가 붙은 항), 전체의 합, 손으로 쓴 덧셈이고
 상수나 난수 a와 견준다. 원소의 범위와 빈 곳, 원소 사이의 제약을 가끔 더한다. 작은 합도 그 길로 보내는 검증용 빌드(-DCONS_NODE_MIN=2 -DCONS_PREP_MIN=2)로 돌려야 뜻이 있다. --depth는 쓰지 않는다.
+`--pair --sb`는 클래스마다 `solve x before y`를 한두 개 더한다(x, y는 a, c, 배열 u 전체나 원소 둘 가운데서. 순환은 만들지 않는다). 순서는 해의 집합을 바꾸지 않으므로 검사는 같다.
 
 --soft: soft와 순서를 본다(18.5.14, 18.5.4, 18.5.10). 클래스마다 꼭 지킬 제약 하나에 soft 제약 1~3개(뒤의 것이 우선순위가 높고,
 마지막 것은 가끔 with 절에 둔다), 가끔 `disable soft 변수`, `변수 dist {…}`(가중치 0인 항목은 고를 수 없다), `solve 변수 before 변수`를 둔다.
@@ -45,6 +46,7 @@ ap.add_argument("--soft", action="store_true", help="soft와 disable soft, dist,
 ap.add_argument("--fn", action="store_true", help="난수 인자의 함수 호출")
 ap.add_argument("--uq", action="store_true", help="unique인 배열과 그 원소를 모두 더한 합")
 ap.add_argument("--pair", action="store_true", help="한 배열에 걸린 여러 합(자리 조건이 붙은 합과 전체의 합)")
+ap.add_argument("--sb", action="store_true", help="--pair와 함께: 합에 solve-before를 한두 개 붙인다(앞쪽이 합의 값에 걸린 변수·원소 하나·배열 전체인 경우)")
 args = ap.parse_args()
 R = random.Random(args.seed)
 
@@ -296,6 +298,9 @@ def pair_class(i):   # 한 배열에 걸린 여러 합(nodeFirstMany): 자리 �
     elif k < 4: its.append(must(extra()))
     elif k < 5: its.append(must("%s || %s" % (rel(), extra())))
     R.shuffle(its)
+    if args.sb:   # 순서만 정한다: 해의 집합은 그대로다(18.5.10). 순환은 만들지 않는다(늘어놓은 순서의 앞에서 뒤로만 건다. 배열 전체와 원소는 함께 쓰지 않는다)
+        names = ["a", "c"] + (["u"] if R.randrange(2) else ["u[%d]" % j for j in R.sample(range(n), 2)]); R.shuffle(names)
+        for _ in range(R.choice([1, 1, 2])): x, y = sorted(R.sample(range(len(names)), 2)); its.append(("solve %s before %s;" % (names[x], names[y]), ""))
     sum_class(i, ty, w, n, k1, its)
 
 def uq_class(i):   # unique {u}와 u의 합(정렬된 쪽으로 푼다, DESIGN.md "unique와 합"): 조건 아래의 unique, 부호, with 절, 손으로 쓴 덧셈, 합과 무관한 제약
@@ -373,7 +378,7 @@ def soft_class(i):
     print("  endfunction")
     print("endclass")
 
-print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --uq" if args.uq else " --pair" if args.pair else " --soft" if args.soft else " --fn" if args.fn else ""))
+print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --uq" if args.uq else " --pair --sb" if args.pair and args.sb else " --pair" if args.pair else " --soft" if args.soft else " --fn" if args.fn else ""))
 print("int fails = 0, nsat = 0, nunsat = 0, nxonly = 0, nord = 0;")
 if args.fn:
     print("function automatic int f1(int v); return v * 3 - 1; endfunction")

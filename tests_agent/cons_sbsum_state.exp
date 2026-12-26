@@ -1,0 +1,8 @@
+moving state bound PASS
+head turned into state PASS
+head random again PASS
+frozen elements PASS
+ordering block off and on PASS
+changing array size PASS
+two objects in turn PASS
+same seed, same answer PASS

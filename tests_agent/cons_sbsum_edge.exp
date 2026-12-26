@@ -1,0 +1,6 @@
+forced ends PASS
+every mode appears PASS
+31, 32, 33 terms PASS
+one-bit head takes both values PASS
+signed range, fixed head, repeated ordering PASS
+unrelated head varies PASS

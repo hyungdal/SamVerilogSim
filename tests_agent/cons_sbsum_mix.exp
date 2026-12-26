@@ -1,0 +1,12 @@
+randc beside an ordering cycles PASS
+dist head, soft bound PASS
+both dist values appear PASS
+two sums on one array PASS
+whole array first PASS
+the dependent bit takes both values PASS
+one element first PASS
+the first element is drawn from its own range PASS
+queue with an inline ordering PASS
+inline head varies PASS
+ordering added by a derived class PASS
+the rare branch follows the head PASS

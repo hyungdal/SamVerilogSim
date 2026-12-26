@@ -1,0 +1,5 @@
+variable before the elements PASS
+values change between calls PASS
+sum value before the elements PASS
+the sum value varies PASS
+variable before the sum value PASS
