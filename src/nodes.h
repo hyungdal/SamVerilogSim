@@ -35,8 +35,9 @@ struct PropEx : PlaceEx { Ex* o; u32 n; SrcLoc loc; PropEx(Ex* e, u32 i, SrcLoc 
 void resolveVif(Obj* o, Atom name, const Type* ty, Loc& l, SrcLoc loc); Scope* vifSub(Obj* o, Atom name, SrcLoc loc);
 struct VifEx : PlaceEx { Ex* o; Atom name; SrcLoc loc; bool scope; Obj* last = nullptr; Loc l; VifEx(Ex* e, Atom n, SrcLoc lc, bool s) : o(e), name(n), loc(lc), scope(s) {}
   const Value* evp(Frame* f, Value& t) override { Value q; const Value* p = o->evp(f, q); if (p->k != VK::Obj || !p->o) nullDeref(loc); if (scope) { t = Value::mkObj((Obj*)vifSub(p->o, name, loc)); return &t; } if (p->o != last) { last = p->o; l = Loc(); resolveVif(last, name, nullptr, l, loc); } if (!l.part) return l.v; loadVal(l, t); return &t; } };
-struct ElemEx : PlaceEx { Ex* a; IdxEv i; const Type* at; Value dv; ElemEx(Ex* e, IdxEv x, const Type* t, const Value& d) : a(e), i(x), at(t), dv(d) {}
-  const Value* evp(Frame* f, Value& t) override { const Value* p = a->evp(f, t); i64 k; if (!i.get(f, k)) return &dv; if (at->k == Type::Fixed) k = at->pos(k); Agg* g = p->g; if (k < 0 || (u64)k >= g->size()) return &dv; return &g->v[g->head + k]; } };
+struct ElemEx : PlaceEx { Ex* a; IdxEv i; const Type* at; Value dv; bool chk = false;   // chk: 제약의 식이다. 범위 밖을 읽으면 gOob에 센다
+  ElemEx(Ex* e, IdxEv x, const Type* t, const Value& d) : a(e), i(x), at(t), dv(d) {}
+  const Value* evp(Frame* f, Value& t) override { const Value* p = a->evp(f, t); i64 k; if (!i.get(f, k)) { gOob += chk; return &dv; } if (at->k == Type::Fixed) k = at->pos(k); Agg* g = p->g; if (k < 0 || (u64)k >= g->size()) { gOob += chk; return &dv; } return &g->v[g->head + k]; } };
 struct AssocEx : PlaceEx { Ex *a, *k; Value dv; const Type* at; AssocEx(Ex* e, Ex* x, const Value& d, const Type* t) : a(e), k(x), dv(d), at(t) {}
   const Value* evp(Frame* f, Value& t) override { const Value* p = a->evp(f, t); Value q; const Value* kv = k->evp(f, q); if (kv->k == VK::Int && kv->hasX()) return &dv; auto it = p->g->m->find(mkKey(*kv, at->key)); if (it == p->g->m->end()) return p->g->dflt ? p->g->dflt : &dv; return &it->second; } };
 struct FieldEx : PlaceEx { Ex* a; u32 n; FieldEx(Ex* e, u32 i) : a(e), n(i) {} const Value* evp(Frame* f, Value& t) override { return &a->evp(f, t)->g->v[n]; } };

@@ -208,6 +208,7 @@ void callFunction(FuncInfo* fn, Frame* f);     // 함수 본문을 끝까지 실
 void waitRef(vector<ThreadRef>& v, Thread* t);
 void triggerEvent(EventObj* e);
 void addSens(Signal* s, const Sens& e); void addDep(const Dep& d, Waiter* w, u8 edge = 0); void delSens(Signal* s, Waiter* w); void notifyAny(Signal* s, u32 leaf); void sigPre(Signal* s); void vcdMark(Signal* s); const Value& sampledVal(Signal* s);
+extern u32 gOob;   // 제약의 상태 식이 범위 밖 원소(인덱스의 x 포함)를 읽은 횟수. 제약 풀이기가 계산 앞뒤로 견준다(ElemEx::chk)
 struct NullSoft {}; extern bool gSoft, gNoMake;   // gSoft: null 접근을 예외로 알린다. gNoMake: 연관 배열의 없는 원소를 좌변으로 짚어도 만들지 않는다(제약 풀이기가 자리만 알아볼 때)
 [[noreturn]] void rtFatal(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void rtError(SrcLoc l, const char* fmt, ...) __attribute__((format(printf, 2, 3)));

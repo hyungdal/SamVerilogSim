@@ -1,0 +1,15 @@
+WARNING: tests_agent/cons_oob_basic.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:4 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:33: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:5 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:34: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:6 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:35: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:7 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:40: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:11 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:41: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:12 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:42: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:13 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:43: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:14 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:44: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:15 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:49: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:20 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:50: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:21 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:51: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:22 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_basic.sv:52: randomize() failed: the constraint at tests_agent/cons_oob_basic.sv:23 cannot be satisfied (an expression has x or z bits)
+17 checks, 0 bad
+PASS

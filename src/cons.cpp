@@ -349,13 +349,13 @@ struct CS {
   // ---- 상태 식: 시뮬레이터의 식 계산을 쓴다
   Ex* exOf(BX* b, u32 W, int mode) {   // mode 0/1: lowerCtx(W, 부호), 2: lowerBool, 3: lower
     auto key = std::make_tuple(b, W, mode); auto it = p->ex.find(key); if (it != p->ex.end()) return it->second;
-    FrameInfo* sv = gElab->curFi; gElab->curFi = p->fi; Ex* e = nullptr;
+    FrameInfo* sv = gElab->curFi; gElab->curFi = p->fi; Ex* e = nullptr; gElab->oobMark = true;   // 이 식의 원소 읽기는 범위 밖을 센다(호출한 함수의 몸은 따로 컴파일되어 세지 않는다)
     try { e = mode == 2 ? gElab->lowerBool(b) : mode == 3 ? gElab->lower(b) : gElab->lowerCtx(b, W, mode == 1); } catch (CompileError&) { e = nullptr; }
-    gElab->curFi = sv; if (!e) rtFatal("compilation of a constraint failed"); return p->ex[key] = e; }
+    gElab->curFi = sv; gElab->oobMark = false; if (!e) rtFatal("compilation of a constraint failed"); return p->ex[key] = e; }
   bool locOf(BX* b, Loc& L) {   // b가 가리키는 자리. null 객체를 거치면 false
     Lx*& lx = p->lx[b];
-    if (!lx) { FrameInfo* sv = gElab->curFi; gElab->curFi = p->fi; try { lx = gElab->lowerL(b); } catch (CompileError&) { lx = nullptr; } gElab->curFi = sv; if (!lx) rtFatal("compilation of a constraint failed"); }
-    SoftNull soft; try { lx->loc(f, L); } catch (NullSoft&) { return false; } return true; }
+    if (!lx) { FrameInfo* sv = gElab->curFi; gElab->curFi = p->fi; gElab->oobMark = true; try { lx = gElab->lowerL(b); } catch (CompileError&) { lx = nullptr; } gElab->curFi = sv; gElab->oobMark = false; if (!lx) rtFatal("compilation of a constraint failed"); }
+    SoftNull soft; u32 o0 = gOob; try { lx->loc(f, L); } catch (NullSoft&) { return false; } if (gOob != o0) L.v = nullptr; return true; }   // 인덱스 식이 범위 밖을 읽었으면 가리키는 자리가 없다(a[s[9]])
   bool holds(const Value* v) {   // 이 값(집합체면 그 안)에 난수 변수가 있는가
     if (at.count(v)) return true; if (v->k != VK::Agg) return false; auto it = aggHas.find(v); if (it != aggHas.end()) return it->second;
     bool r = false; Agg* g = v->g; if (g->k == Agg::Assoc) { for (auto& e : *g->m) if ((r = holds(&e.second))) break; } else for (size_t i = 0; i < g->size() && !r; i++) r = holds(&g->at(i));
@@ -494,7 +494,7 @@ struct CS {
     if (w > 64) { if (!k.isStr || k.s.size() != (size_t)nW(w) * 8) return LF; for (u32 i = 0; i < (u32)nW(w) * 64; i++) { bool on = (u8)k.s[k.s.size() - 1 - i / 8] >> (i % 8) & 1; if (i < w) r = And(r, on ? iv.b[i] : iv.b[i] ^ 1); else if (on) return LF; } return r; }
     if (k.isStr || !w) return LF; u64 kv = sg ? k.v ^ (1ull << 63) : k.v;
     for (u32 i = 0; i < 64; i++) { Lit bit = i < w ? iv.b[i] : sg ? iv.b[w - 1] : LF; r = And(r, kv >> i & 1 ? bit : bit ^ 1); } return r; }
-  bool stateIdx(BX* ix, i64& k) { Value q; exOf(ix, 0, 3)->evv(f, q); if (q.k != VK::Int || q.hasX()) return false; k = q.toI64(ix->ty->sg); return true; }
+  bool stateIdx(BX* ix, i64& k) { Value q; u32 o0 = gOob; exOf(ix, 0, 3)->evv(f, q); if (q.k != VK::Int || q.hasX() || gOob != o0) return false; k = q.toI64(ix->ty->sg); return true; }
   // b(좌변)가 가리킬 수 있는 자리들. 난수 인덱스면 원소마다 "인덱스가 그 원소를 가리킨다"는 조건이 붙는다. 조건은 서로 겹치지 않고, 어느 것도 참이 아니면 범위 밖이다. px: 인덱스에 x가 있다
   void places(BX* b, vector<Pl>& out, Lit& px) {
     if (!walked(b)) { Loc L; if (locOf(b, L) && L.v) out.push_back({LT, L.v, L.part ? L.lsb : 0, b->ty->w, L.part}); return; }
@@ -794,7 +794,7 @@ struct CS {
     else (s ? neg : out).push_back(b); }
   BV ctx(BX* b, u32 W, bool S) {
     if (b->op == BO::Unbased) { BV r; r.b.assign(W, b->n == 1 ? LT : LF); if (b->n > 1) { r.x = LT; sawX = true; } return r; }
-    if (!hasRand(b)) { Value v; exOf(b, W, S)->evv(f, v); return konst(v, W, false); }
+    if (!hasRand(b)) { Value v; u32 o0 = gOob; exOf(b, W, S)->evv(f, v); if (gOob != o0) v.clear(); return konst(v, W, false); }   // 범위 밖 원소를 읽었으면 2-state여도 x다(해가 아니다)
     if (b->op == BO::Bin && b->k[0]->ty->bits() && b->k[1]->ty->bits()) {
       BX *l = b->k[0], *r = b->k[1];
       if (b->t == T::Plus || (b->t == T::Minus && !subOff())) {   // a + b + c + …: 항이 넷 이상이면 sum()처럼 둘씩 묶어 더한다(같은 문맥 폭의 덧셈은 묶는 순서와 상관없이 값이 같다, 11.6.1). 일렬로 더하면 값을 고를 때 원소 128개에서 호출당 30초가 걸렸다
@@ -843,8 +843,8 @@ struct CS {
         if (!l->ty->bits() || !r->ty->bits()) throw Unsup{b->loc, "a comparison of values that are not integral"};
         u32 cw = std::max(l->ty->w, r->ty->w); bool cs = l->ty->sg && r->ty->sg; BV x = ctx(l, cw, cs), y; Lit o;
         if ((op == T::WildEq || op == T::WildNe) && !hasRand(r)) {   // 오른쪽의 x, z 비트는 비교하지 않는다 (11.4.6)
-          Value v; exOf(r, cw, cs)->evv(f, v); if (v.k != VK::Int) throw Unsup{b->loc, "a comparison of values that are not integral"}; const u64* q = v.words(); u32 n = nW(v.w); o = LT;
-          for (u32 i = 0; i < cw && v.w; i++) { u32 j = i < v.w ? i : v.w - 1; bool in = i < v.w || cs; if (in && (q[n + j / 64] >> (j % 64) & 1)) continue; o = And(o, x.b[i] ^ (in && (q[j / 64] >> (j % 64) & 1) ? 0 : 1)); }   // 폭이 모자란 값(빈 배열의 sum 등)은 문맥의 부호대로 늘린다
+          Value v; u32 o0 = gOob; exOf(r, cw, cs)->evv(f, v); /* 범위 밖 원소를 읽은 값은 모든 비트가 x다 */ if (v.k != VK::Int) throw Unsup{b->loc, "a comparison of values that are not integral"}; const u64* q = v.words(); u32 n = nW(v.w); o = LT;
+          for (u32 i = 0; i < cw && v.w && gOob == o0; i++) { u32 j = i < v.w ? i : v.w - 1; bool in = i < v.w || cs; if (in && (q[n + j / 64] >> (j % 64) & 1)) continue; o = And(o, x.b[i] ^ (in && (q[j / 64] >> (j % 64) & 1) ? 0 : 1)); }   // 폭이 모자란 값(빈 배열의 sum 등)은 문맥의 부호대로 늘린다
           BV res; res.b = {op == T::WildEq ? o : o ^ 1}; res.x = x.x; return res; }
         y = ctx(r, cw, cs);
         switch (op) {
@@ -884,7 +884,7 @@ struct CS {
     }
   }
   B3 cond(BX* b) {   // lowerBool. 왼쪽이 정해지면 오른쪽은 보지 않는다(18.5.13의 guard)
-    if (!hasRand(b)) { V2 v = exOf(b, 0, 2)->ev(f); if (v.b & 1) { sawX = true; return {LF, LF}; } return v.a & 1 ? B3{LT, LF} : B3{LF, LT}; }
+    if (!hasRand(b)) { u32 o0 = gOob; V2 v = exOf(b, 0, 2)->ev(f); if (v.b & 1 || gOob != o0) { sawX = true; return {LF, LF}; } return v.a & 1 ? B3{LT, LF} : B3{LF, LT}; }
     if (b->op == BO::Bin) {
       BX *l = b->k[0], *r = b->k[1];
       switch (b->t) {

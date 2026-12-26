@@ -1,0 +1,4 @@
+WARNING: tests_agent/cons_oob_guard.sv:38: randomize() failed: the constraint at tests_agent/cons_oob_guard.sv:16 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_guard.sv:43: randomize() failed: the constraint at tests_agent/cons_oob_guard.sv:20 cannot be satisfied (an expression has x or z bits)
+116 checks, 0 bad
+PASS

@@ -1,0 +1,13 @@
+WARNING: tests_agent/cons_oob_combo.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:7 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:8 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:10 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:12 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:15 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:17 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:18 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:32: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:22 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:47: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:47 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:48: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:48 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_oob_combo.sv:50: randomize() failed: the constraint at tests_agent/cons_oob_combo.sv:50 cannot be satisfied (an expression has x or z bits)
+34 checks, 0 bad
+PASS

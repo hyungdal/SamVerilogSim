@@ -34,7 +34,8 @@ module t;
     n1.next = n2; n2.v = 9; repeat (5) begin chk("g1", n1.randomize()); chk("g1v", n1.v < 9 && n1.v > 6); end
     n2.v = 3; chk("g2", !n1.randomize());
     n1.next = null; n1.r = 1.0; n1.name = "abcd"; chk("s1", !n1.randomize()); n1.name = "xyz"; chk("s2", n1.randomize());
-    n1.idx = 7; chk("oob", n1.randomize() && n1.l4 == 1);   // 2값 배열의 범위 밖은 0이다 (7.4.6)
+    n1.idx = 7; chk("oob", !n1.randomize() && n1.l4 == 31);   // 범위 밖을 읽는 제약은 2값 배열에서도 해가 아니다(세션 49. 전에는 0으로 읽어 l4 == 1이었다). 실패하면 값은 그대로다
+    n1.idx = 4; chk("oob back", n1.randomize() && n1.l4 == 51);
     chk("x0", xc.randomize()); xc.guard = 1; chk("x1", !xc.randomize()); xc.u = 4'd6; chk("x2", xc.randomize() && xc.a == 6);
     $display("fails=%0d", fails);
   end

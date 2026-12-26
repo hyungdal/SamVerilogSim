@@ -176,7 +176,7 @@ Ex* Elab::lowerV(BX* b) {   // 정수 외의 종류, 또는 공통 접근 노드
     case BO::VifSig: return W(new VifEx(lower(b->k[0]), b->name, b->loc, t->k == Type::VIf));
     case BO::Elem: {
       BX* a = b->k[0]; Type* at = a->ty; Ex* x = lower(a); Value dv = !t->four && t->bits() ? Value::mkInt(t->w, 0) : defVal(t); if (at->k == Type::Assoc) return W(new AssocEx(x, lower(b->k[1]), dv, at));
-      return W(new ElemEx(x, idxEv(b->k[1]), at, dv)); }
+      ElemEx* e = new ElemEx(x, idxEv(b->k[1]), at, dv); e->chk = oobMark; return W(e); }
     case BO::Field: return W(b->k[0]->ty->isUnion && !b->flag ? unionField(b) : new FieldEx(lower(b->k[0]), (u32)b->n));
     case BO::TaggedE: case BO::Match: return W(lowerMatch(b));
     case BO::Null: return constEx(Value::mkObj(nullptr));

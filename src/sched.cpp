@@ -3,7 +3,7 @@
 #include "nodes.h"
 #include "net.h"
 
-Sim sim; bool gSoft = false, gNoMake = false;
+Sim sim; bool gSoft = false, gNoMake = false; u32 gOob = 0;
 void nullDeref(SrcLoc l) { if (gSoft) throw NullSoft{}; fflush(stdout); fprintf(stderr, "%s: null object access\n", locStr(l).c_str()); rtFatal("simulation stopped by a null object access at time %llu", (unsigned long long)sim.now); }
 
 // ---------------------------------------------------------------- 통지
@@ -117,7 +117,8 @@ void loadVal(const Loc& l, Value& o) {
 void ElemLx::loc(Frame* f, Loc& o) {
   i64 k; bool ok = i.get(f, k); b->loc(f, o); if (!o.v) return; Agg* g = o.v->g; o.w = w; if (at->k == Type::Fixed) { if (ok) k = at->pos(k); if (!ok || k < 0 || k >= (i64)g->v.size()) { o.v = nullptr; return; } o.leaf += (u32)k * at->el->leaves; o.v = &g->v[k]; return; }
   o.dyn = true; if (!ok || k < 0 || (u64)k > g->size() || ((u64)k == g->size() && (at->k != Type::Queue || (at->maxSize >= 0 && k >= at->maxSize)))) { if (at->k == Type::Queue) { gMiss = {loc_, at, ok, k, g->size()}; o.miss = &gMiss; } else if (!gSoft) rtWarn(loc_, "index %s is out of range of the %s (size %zu)", ok ? std::to_string(k).c_str() : "x", at->k == Type::Queue ? "queue" : "dynamic array", g->size()); o.v = nullptr; return; }
-  if ((u64)k == g->size()) g->v.push_back(defVal(at->el)); o.v = &g->v[g->head + k];
+  if ((u64)k == g->size()) { if (gNoMake) { o.v = nullptr; return; } g->v.push_back(defVal(at->el)); }   // 제약 풀이기가 자리만 알아볼 때는 큐를 늘리지 않는다(q[size]는 범위 밖이다)
+  o.v = &g->v[g->head + k];
 }
 void AssocLx::loc(Frame* f, Loc& o) {
   Value q; const Value* kv = k->evp(f, q); if (kv == &q ? false : true) { q = *kv; kv = &q; } b->loc(f, o); if (!o.v) return; o.w = w; o.dyn = true; if (kv->k == VK::Int && kv->hasX()) { rtWarn(loc_, "associative array index has x or z"); o.v = nullptr; return; }
