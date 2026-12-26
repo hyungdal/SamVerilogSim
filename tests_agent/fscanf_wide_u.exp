@@ -1,0 +1,12 @@
+WARNING: tests_agent/fscanf_wide_u.v:12: $fscanf() only found 12 of 536870912 bytes needed by %u format code.
+big u: -1 deadbeef eof=1
+after eof: -1 deadbeef
+WARNING: tests_agent/fscanf_wide_u.v:15: $fscanf() only found 12 of 1073741824 bytes needed by %z format code.
+big z: -1 deadbeef
+w1: 1 00000001
+w31: 1 7fffffff
+w33: 1 00000001ffffffff
+rest: 1 01234567
+w96: 1 0123456789abcdefffffffff
+WARNING: tests_agent/fscanf_wide_u.v:23: $fscanf() only found 12 of 16 bytes needed by %u format code.
+w97: -1 000000000000000000000001

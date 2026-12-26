@@ -58,6 +58,11 @@
 ## system task
 - `file_errors.v`: 잘못된 파일 번호, `$ferror`, 읽기 부족, 메모리 파일 인자.
 - `scan_forms.v`: `$sscanf`의 자릿수 규칙과 실수, 시간 형식.
+- `sscanf_wide_u.v` [exp]: `%u`의 폭이 u32 끝에 가까울 때(2^32-1, 묶음 수가 0으로 돌던 경계, 2^31 둘레, 한 묶음 모자람) -1이나 맞춘 수를 돌려주고 대상은 그대로.
+- `sscanf_wide_z.v` [exp]: `%z`의 큰 폭과 x/z가 든 자료, 폭이 자료에 딱 맞으면 4-state 값을 읽는다.
+- `sscanf_wide_fmt.v` [exp]: `%d %h %b %o %s %f`의 큰 폭(2^31, 2^32, u64를 넘는 수)은 입력 끝까지 읽는다.
+- `sscanf_wide_state.v` [exp]: 큰 폭으로 실패한 호출 뒤의 호출, 폭 2^30과 폭 없음의 구분(`%c`, `%u`), 대입 억제 `*`와 큰 폭.
+- `fscanf_wide_u.v` [exp]: `$fscanf`의 큰 폭은 파일 끝까지 읽고 -1, 그 뒤의 읽기, 폭 1·31·33·96·97의 자르기와 부족.
 
 ## 클래스와 내장 클래스
 - `class_basic.sv` [exp]: 상속, 가상 메서드, interface class, static, 얕은 복사(8장).

@@ -1,0 +1,16 @@
+WARNING: tests_agent/sscanf_wide_z.v:16: $sscanf() only found 16 of 1073741824 bytes needed by %z format code.
+ok max-1: -1
+WARNING: tests_agent/sscanf_wide_z.v:17: $sscanf() only found 16 of 1073741824 bytes needed by %z format code.
+ok max: -1
+WARNING: tests_agent/sscanf_wide_z.v:18: $sscanf() only found 16 of 1073741824 bytes needed by %z format code.
+ok wrap edge: -1
+WARNING: tests_agent/sscanf_wide_z.v:19: $sscanf() only found 16 of 536870912 bytes needed by %z format code.
+ok int min: -1
+WARNING: tests_agent/sscanf_wide_z.v:20: $sscanf() only found 16 of 24 bytes needed by %z format code.
+ok one word short: -1
+WARNING: tests_agent/sscanf_wide_z.v:22: $sscanf() only found 8 of 16 bytes needed by %z format code.
+ok 33 of 32: -1
+fit: 1 000x100z001z000x101xxxzz100z111x000x100z001z000x101xxxzz100z111x
+WARNING: tests_agent/sscanf_wide_z.v:26: $sscanf() only found 8 of 1073741824 bytes needed by %z format code.
+ok after match: 1
+first: 000x100z001z000x101xxxzz100z111x

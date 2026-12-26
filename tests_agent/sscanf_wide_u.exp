@@ -1,0 +1,18 @@
+WARNING: tests_agent/sscanf_wide_u.v:15: $sscanf() only found 8 of 536870912 bytes needed by %u format code.
+ok max-1: -1
+WARNING: tests_agent/sscanf_wide_u.v:16: $sscanf() only found 8 of 536870912 bytes needed by %u format code.
+ok max: -1
+WARNING: tests_agent/sscanf_wide_u.v:17: $sscanf() only found 8 of 536870912 bytes needed by %u format code.
+ok wrap edge: -1
+WARNING: tests_agent/sscanf_wide_u.v:18: $sscanf() only found 8 of 536870908 bytes needed by %u format code.
+ok below wrap: -1
+WARNING: tests_agent/sscanf_wide_u.v:19: $sscanf() only found 8 of 268435456 bytes needed by %u format code.
+ok int min: -1
+WARNING: tests_agent/sscanf_wide_u.v:20: $sscanf() only found 8 of 268435456 bytes needed by %u format code.
+ok int max: -1
+WARNING: tests_agent/sscanf_wide_u.v:21: $sscanf() only found 8 of 12 bytes needed by %u format code.
+ok one word short: -1
+WARNING: tests_agent/sscanf_wide_u.v:24: $sscanf() only found 8 of 536870912 bytes needed by %u format code.
+ok after match: 1
+ok b = 41424344
+ok empty: -1

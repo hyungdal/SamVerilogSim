@@ -1,0 +1,10 @@
+d max-1: 1 12345
+d max: 1 -987
+d beyond u64: 1 4711
+d two: 2 31 42
+h: 1 00000000deadbeef
+b: 1 1010x
+o: 1 777
+s: 1 'hello'
+f: 1 25.00
+small: 2 12 345

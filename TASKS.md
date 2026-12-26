@@ -58,7 +58,8 @@ system task
 - [x] SDF INTERCONNECT, PORT: `-ginterconnect`의 포트 버퍼에 비트별 지연 (sdf_interconnect*, sdf_escaped_*, br_gh1248 등 vvp 32개. sdf_interconnect_declared_bit는 HANDOFF의 차이 참고)
 - [x] `-ginterconnect`에서 output 포트에 이은 스트리밍 연결(`.q({<<{a,b}})`)의 비트 순서: 스트리밍(과 대입 패턴, 형 변환)이 든 연결에는 포트 버퍼를 두지 않고 전처럼 잇는다(`plainConn`, tests_agent/port_stream_ic.sv)
 - [ ] SDF의 남은 것: 여러 드라이버 net에서 출발 포트마다 다른 INTERCONNECT 지연, inout·식 연결 포트의 부하, NETDELAY, PATHPULSE$와 SDF의 펄스 한계, RETAIN, TIMINGENV
-- [ ] `$sscanf`의 `%4294967294u`, `%4294967294z`(폭이 unsigned의 최대에 가깝다)에서 segfault한다: ivtest vlg에 새로 들어온 sscanf_u_oflow, sscanf_z_oflow(Icarus 78c0c2f, 2026-12-25). 세션 38(코드 정리)에 기준 점수를 재다 찾았고 고치지 않았다. vlg 1757/1778의 CRASH 둘이 이것이다
+- [x] `$sscanf`의 `%4294967294u`, `%4294967294z`(폭이 unsigned의 최대에 가깝다)의 segfault(sscanf_u_oflow, sscanf_z_oflow. 세션 39): 폭을 u64로 모아 u32 최대에서 멈추고, `%u`·`%z`는 묶음 수를 u64로 세며 읽는 만큼만 벡터를 늘린다. 다른 변환의 큰 폭은 입력 끝까지. vlg 1757 → 1759/1778. tests_agent/sscanf_wide_*.v, fscanf_wide_u.v
+- [ ] ivtest vvp에 새로 든 것 가운데 실패 둘(Icarus 2ddf788, 세션 39가 기준 점수를 재다 찾았고 고치지 않았다): sv_assoc_pattern_empty(COMPILE: 연관 배열의 빈 대입 패턴), sv_extern_method_scope_param_fail(NOERR: 거부해야 하는데 받는다)
 
 거부해야 할 코드
 - [x] vlg의 NOERR. 남은 것은 event_array(HANDOFF의 차이 참고)

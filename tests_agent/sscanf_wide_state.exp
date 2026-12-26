@@ -1,0 +1,26 @@
+WARNING: tests_agent/sscanf_wide_state.v:12: $sscanf() only found 8 of 536870912 bytes needed by %u format code.
+big 0: -1 0bad0bad
+plain 0: 1 61626364
+WARNING: tests_agent/sscanf_wide_state.v:14: $sscanf() only found 8 of 1073741824 bytes needed by %z format code.
+bigz 0: -1 61626364
+two 0: 2 61626364 61626364
+WARNING: tests_agent/sscanf_wide_state.v:12: $sscanf() only found 8 of 536870912 bytes needed by %u format code.
+big 1: -1 0bad0bad
+plain 1: 1 61626364
+WARNING: tests_agent/sscanf_wide_state.v:14: $sscanf() only found 8 of 1073741824 bytes needed by %z format code.
+bigz 1: -1 61626364
+two 1: 2 61626364 61626364
+WARNING: tests_agent/sscanf_wide_state.v:12: $sscanf() only found 8 of 536870912 bytes needed by %u format code.
+big 2: -1 0bad0bad
+plain 2: 1 61626364
+WARNING: tests_agent/sscanf_wide_state.v:14: $sscanf() only found 8 of 1073741824 bytes needed by %z format code.
+bigz 2: -1 61626364
+two 2: 2 61626364 61626364
+WARNING: tests_agent/sscanf_wide_state.v:18: $sscanf() only found 8 of 134217728 bytes needed by %u format code.
+2^30 u: -1 0bad0bad
+c none: 1 w
+c 2^30: 1 wxyz
+c max-1: 1 wxyz
+WARNING: tests_agent/sscanf_wide_state.v:24: $sscanf() only found 8 of 536870912 bytes needed by %u format code.
+sup: -1 0bad0bad
+sup small: 1 61626364
