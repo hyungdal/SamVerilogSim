@@ -1,0 +1,10 @@
+four terms and three terms PASS
+difference that wraps at 8 bits PASS
+unsigned elements with a negative result PASS
+the same element on both sides PASS
+an element used twice PASS
+every term subtracted PASS
+nested parentheses PASS
+64 bits PASS
+terms of different widths PASS
+largest and smallest value: one answer PASS

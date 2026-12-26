@@ -1,0 +1,12 @@
+WARNING: tests_agent/cons_sub_mix.sv:34: randomize() failed: the constraints cannot be satisfied together
+with the sum of the same array PASS
+with an ordering chain and unique PASS
+with soft PASS
+with dist and solve-before PASS
+with a function call PASS
+under random conditions PASS
+a randc variable among the terms PASS
+many short expressions from foreach PASS
+two expressions over one array PASS
+WARNING: tests_agent/cons_sub_mix.sv:74: randomize() failed: the constraints cannot be satisfied together
+in randomize() with PASS

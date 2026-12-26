@@ -1,0 +1,4 @@
+alternating expression: every position near the mean PASS
+elements outside the expression are uniform PASS
+four small elements: all 44 solutions PASS
+two open elements: every pair PASS

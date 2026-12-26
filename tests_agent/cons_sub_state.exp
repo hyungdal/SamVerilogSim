@@ -1,0 +1,16 @@
+target changes PASS
+WARNING: tests_agent/cons_sub_state.sv:21: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_state.sv:24: randomize() failed: the constraints cannot be satisfied together
+element range changes PASS
+WARNING: tests_agent/cons_sub_state.sv:26: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_state.sv:28: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_state.sv:28: randomize() failed: the constraints cannot be satisfied together
+state variables among the terms PASS
+WARNING: tests_agent/cons_sub_state.sv:35: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_state.sv:38: randomize() failed: the constraints cannot be satisfied together
+rand_mode turns elements into state PASS
+WARNING: tests_agent/cons_sub_state.sv:42: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_state.sv:44: randomize() failed: the constraints cannot be satisfied together
+constraint_mode PASS
+WARNING: tests_agent/cons_sub_state.sv:49: randomize() failed: the constraints cannot be satisfied together
+array size changes PASS

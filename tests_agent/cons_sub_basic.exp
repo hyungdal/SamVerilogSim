@@ -1,0 +1,6 @@
+alternating + and - PASS
+front added, back subtracted in parentheses PASS
+leading unary minus PASS
+constants and state variables among the terms PASS
+value in an interval PASS
+difference of two sums with more terms PASS

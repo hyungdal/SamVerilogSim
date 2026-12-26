@@ -1,0 +1,22 @@
+WARNING: tests_agent/cons_sub_fail.sv:28: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_fail.sv:29: randomize() failed: the constraints cannot be satisfied together
+target out of reach PASS
+WARNING: tests_agent/cons_sub_fail.sv:32: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_fail.sv:32: randomize() failed: the constraints cannot be satisfied together
+parity does not match PASS
+WARNING: tests_agent/cons_sub_fail.sv:34: randomize() failed: the constraint at tests_agent/cons_sub_fail.sv:14 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_sub_fail.sv:34: randomize() failed: the constraint at tests_agent/cons_sub_fail.sv:14 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_sub_fail.sv:36: randomize() failed: the constraint at tests_agent/cons_sub_fail.sv:15 cannot be satisfied (an expression has x or z bits)
+x in a term and in the target PASS
+WARNING: tests_agent/cons_sub_fail.sv:39: randomize() failed: the constraint at tests_agent/cons_sub_fail.sv:18 cannot be satisfied (an expression has x or z bits)
+x in an element of a sum inside the expression PASS
+WARNING: tests_agent/cons_sub_fail.sv:42: randomize() failed: the constraints cannot be satisfied together
+conflict with another constraint PASS
+WARNING: tests_agent/cons_sub_fail.sv:44: randomize() failed: the constraints cannot be satisfied together
+empty range PASS
+WARNING: tests_agent/cons_sub_fail.sv:47: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_fail.sv:47: randomize() failed: the constraints cannot be satisfied together
+terms that cancel: only zero PASS
+WARNING: tests_agent/cons_sub_fail.sv:49: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_sub_fail.sv:49: randomize() failed: the constraints cannot be satisfied together
+the same expression with two targets PASS

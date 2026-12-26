@@ -313,6 +313,7 @@ struct CS {
   // 미뤄 만드는 합(lateSums): 항의 맨 윗자리가 열려 있는 큰 합은 펼 때 결과 자리(P)만 두고, 절을 다 넣은 뒤 항의 범위를 보고 덧셈 트리를 값의 범위만큼 좁게 만든다
   struct Late { size_t sum; vector<vector<const SolveVar*>> tv; double pbase; }; vector<Late> lates;   // sum: sums의 자리(base, n, W, root는 거기에 있다)
   static bool narrowOff() { static const bool v = getenv("VSIM_CONS_NONARROW") != nullptr; return v; }   // 검증용: 합을 미루지 않고 전처럼 펼 때 온 폭으로 만든다
+  static bool subOff() { static const bool v = getenv("VSIM_CONS_NOSUB") != nullptr; return v; }   // 검증용: 뺄셈이 낀 긴 식을 트리 둘의 차로 묶지 않는다(전처럼 `+`만 묶고 뺄셈은 일렬로)
   static bool affOff() { static const bool v = getenv("VSIM_CONS_NOAFF") != nullptr; return v; }   // 검증용: sum() with (item ± 상수)를 원소의 합으로 바꿔 펴지 않는다(전처럼 항마다 그 식)
   static bool wrapOff() { static const bool v = getenv("VSIM_CONS_NOWRAP") != nullptr; return v; }   // 검증용: 폭에서 잘려 도는 합을 넓은 트리로 만들지 않는다(전처럼 온 폭의 트리)
   static bool prodOff() { static const bool v = getenv("VSIM_CONS_NOPROD") != nullptr; return v; }   // 검증용: product()를 미루지 않고 전처럼 펼 때 온 폭의 곱셈기로 만든다
@@ -730,7 +731,10 @@ struct CS {
     return true; }
   bool useSorted = false, canSort = false;   // useSorted: 정렬된 쪽을 만든다. canSort: 만들 수 있었는데 만들지 않았다
   std::deque<SolveVar> svars;   // 정렬된 쪽의 d[j]. 자리(at)가 없는 변수다: 값은 풀이를 쉽게 하려고만 정한다
+  struct Spill { vector<Vec> ts; vector<vector<const SolveVar*>> tv; bool done = false; };
+  Spill* flatOut = nullptr;   // 긴 덧셈·뺄셈 식의 항인 sum(): 트리를 따로 만들지 않고 항들을 여기에 넘긴다(`ctx`가 건다)
   BV reduce(BX* b) {   // 배열 축약 메서드 (18.5.8.2): 원소(with가 있으면 그 식)를 차례로 더한다. 폭과 빈 배열의 값은 methods.cpp와 같다
+    Spill* flat = flatOut; flatOut = nullptr;   // with 식 안의 다른 축약 메서드는 제 트리를 만든다
     const string& n = *b->name; int kind = n == "sum" ? 0 : n == "product" ? 1 : n == "and" ? 2 : n == "or" ? 3 : n == "xor" ? 4 : -1; BX* arr = b->k[0];
     if (kind < 0 || b->k.size() != 1 || !b->ty->bits() || !arr->ty->array()) throw Unsup{b->loc, "this method call on a value"};
     Value* av = arrOf(arr); if (!av || av->k != VK::Agg) throw Unsup{b->loc, "this method call on a value"}; touch(av);
@@ -780,22 +784,32 @@ struct CS {
       const Mask all(n, 1);
       if (n && nrand(wi->e, all) == 1 && arith) { r.b = go(wi->e, all); return r; } }
     eachEl(arr->ty, av->g, term);
+    if (flat && kind == 0) { flat->done = true; for (size_t i = 0; i < ts.size(); i++) { flat->ts.push_back(std::move(ts[i])); flat->tv.push_back(std::move(tv[i])); } return r; }   // 항을 긴 식의 트리에 넘긴다(r에는 x만 담는다)
     fold(ts, tv, W, kind);
     if (!ts.empty()) r.b = std::move(ts[0]);
     return r; }
-  void plusTerms(BX* b, vector<BX*>& out) {   // `+`로 이은 식의 항들(왼쪽부터). 난수 변수가 없는 부분식은 한 항으로 둔다
-    if (b->op == BO::Bin && b->t == T::Plus && b->k[0]->ty->bits() && b->k[1]->ty->bits() && hasRand(b)) { plusTerms(b->k[0], out); plusTerms(b->k[1], out); } else out.push_back(b); }
+  void plusTerms(BX* b, vector<BX*>& out, vector<BX*>& neg, bool sub, bool s = false) {   // `+`, `-`(이항·단항)로 이은 식의 항들(왼쪽부터). 빼는 항은 neg에 담는다. 난수 변수가 없는 부분식은 한 항으로 둔다
+    if (b->op == BO::Bin && (b->t == T::Plus || (sub && b->t == T::Minus)) && b->k[0]->ty->bits() && b->k[1]->ty->bits() && hasRand(b)) { plusTerms(b->k[0], out, neg, sub, s); plusTerms(b->k[1], out, neg, sub, s != (b->t == T::Minus)); }
+    else if (sub && b->op == BO::Un && (b->t == T::Plus || b->t == T::Minus) && b->k[0]->ty->bits() && hasRand(b)) plusTerms(b->k[0], out, neg, sub, s != (b->t == T::Minus));
+    else (s ? neg : out).push_back(b); }
   BV ctx(BX* b, u32 W, bool S) {
     if (b->op == BO::Unbased) { BV r; r.b.assign(W, b->n == 1 ? LT : LF); if (b->n > 1) { r.x = LT; sawX = true; } return r; }
     if (!hasRand(b)) { Value v; exOf(b, W, S)->evv(f, v); return konst(v, W, false); }
     if (b->op == BO::Bin && b->k[0]->ty->bits() && b->k[1]->ty->bits()) {
       BX *l = b->k[0], *r = b->k[1];
-      if (b->t == T::Plus) {   // a + b + c + …: 항이 넷 이상이면 sum()처럼 둘씩 묶어 더한다(같은 문맥 폭의 덧셈은 묶는 순서와 상관없이 값이 같다, 11.6.1). 일렬로 더하면 값을 고를 때 원소 128개에서 호출당 30초가 걸렸다
-        vector<BX*> ad; plusTerms(b, ad);
-        if (ad.size() >= 4) {
-          BV o; vector<Vec> ts; vector<vector<const SolveVar*>> tv;
-          for (BX* e : ad) { Tr tr(*this); BV t = ctx(e, W, S); o.x = Or(o.x, t.x); ts.push_back(std::move(t.b)); tv.push_back(tr.got); }
-          fold(ts, tv, W, 0); o.b = std::move(ts[0]); return o; } }
+      if (b->t == T::Plus || (b->t == T::Minus && !subOff())) {   // a + b + c + …: 항이 넷 이상이면 sum()처럼 둘씩 묶어 더한다(같은 문맥 폭의 덧셈은 묶는 순서와 상관없이 값이 같다, 11.6.1). 일렬로 더하면 값을 고를 때 원소 128개에서 호출당 30초가 걸렸다
+        // 뺄셈이 끼면(a - b + c - d + …) 더하는 항과 빼는 항을 따로 묶어 트리 둘의 차로 둔다(2^W로 나눈 나머지에서 Σ± = Σ더하는 항 - Σ빼는 항). 항마다 부호를 바꿔 한 트리에 넣으면 항의 범위가 전파로 나오지 않는다(DESIGN.md "뺄셈이 낀 긴 식")
+        vector<BX*> ad, ng; plusTerms(b, ad, ng, !subOff());
+        if (ad.size() + ng.size() >= 4) {
+          BV o; Vec pn[2];
+          for (int q = 0; q < 2; q++) {
+            Spill fl;
+            for (BX* e : q ? ng : ad) {
+              // 같은 폭의 sum()은 항들을 이 트리에 그대로 넣는다(`a.sum() - c.sum() - a[3]`: 합의 뿌리를 한 항으로 두면 그 범위가 전파로 나오지 않는다). 나눠 편 합(reduce의 go)은 한 항으로 남는다
+              if (!ng.empty() && e->op == BO::Method && !isSize(e) && *e->name == "sum" && e->ty->bits() && e->ty->w == W && hasRand(e)) { Tr tr(*this); fl.done = false; flatOut = &fl; BV t = reduce(e); o.x = Or(o.x, t.x); if (!fl.done) { fl.ts.push_back(std::move(t.b)); fl.tv.push_back(tr.got); } continue; }
+              Tr tr(*this); BV t = ctx(e, W, S); o.x = Or(o.x, t.x); fl.ts.push_back(std::move(t.b)); fl.tv.push_back(tr.got); }
+            if (fl.ts.empty()) pn[q] = Vec(W, LF); else { fold(fl.ts, fl.tv, W, 0); pn[q] = std::move(fl.ts[0]); } }
+          o.b = ng.empty() ? std::move(pn[0]) : ad.empty() ? negv(pn[1]) : addv(pn[0], notv(pn[1]), LT); return o; } }
       switch (b->t) {
         case T::Plus: case T::Minus: case T::Star: case T::Slash: case T::Percent: case T::And: case T::Or: case T::Xor: case T::Xnor: {
           BV x = ctx(l, W, S), y = ctx(r, W, S), o; o.x = Or(x.x, y.x); o.b.resize(W);

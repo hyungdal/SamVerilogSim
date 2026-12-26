@@ -19,3 +19,4 @@ for s in $(seq 1 8); do run --pair --seed $s --n 100; done
 for s in $(seq 1 8); do run --pair --sb --seed $s --n 100; done
 for s in $(seq 1 8); do run --pair --aff --seed $s --n 100; done
 for s in $(seq 1 8); do run --pair --prod --seed $s --n 100; done
+for s in $(seq 1 8); do run --pair --sub --seed $s --n 100; done
