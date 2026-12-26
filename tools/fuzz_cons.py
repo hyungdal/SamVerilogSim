@@ -48,6 +48,7 @@ ap.add_argument("--fn", action="store_true", help="난수 인자의 함수 호�
 ap.add_argument("--uq", action="store_true", help="unique인 배열과 그 원소를 모두 더한 합")
 ap.add_argument("--pair", action="store_true", help="한 배열에 걸린 여러 합(자리 조건이 붙은 합과 전체의 합)")
 ap.add_argument("--aff", action="store_true", help="--pair와 함께: 합의 항을 원소의 식(item - 1, 3 * item + 2 등)으로 쓴다")
+ap.add_argument("--prod", action="store_true", help="--pair와 함께: 합 대신 곱(product())을 건다. 풀이기가 마디의 값을 셈으로 굳힌다")
 ap.add_argument("--sb", action="store_true", help="--pair와 함께: 합에 solve-before를 한두 개 붙인다(앞쪽이 합의 값에 걸린 변수·원소 하나·배열 전체인 경우)")
 args = ap.parse_args()
 R = random.Random(args.seed)
@@ -265,6 +266,7 @@ def pair_class(i):   # 한 배열에 걸린 여러 합(nodeFirstMany): 자리 �
     ty, w, sg = R.choice([("bit [1:0]", 2, 0), ("bit [1:0]", 2, 0), ("bit [2:0]", 3, 0), ("bit signed [2:0]", 3, 1), ("logic [1:0]", 2, 0)]); n = R.choice([5, 6, 6] if w == 2 else [4, 4, 5])
     lo = -(1 << (w - 1)) if sg else 0; hi = lo + (1 << w) - 1; k1 = R.randrange(-3, 12)
     def term():
+        if args.prod: return R.choice(["int'(item)", "int'(item)", "int'(item)", "item", "longint'(item)", "(int'(item) + 1)", "-int'(item)", "(int'(item) - %d)" % R.randrange(1, 3)])   # item: 제 폭에서 잘리는 곱
         if args.aff:   # 항이 원소의 식(풀이기가 원소의 합과 상수로 나눠 편다, DESIGN.md "항이 원소의 식인 합"): 더하고 빼는 상수, 상수 배, 자리마다 다른 상수, 제 폭에서 잘려 도는 것
             x = R.choice(["int'(item)", "int'(item)", "item", "longint'(item)"]); c = R.randrange(1, 4); d = R.randrange(-3, 4)
             return R.choice(["%s - %d" % (x, c), "%s + %d" % (x, c), "%d - %s" % (d, x), "-%s" % x, "%d * %s" % (c, x), "%s * %d - %d" % (x, c, d), "%d + %d * %s" % (d, c, x),
@@ -285,6 +287,11 @@ def pair_class(i):   # 한 배열에 걸린 여러 합(nodeFirstMany): 자리 �
         return "item.index inside {[%d:%d]}" % tuple(sorted(R.sample(range(n), 2)))
     def total():
         k = R.randrange(10); t = term()
+        if args.prod:   # 곱(DESIGN.md "곱의 마디"): 자리 조건이 붙은 곱(빠진 원소는 1), 전체의 곱, 손으로 쓴 곱셈
+            if k < 3: return "(u.product() with (%s ? %s : 1))" % (cond(), t)
+            if k < 7: return "(u.product() with (%s))" % t
+            if k < 9: return "u.product()"
+            return "(%s)" % " * ".join("int'(u[%d])" % j for j in sorted(R.sample(range(n), R.randrange(2, n + 1))))
         if args.aff and k < 3: k = 6
         if k < 5: return "(u.sum() with (%s ? %s : 0))" % (cond(), t)
         if k < 6: return "(u.sum() with (%s ? 0 : %s))" % (cond(), t)
@@ -293,6 +300,10 @@ def pair_class(i):   # 한 배열에 걸린 여러 합(nodeFirstMany): 자리 �
         return "(%s)" % " + ".join("int'(u[%d])" % j for j in sorted(R.sample(range(n), R.randrange(2, n + 1))))
     def rhs():
         k = R.randrange(8); m = R.randrange(1, n + 1)
+        if args.prod and k < 5:   # 원소 몇 개의 곱(풀리기 쉽다)이나 그 둘레의 값
+            v = 1
+            for _ in range(m): v *= R.randrange(lo, hi + 1)
+            return str(v + R.choice([0, 0, 0, 0, 1, -1, R.randrange(-4, 5)]))
         if k < 5: return str(R.choice([m * lo, m * hi, m * lo + 1, m * hi - 1, m * (lo + hi) // 2, m * (lo + hi) // 2, R.randrange(m * lo - 1, m * hi + 2), R.randrange(n * lo - 1, n * hi + 2)]))
         if k < 6: return "k1"
         if k < 7: return "(a + %d)" % R.randrange(n * lo, n * hi)
@@ -385,7 +396,7 @@ def soft_class(i):
     print("  endfunction")
     print("endclass")
 
-print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --uq" if args.uq else " --pair" + (" --aff" if args.aff else "") + (" --sb" if args.sb else "") if args.pair else " --soft" if args.soft else " --fn" if args.fn else ""))
+print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --uq" if args.uq else " --pair" + (" --aff" if args.aff else "") + (" --prod" if args.prod else "") + (" --sb" if args.sb else "") if args.pair else " --soft" if args.soft else " --fn" if args.fn else ""))
 print("int fails = 0, nsat = 0, nunsat = 0, nxonly = 0, nord = 0;")
 if args.fn:
     print("function automatic int f1(int v); return v * 3 - 1; endfunction")

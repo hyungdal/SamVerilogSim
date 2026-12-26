@@ -1,0 +1,9 @@
+product wraps to zero PASS
+zero among the elements PASS
+8-bit product PASS
+WARNING: tests_agent/cons_prod_edge.sv:70: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_prod_edge.sv:71: randomize() failed: the constraints cannot be satisfied together
+two elements and one element PASS
+70-bit product PASS
+terms are expressions PASS
+elements with one value PASS
