@@ -35,8 +35,8 @@ module t;
     one("2d inner index", 0, 0); one("2d outer index", 1, 0); one("2d in range", 2, 1); chk("2d value", c.y == 12);
     one("index reads out of range", 3, 0); one("index in range", 4, 1); chk("nested value", c.a[2] == 5);
     one("with clause", 5, 0); one("with clause guarded", 6, 1); chk("with value", c.y == 13);
-    one("inside list", 7, 1); one("dist", 9, 1);   // 목록의 값은 ==?로 견주므로 x인 값은 무엇과도 맞는다(11.4.13). logic 원소의 x와 같다(cons_oob_fail이 견준다)
-    one("inside range", 8, 0);
+    one("inside list", 7, 1); chk("inside skips the missing value", c.y inside {0, 50});   // 범위 밖을 읽은 값은 ==?에서도 무엇과도 맞지 않는다. 목록의 나머지 값으로 풀린다
+    one("inside range", 8, 0); one("dist", 9, 1); chk("dist skips the missing value", c.y == 7);
     c.k = 2; one("inside list in range", 7, 1); chk("inside value", c.y inside {0, 2, 50}); one("inside range in range", 8, 1); chk("range value", c.y inside {1, 2}); one("dist in range", 9, 1); chk("dist value", c.y inside {2, 7}); c.k = 3;
     one("array of another object", 10, 0); one("rand array of another object", 11, 0); one("object in range", 12, 1); chk("object value", c.y == 4);
     one("read inside a function", 13, 1); chk("function value", c.y == 20);

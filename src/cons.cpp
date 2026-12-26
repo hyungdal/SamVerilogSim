@@ -843,9 +843,9 @@ struct CS {
         if (!l->ty->bits() || !r->ty->bits()) throw Unsup{b->loc, "a comparison of values that are not integral"};
         u32 cw = std::max(l->ty->w, r->ty->w); bool cs = l->ty->sg && r->ty->sg; BV x = ctx(l, cw, cs), y; Lit o;
         if ((op == T::WildEq || op == T::WildNe) && !hasRand(r)) {   // 오른쪽의 x, z 비트는 비교하지 않는다 (11.4.6)
-          Value v; u32 o0 = gOob; exOf(r, cw, cs)->evv(f, v); /* 범위 밖 원소를 읽은 값은 모든 비트가 x다 */ if (v.k != VK::Int) throw Unsup{b->loc, "a comparison of values that are not integral"}; const u64* q = v.words(); u32 n = nW(v.w); o = LT;
-          for (u32 i = 0; i < cw && v.w && gOob == o0; i++) { u32 j = i < v.w ? i : v.w - 1; bool in = i < v.w || cs; if (in && (q[n + j / 64] >> (j % 64) & 1)) continue; o = And(o, x.b[i] ^ (in && (q[j / 64] >> (j % 64) & 1) ? 0 : 1)); }   // 폭이 모자란 값(빈 배열의 sum 등)은 문맥의 부호대로 늘린다
-          BV res; res.b = {op == T::WildEq ? o : o ^ 1}; res.x = x.x; return res; }
+          Value v; u32 o0 = gOob; exOf(r, cw, cs)->evv(f, v); bool oob = gOob != o0; if (oob) sawX = true; if (v.k != VK::Int) throw Unsup{b->loc, "a comparison of values that are not integral"}; const u64* q = v.words(); u32 n = nW(v.w); o = LT;
+          for (u32 i = 0; i < cw && v.w; i++) { u32 j = i < v.w ? i : v.w - 1; bool in = i < v.w || cs; if (in && (q[n + j / 64] >> (j % 64) & 1)) continue; o = And(o, x.b[i] ^ (in && (q[j / 64] >> (j % 64) & 1) ? 0 : 1)); }   // 폭이 모자란 값(빈 배열의 sum 등)은 문맥의 부호대로 늘린다
+          BV res; res.b = {op == T::WildEq ? o : o ^ 1}; res.x = oob ? LT : x.x; return res; }   // 범위 밖을 읽은 2-state 값은 x여도 무엇과도 맞는 값이 아니다: 견준 결과가 x다(시뮬레이터는 0으로 읽으므로, 맞는다고 하면 푼 답이 제약을 지키지 않는다)
         y = ctx(r, cw, cs);
         switch (op) {
           case T::EqEq: case T::CaseEq: case T::WildEq: o = eqv(x.b, y.b); break; case T::NotEq: case T::CaseNe: case T::WildNe: o = eqv(x.b, y.b) ^ 1; break;

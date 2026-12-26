@@ -67,9 +67,9 @@ loopv = []   # 지금 쓸 수 있는 반복 변수: (이름, 배열, 크기 식)
 
 def index(n):   # 크기 n인 배열의 인덱스. 난수면 범위를 벗어날 수 있다
     k = R.randrange(8)
-    if loopv and k < 3: return loopv[-1][0]
-    if k < 2 and isinstance(n, int): return str(R.randrange(n))
-    if k < 2: e = str(R.randrange(2))
+    if loopv and k < 3: e = loopv[-1][0]   # 다른 배열의 반복 변수일 수 있다(foreach (v[j])의 dy[j]). 범위 밖이면 2-state 원소도 x다
+    elif k < 2 and isinstance(n, int): return str(R.randrange(n))
+    elif k < 2: e = str(R.randrange(2))
     elif k < 5: e = R.choice(["c", "a", "c[0]", "a[1]", "(c & 1)", "(a + c)", "(c - 1)", "(a ^ c)"])
     elif k < 6: e = R.choice(["k2", "(k1 & 1)", "k3"])
     elif isinstance(n, int): return "(c %% %d)" % n
