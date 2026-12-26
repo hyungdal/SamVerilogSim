@@ -1,0 +1,6 @@
+moving state target and offset PASS
+rand_mode on the argument PASS
+constraint_mode on the call PASS
+changing array size PASS
+two objects in turn PASS
+same seed gives the same values PASS

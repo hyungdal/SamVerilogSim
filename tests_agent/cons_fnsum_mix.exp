@@ -1,0 +1,7 @@
+with solve-before PASS
+with a randc argument PASS
+dist on the argument and soft PASS
+two sums over one array PASS
+nested calls PASS
+queue and randomize with PASS
+call added by a derived class PASS

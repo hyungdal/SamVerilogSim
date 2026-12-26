@@ -1,0 +1,9 @@
+solvable at first PASS
+WARNING: tests_agent/cons_fnsum_fail.sv:21: randomize() failed: the constraints cannot be satisfied together
+sum that cannot be reached PASS
+WARNING: tests_agent/cons_fnsum_fail.sv:23: randomize() failed: the constraints cannot be satisfied together
+function value never fits PASS
+solvable again PASS
+WARNING: tests_agent/cons_fnsum_fail.sv:27: randomize() failed: the constraints cannot be satisfied together
+contradiction in randomize with PASS
+only one argument value works PASS

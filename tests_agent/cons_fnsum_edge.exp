@@ -1,0 +1,8 @@
+smallest and largest sums PASS
+range that does not start at 0 PASS
+31, 32 and 33 terms PASS
+argument with a single value PASS
+signed range across 0 PASS
+sum that wraps PASS
+open sum value PASS
+argument outside the sum PASS
