@@ -1,0 +1,10 @@
+order between elements PASS
+open sum PASS
+random target with solve-before PASS
+soft and dist PASS
+random condition picks the sign PASS
+target from a function call PASS
+member of an object array PASS
+randomize() with PASS
+WARNING: tests_agent/cons_alt_mix.sv:53: randomize() failed: the constraints cannot be satisfied together
+plain sum over the same array PASS

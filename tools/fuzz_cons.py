@@ -24,7 +24,7 @@ randomize()가 0을 돌려주는 것은 맞는 동작이고 "xonly"로 센다. �
 --pair: 한 배열 u(2~3비트 원소 4~6개)에 합을 둘이나 셋 건다(풀이기가 자리가 맞는 트리를 함께 내려가는 꼴, DESIGN.md "한 배열에 걸린 여러 합").
 합은 `u.sum() with (item.index 조건 ? 항 : 0)`(앞쪽·뒤쪽·짝수 자리·한 자리, 거꾸로 쓴 조건, int'·longint'·제 폭 그대로·가중치가 붙은 항), 전체의 합, 손으로 쓴 덧셈이고
 상수나 난수 a와 견준다. 원소의 범위와 빈 곳, 원소 사이의 제약을 가끔 더한다. 작은 합도 그 길로 보내는 검증용 빌드(-DCONS_NODE_MIN=2 -DCONS_PREP_MIN=2)로 돌려야 뜻이 있다. --depth는 쓰지 않는다.
-`--pair --aff`는 합의 항을 원소의 식으로 쓴다(`item - 1`, `3 - item`, `2 * item + 1`, `item - item.index` 등. 풀이기가 원소의 합과 상수로 나눠 펴는 꼴, DESIGN.md "항이 원소의 식인 합").
+`--pair --aff`는 합의 항을 원소의 식으로 쓴다(`item - 1`, `3 - item`, `2 * item + 1`, `item - item.index`, 두 갈래가 모두 원소의 식인 `c ? item : -item` 등. 풀이기가 원소의 합과 상수로 나눠 펴는 꼴, DESIGN.md "항이 원소의 식인 합").
 `--pair --sub`는 합 대신 뺄셈이 낀 긴 식을 건다(`u[0] - u[1] + u[2] - …`, 괄호 안의 뺄셈, 단항 -, 제 폭에서 잘려 도는 차. 풀이기가 더하는 항과 빼는 항의 트리 둘로 묶는 꼴, DESIGN.md "뺄셈이 낀 긴 식").
 `--pair --sb`는 클래스마다 `solve x before y`를 한두 개 더한다(x, y는 a, c, 배열 u 전체나 원소 둘 가운데서. 순환은 만들지 않는다). 순서는 해의 집합을 바꾸지 않으므로 검사는 같다.
 
@@ -294,6 +294,8 @@ def pair_class(i):   # 한 배열에 걸린 여러 합(nodeFirstMany): 자리 �
             if k < 7: return "(u.product() with (%s))" % t
             if k < 9: return "u.product()"
             return "(%s)" % " * ".join("int'(u[%d])" % j for j in sorted(R.sample(range(n), R.randrange(2, n + 1))))
+        if args.aff and k < 2:   # 조건의 두 갈래가 모두 원소의 식(갈래마다 원소가 겹치지 않는다. 풀이기는 계수가 같은 갈래를 한 트리로 모은다)
+            return "(u.sum() with (%s ? %s : %s))" % (cond(), t, term() if k else "(%s ? %s : %s)" % (cond(), term(), term()))
         if args.aff and k < 3: k = 6
         if args.sub and k < 8:   # 뺄셈이 낀 긴 식(DESIGN.md "뺄셈이 낀 긴 식"): 더하고 빼는 항이 넷 이상, 괄호 안의 뺄셈, 단항 -, 제 폭에서 잘려 도는 항, 합·상수·난수 a가 낀 것
             def leaf():

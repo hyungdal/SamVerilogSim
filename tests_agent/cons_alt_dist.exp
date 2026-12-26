@@ -1,0 +1,5 @@
+odd minus even: every position near the mean PASS
+two branches in one tree: every position near the mean PASS
+three branches: every position near the mean PASS
+half under the sum, half free PASS
+two open elements in one branch: every pair PASS

@@ -1,0 +1,6 @@
+odd plus, even minus PASS
+item + 1 then item - 1 PASS
+three branches PASS
+3 - item then 2 * item PASS
+minus over both branches, one of them doubled PASS
+branches plus a constant per position PASS

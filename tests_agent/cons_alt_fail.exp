@@ -1,0 +1,20 @@
+WARNING: tests_agent/cons_alt_fail.sv:33: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_alt_fail.sv:33: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_alt_fail.sv:33: randomize() failed: the constraints cannot be satisfied together
+target out of reach PASS
+WARNING: tests_agent/cons_alt_fail.sv:37: randomize() failed: the constraint at tests_agent/cons_alt_fail.sv:9 cannot be satisfied
+WARNING: tests_agent/cons_alt_fail.sv:37: randomize() failed: the constraint at tests_agent/cons_alt_fail.sv:9 cannot be satisfied
+parity does not match PASS
+WARNING: tests_agent/cons_alt_fail.sv:39: randomize() failed: the constraints cannot be satisfied together
+conflict with another constraint PASS
+WARNING: tests_agent/cons_alt_fail.sv:42: randomize() failed: the constraint at tests_agent/cons_alt_fail.sv:11 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_alt_fail.sv:42: randomize() failed: the constraint at tests_agent/cons_alt_fail.sv:11 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_alt_fail.sv:43: randomize() failed: the constraint at tests_agent/cons_alt_fail.sv:12 cannot be satisfied (an expression has x or z bits)
+x in the condition and in a branch PASS
+WARNING: tests_agent/cons_alt_fail.sv:45: randomize() failed: the constraints cannot be satisfied together
+branches that share elements PASS
+WARNING: tests_agent/cons_alt_fail.sv:47: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_alt_fail.sv:47: randomize() failed: the constraints cannot be satisfied together
+random condition PASS
+WARNING: tests_agent/cons_alt_fail.sv:49: randomize() failed: the constraints cannot be satisfied together
+a branch that reads another element PASS

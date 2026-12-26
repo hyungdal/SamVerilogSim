@@ -765,24 +765,37 @@ struct CS {
         each(m, [&](size_t i) { if (hasRand(e->k[0])) return !(ok = false); B3 c = cond(e->k[0]); if (c.t == LT && c.f == LF) yes[i] = 1; else if (c.t == LF && c.f == LT) no[i] = 1; else return !(ok = false); return false; });
         return ok; };
       bool arith = false;   // 더하기·빼기·상수 배가 하나라도 있는가(없으면 전과 같은 꼴이라 그대로 둔다)
-      std::function<int(BX*, const Mask&)> nrand = [&](BX* e, const Mask& m) -> int {   // 난수가 든 잎의 수
-        if (none(m)) return 0;
-        if (pm(e)) { arith = true; return nrand(e->k[0], m) + nrand(e->k[1], m); } if (un(e)) { arith = true; return nrand(e->k[0], m); }
-        Vec c; if (int q = mulK(e, m, c); q >= 0) { arith = true; return nrand(e->k[q], m); }
-        Mask y, o; if (pick(e, m, y, o)) return nrand(e->k[1], y) + nrand(e->k[2], o);
-        bool h = false; each(m, [&](size_t) { return h = hasRand(e); }); return h ? 1 : 0; };
-      std::function<Vec(BX*, const Mask&)> go = [&](BX* e, const Mask& m) -> Vec {
-        if (none(m)) return Vec(W, LF);
-        if (pm(e)) { Vec a = go(e->k[0], m), c = go(e->k[1], m); return e->t == T::Plus ? addv(a, c, LF) : addv(a, notv(c), LT); }
-        if (un(e)) { Vec a = go(e->k[0], m); return e->t == T::Minus ? negv(a) : a; }
-        Vec c; if (int q = mulK(e, m, c); q >= 0) return mulv(go(e->k[q], m), c);
-        Mask y, o; if (pick(e, m, y, o)) { Vec a = go(e->k[1], y), d = go(e->k[2], o); return addv(a, d, LF); }
+      vector<int> cnt(n, 0);   // 원소마다 그 원소를 더하는 난수가 든 잎의 수. 갈래가 다른 잎은 원소가 겹치지 않는다(`item.index % 2 ? item : -item`)
+      std::function<void(BX*, const Mask&)> nrand = [&](BX* e, const Mask& m) {
+        if (none(m)) return;
+        if (pm(e)) { arith = true; nrand(e->k[0], m); nrand(e->k[1], m); return; } if (un(e)) { arith = true; nrand(e->k[0], m); return; }
+        Vec c; if (int q = mulK(e, m, c); q >= 0) { arith = true; nrand(e->k[q], m); return; }
+        Mask y, o; if (pick(e, m, y, o)) { nrand(e->k[1], y); nrand(e->k[2], o); return; }
+        each(m, [&](size_t i) { if (hasRand(e)) cnt[i]++; return false; }); };
+      // 계수를 위에서 내려보내며 편다: 잎의 항은 같은 계수끼리 한 트리에 모으고(`item.index % 4 == 0 ? item : item.index % 4 == 1 ? -item : item + 1`은 트리 둘: 계수 1과 -1), 상수는 K에 더한다. 결과는 Σ 계수·뿌리 + K
+      struct Grp { Vec c; vector<Vec> ls; vector<vector<const SolveVar*>> lv; }; vector<Grp> gs; Vec K(W, LF);
+      std::function<void(BX*, const Mask&, const Vec&)> go = [&](BX* e, const Mask& m, const Vec& c) {
+        if (none(m)) return;
+        if (pm(e)) { go(e->k[0], m, c); go(e->k[1], m, e->t == T::Plus ? c : negv(c)); return; }
+        if (un(e)) { go(e->k[0], m, e->t == T::Minus ? negv(c) : c); return; }
+        Vec k; if (int q = mulK(e, m, k); q >= 0) { go(e->k[q], m, mulv(c, k)); return; }
+        Mask y, o; if (pick(e, m, y, o)) { go(e->k[1], y, c); go(e->k[2], o, c); return; }
         vector<Vec> ls(n, Vec(W, LF)); vector<vector<const SolveVar*>> lv(n); bool open = false;
         each(m, [&](size_t i) { Tr tr(*this); BV t = ctx(e, W, S); r.x = Or(r.x, t.x); open = open || !isK(t.b); ls[i] = std::move(t.b); lv[i] = tr.got; return false; });
-        if (open) { fold(ls, lv, W, 0); return ls[0]; }
-        Vec a(W, LF); for (const Vec& t : ls) a = addv(a, t, LF); return a; };   // 상수뿐인 잎: 트리를 만들지 않는다
+        if (!open) { Vec a(W, LF); for (const Vec& t : ls) a = addv(a, t, LF); K = addv(K, mulv(a, c), LF); return; }   // 상수뿐인 잎: 트리를 만들지 않는다
+        Grp* g = nullptr; for (Grp& h : gs) if (h.c == c) g = &h;
+        if (!g) { gs.push_back({c, vector<Vec>(n, Vec(W, LF)), vector<vector<const SolveVar*>>(n)}); g = &gs.back(); }
+        for (size_t i = 0; i < n; i++) if (m[i]) { g->ls[i] = g->ls[i] == Vec(W, LF) ? std::move(ls[i]) : addv(g->ls[i], ls[i], LF); g->lv[i].insert(g->lv[i].end(), lv[i].begin(), lv[i].end()); } };
       const Mask all(n, 1);
-      if (n && nrand(wi->e, all) == 1 && arith) { r.b = go(wi->e, all); return r; } }
+      if (n) nrand(wi->e, all);
+      if (n && arith && *std::max_element(cnt.begin(), cnt.end()) == 1) {
+        Vec one(W, LF); one[0] = LT; const Vec mone(W, LT); go(wi->e, all, one); bool first = true;
+        for (Grp& g : gs) {
+          fold(g.ls, g.lv, W, 0); const Vec& p = g.ls[0];
+          if (first) r.b = g.c == one ? p : g.c == mone ? negv(p) : mulv(p, g.c);
+          else r.b = g.c == one ? addv(r.b, p, LF) : g.c == mone ? addv(r.b, notv(p), LT) : addv(r.b, mulv(p, g.c), LF);
+          first = false; }
+        r.b = first ? K : K == Vec(W, LF) ? r.b : addv(r.b, K, LF); return r; } }
     eachEl(arr->ty, av->g, term);
     if (flat && kind == 0) { flat->done = true; for (size_t i = 0; i < ts.size(); i++) { flat->ts.push_back(std::move(ts[i])); flat->tv.push_back(std::move(tv[i])); } return r; }   // 항을 긴 식의 트리에 넘긴다(r에는 x만 담는다)
     fold(ts, tv, W, kind);
