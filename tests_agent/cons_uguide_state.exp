@@ -1,0 +1,6 @@
+moving target PASS
+constraint_mode PASS
+rand_mode PASS
+two objects PASS
+array size PASS
+same seed, same answer PASS

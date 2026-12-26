@@ -1,0 +1,11 @@
+WARNING: tests_agent/cons_uguide_fail.sv:19: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_uguide_fail.sv:20: randomize() failed: the constraints cannot be satisfied together
+below the smallest sum, above the largest PASS
+WARNING: tests_agent/cons_uguide_fail.sv:23: randomize() failed: the constraints cannot be satisfied together
+out of reach because of the element range PASS
+WARNING: tests_agent/cons_uguide_fail.sv:27: randomize() failed: the constraints cannot be satisfied together
+out of reach because of a pinned element PASS
+WARNING: tests_agent/cons_uguide_fail.sv:31: randomize() failed: the constraints cannot be satisfied together
+two elements pinned to one value PASS
+WARNING: tests_agent/cons_uguide_fail.sv:35: randomize() failed: the constraints cannot be satisfied together
+x in the target, then recovery PASS

@@ -1,0 +1,9 @@
+smallest sum PASS
+smallest sum + 1 PASS
+largest sum PASS
+largest sum - 1 PASS
+permutation PASS
+range, low end PASS
+range, high end PASS
+range, exact ends PASS
+wrapping sum PASS
