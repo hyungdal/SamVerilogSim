@@ -1,0 +1,20 @@
+WARNING: tests_agent/cons_aff_edge.sv:48: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_aff_edge.sv:48: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_aff_edge.sv:48: randomize() failed: the constraint at tests_agent/cons_aff_edge.sv:5 cannot be satisfied
+smallest and largest sums PASS
+31, 32 and 33 terms PASS
+expression that wraps in 8 bits PASS
+WARNING: tests_agent/cons_aff_edge.sv:56: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_aff_edge.sv:56: randomize() failed: the constraints cannot be satisfied together
+zero-extended element PASS
+WARNING: tests_agent/cons_aff_edge.sv:60: randomize() failed: the constraint at tests_agent/cons_aff_edge.sv:25 cannot be satisfied
+longint expression PASS
+WARNING: tests_agent/cons_aff_edge.sv:62: randomize() failed: the constraint at tests_agent/cons_aff_edge.sv:30 cannot be satisfied
+WARNING: tests_agent/cons_aff_edge.sv:63: randomize() failed: the constraint at tests_agent/cons_aff_edge.sv:30 cannot be satisfied
+WARNING: tests_agent/cons_aff_edge.sv:64: randomize() failed: the constraint at tests_agent/cons_aff_edge.sv:30 cannot be satisfied
+coefficient 0, -2 and 4 PASS
+WARNING: tests_agent/cons_aff_edge.sv:66: randomize() failed: the constraint at tests_agent/cons_aff_edge.sv:35 cannot be satisfied
+nested expression PASS
+WARNING: tests_agent/cons_aff_edge.sv:68: randomize() failed: the constraint at tests_agent/cons_aff_edge.sv:40 cannot be satisfied
+WARNING: tests_agent/cons_aff_edge.sv:69: randomize() failed: the constraints cannot be satisfied together
+queue of size 0, 1 and 3 PASS

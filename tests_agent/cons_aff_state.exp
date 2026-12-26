@@ -1,0 +1,11 @@
+target changes PASS
+added constant changes PASS
+WARNING: tests_agent/cons_aff_state.sv:24: randomize() failed: the constraint at tests_agent/cons_aff_state.sv:6 cannot be satisfied
+coefficient changes PASS
+WARNING: tests_agent/cons_aff_state.sv:33: randomize() failed: the constraint at tests_agent/cons_aff_state.sv:6 cannot be satisfied
+rand_mode changes PASS
+WARNING: tests_agent/cons_aff_state.sv:37: randomize() failed: the constraints cannot be satisfied together
+constraint_mode changes PASS
+WARNING: tests_agent/cons_aff_state.sv:44: randomize() failed: the constraints cannot be satisfied together
+range changes PASS
+queue size changes PASS

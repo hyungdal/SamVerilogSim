@@ -24,6 +24,7 @@ randomize()가 0을 돌려주는 것은 맞는 동작이고 "xonly"로 센다. �
 --pair: 한 배열 u(2~3비트 원소 4~6개)에 합을 둘이나 셋 건다(풀이기가 자리가 맞는 트리를 함께 내려가는 꼴, DESIGN.md "한 배열에 걸린 여러 합").
 합은 `u.sum() with (item.index 조건 ? 항 : 0)`(앞쪽·뒤쪽·짝수 자리·한 자리, 거꾸로 쓴 조건, int'·longint'·제 폭 그대로·가중치가 붙은 항), 전체의 합, 손으로 쓴 덧셈이고
 상수나 난수 a와 견준다. 원소의 범위와 빈 곳, 원소 사이의 제약을 가끔 더한다. 작은 합도 그 길로 보내는 검증용 빌드(-DCONS_NODE_MIN=2 -DCONS_PREP_MIN=2)로 돌려야 뜻이 있다. --depth는 쓰지 않는다.
+`--pair --aff`는 합의 항을 원소의 식으로 쓴다(`item - 1`, `3 - item`, `2 * item + 1`, `item - item.index` 등. 풀이기가 원소의 합과 상수로 나눠 펴는 꼴, DESIGN.md "항이 원소의 식인 합").
 `--pair --sb`는 클래스마다 `solve x before y`를 한두 개 더한다(x, y는 a, c, 배열 u 전체나 원소 둘 가운데서. 순환은 만들지 않는다). 순서는 해의 집합을 바꾸지 않으므로 검사는 같다.
 
 --soft: soft와 순서를 본다(18.5.14, 18.5.4, 18.5.10). 클래스마다 꼭 지킬 제약 하나에 soft 제약 1~3개(뒤의 것이 우선순위가 높고,
@@ -46,6 +47,7 @@ ap.add_argument("--soft", action="store_true", help="soft와 disable soft, dist,
 ap.add_argument("--fn", action="store_true", help="난수 인자의 함수 호출")
 ap.add_argument("--uq", action="store_true", help="unique인 배열과 그 원소를 모두 더한 합")
 ap.add_argument("--pair", action="store_true", help="한 배열에 걸린 여러 합(자리 조건이 붙은 합과 전체의 합)")
+ap.add_argument("--aff", action="store_true", help="--pair와 함께: 합의 항을 원소의 식(item - 1, 3 * item + 2 등)으로 쓴다")
 ap.add_argument("--sb", action="store_true", help="--pair와 함께: 합에 solve-before를 한두 개 붙인다(앞쪽이 합의 값에 걸린 변수·원소 하나·배열 전체인 경우)")
 args = ap.parse_args()
 R = random.Random(args.seed)
@@ -263,6 +265,10 @@ def pair_class(i):   # 한 배열에 걸린 여러 합(nodeFirstMany): 자리 �
     ty, w, sg = R.choice([("bit [1:0]", 2, 0), ("bit [1:0]", 2, 0), ("bit [2:0]", 3, 0), ("bit signed [2:0]", 3, 1), ("logic [1:0]", 2, 0)]); n = R.choice([5, 6, 6] if w == 2 else [4, 4, 5])
     lo = -(1 << (w - 1)) if sg else 0; hi = lo + (1 << w) - 1; k1 = R.randrange(-3, 12)
     def term():
+        if args.aff:   # 항이 원소의 식(풀이기가 원소의 합과 상수로 나눠 편다, DESIGN.md "항이 원소의 식인 합"): 더하고 빼는 상수, 상수 배, 자리마다 다른 상수, 제 폭에서 잘려 도는 것
+            x = R.choice(["int'(item)", "int'(item)", "item", "longint'(item)"]); c = R.randrange(1, 4); d = R.randrange(-3, 4)
+            return R.choice(["%s - %d" % (x, c), "%s + %d" % (x, c), "%d - %s" % (d, x), "-%s" % x, "%d * %s" % (c, x), "%s * %d - %d" % (x, c, d), "%d + %d * %s" % (d, c, x),
+                             "%s - item.index" % x, "(%s + 1) * %d" % (x, c), "-(%s - %d) + k1" % (x, d), "%s - %d'd1" % (x, w), "%s * %d'sd%d" % (x, w, R.randrange(1 << (w - 1)))])
         k = R.randrange(10)
         if k < 5: return "int'(item)"
         if k < 6: return "longint'(item)"
@@ -279,6 +285,7 @@ def pair_class(i):   # 한 배열에 걸린 여러 합(nodeFirstMany): 자리 �
         return "item.index inside {[%d:%d]}" % tuple(sorted(R.sample(range(n), 2)))
     def total():
         k = R.randrange(10); t = term()
+        if args.aff and k < 3: k = 6
         if k < 5: return "(u.sum() with (%s ? %s : 0))" % (cond(), t)
         if k < 6: return "(u.sum() with (%s ? 0 : %s))" % (cond(), t)
         if k < 8: return "(u.sum() with (%s))" % t
@@ -378,7 +385,7 @@ def soft_class(i):
     print("  endfunction")
     print("endclass")
 
-print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --uq" if args.uq else " --pair" + (" --sb" if args.sb else "") if args.pair else " --soft" if args.soft else " --fn" if args.fn else ""))
+print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --uq" if args.uq else " --pair" + (" --aff" if args.aff else "") + (" --sb" if args.sb else "") if args.pair else " --soft" if args.soft else " --fn" if args.fn else ""))
 print("int fails = 0, nsat = 0, nunsat = 0, nxonly = 0, nord = 0;")
 if args.fn:
     print("function automatic int f1(int v); return v * 3 - 1; endfunction")

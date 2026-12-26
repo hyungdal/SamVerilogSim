@@ -313,6 +313,7 @@ struct CS {
   // 미뤄 만드는 합(lateSums): 항의 맨 윗자리가 열려 있는 큰 합은 펼 때 결과 자리(P)만 두고, 절을 다 넣은 뒤 항의 범위를 보고 덧셈 트리를 값의 범위만큼 좁게 만든다
   struct Late { size_t sum; vector<vector<const SolveVar*>> tv; double pbase; }; vector<Late> lates;   // sum: sums의 자리(base, n, W, root는 거기에 있다)
   static bool narrowOff() { static const bool v = getenv("VSIM_CONS_NONARROW") != nullptr; return v; }   // 검증용: 합을 미루지 않고 전처럼 펼 때 온 폭으로 만든다
+  static bool affOff() { static const bool v = getenv("VSIM_CONS_NOAFF") != nullptr; return v; }   // 검증용: sum() with (item ± 상수)를 원소의 합으로 바꿔 펴지 않는다(전처럼 항마다 그 식)
   static bool wrapOff() { static const bool v = getenv("VSIM_CONS_NOWRAP") != nullptr; return v; }   // 검증용: 폭에서 잘려 도는 합을 넓은 트리로 만들지 않는다(전처럼 온 폭의 트리)
   std::unordered_map<int, u32> nwrap;   // 넓게 만든 합(잘려 도는 합)의 뿌리 마디 -> 결과의 폭. 뿌리의 아랫자리만 결과에 이어져 있고 윗자리는 넘친 횟수다
   static u32 swOf(NIv v) { u32 w = 1; while (w < 127 && (v.lo < -((I128)1 << (w - 1)) || v.hi >= ((I128)1 << (w - 1)))) w++; return w; }   // 구간이 들어가는 가장 좁은 부호 있는 폭
@@ -737,6 +738,44 @@ struct CS {
       Tr tr(*this);
       BV t; if (wi) { keep.set(el, std::move(idx), arr->ty->el->w); t = ext(any(wi->e), W, wi->e->ty->sg); } else t = bvAt(el, 0, W);
       r.x = Or(r.x, t.x); ts.push_back(std::move(t.b)); tv.push_back(tr.got); return false; };
+    if (kind == 0 && wi && wi->e->ty->w == W && !affOff()) {
+      // 항이 원소의 식인 합(DESIGN.md "항이 원소의 식인 합"): `item - 1`, `3 * item + k`처럼 with 식이 난수가 든 부분식 하나에 난수 없는 값을 더하고 빼거나 원소마다 같은 상수를 곱한 꼴이면
+      // Σ(c·x + k) = c·Σx + Σk(같은 폭 W에서 잘려 도는 것까지 같다)로 편다. 항마다 덧셈·곱셈 회로를 두면 항의 범위가 전파로 나오지 않아 마디 먼저 굳히기를 못 쓴다
+      const bool S = wi->e->ty->sg; typedef vector<char> Mask;   // Mask: 그 부분식을 더할 원소(상수 조건의 `? :`가 가른다). 빠진 원소는 0을 더한 것으로 둔다: 항의 자리가 다른 합과 맞는다(bundle)
+      size_t n = 0; eachEl(arr->ty, av->g, [&](Value*, Value) { n++; return false; });
+      auto each = [&](const Mask& m, auto&& fn) { size_t i = 0; eachEl(arr->ty, av->g, [&](Value* el, Value idx) { if (!m[i++]) return false; keep.set(el, std::move(idx), arr->ty->el->w); return fn(i - 1); }); };
+      auto none = [](const Mask& m) { for (char c : m) if (c) return false; return true; };
+      auto rnd = [&](BX* e) { return e->op != BO::Unbased && hasRand(e); };
+      auto pm = [](BX* e) { return e->op == BO::Bin && (e->t == T::Plus || e->t == T::Minus) && e->k[0]->ty->bits() && e->k[1]->ty->bits(); };
+      auto un = [](BX* e) { return e->op == BO::Un && (e->t == T::Plus || e->t == T::Minus) && e->k[0]->ty->bits(); };
+      auto kOf = [&](BX* e, const Mask& m, Vec& c) {   // e가 어느 원소에서나 같은(x, z 없는) 상수인가
+        bool ok = true, got = false; each(m, [&](size_t) { if (rnd(e)) return !(ok = false); BV t = ctx(e, W, S); if (t.x != LF || (got && t.b != c)) return !(ok = false); c = std::move(t.b); got = true; return false; });
+        return ok && got; };
+      auto mulK = [&](BX* e, const Mask& m, Vec& c) { if (e->op != BO::Bin || e->t != T::Star || !e->k[0]->ty->bits() || !e->k[1]->ty->bits()) return -1; for (int q = 0; q < 2; q++) if (kOf(e->k[q], m, c)) return 1 - q; return -1; };   // 상수가 아닌 쪽
+      auto pick = [&](BX* e, const Mask& m, Mask& yes, Mask& no) {   // 조건이 난수 없이 참이나 거짓으로 정해지는 `? :`: 원소를 두 갈래로 나눈다
+        if (e->op != BO::Cond || !e->k[1]->ty->bits() || !e->k[2]->ty->bits()) return false;
+        bool ok = true; yes.assign(n, 0); no.assign(n, 0);
+        each(m, [&](size_t i) { if (rnd(e->k[0])) return !(ok = false); B3 c = cond(e->k[0]); if (c.t == LT && c.f == LF) yes[i] = 1; else if (c.t == LF && c.f == LT) no[i] = 1; else return !(ok = false); return false; });
+        return ok; };
+      bool arith = false;   // 더하기·빼기·상수 배가 하나라도 있는가(없으면 전과 같은 꼴이라 그대로 둔다)
+      std::function<int(BX*, const Mask&)> nrand = [&](BX* e, const Mask& m) -> int {   // 난수가 든 잎의 수
+        if (none(m)) return 0;
+        if (pm(e)) { arith = true; return nrand(e->k[0], m) + nrand(e->k[1], m); } if (un(e)) { arith = true; return nrand(e->k[0], m); }
+        Vec c; if (int q = mulK(e, m, c); q >= 0) { arith = true; return nrand(e->k[q], m); }
+        Mask y, o; if (pick(e, m, y, o)) return nrand(e->k[1], y) + nrand(e->k[2], o);
+        bool h = false; each(m, [&](size_t) { return h = rnd(e); }); return h ? 1 : 0; };
+      std::function<Vec(BX*, const Mask&)> go = [&](BX* e, const Mask& m) -> Vec {
+        if (none(m)) return Vec(W, LF);
+        if (pm(e)) { Vec a = go(e->k[0], m), c = go(e->k[1], m); return e->t == T::Plus ? addv(a, c, LF) : addv(a, notv(c), LT); }
+        if (un(e)) { Vec a = go(e->k[0], m); return e->t == T::Minus ? negv(a) : a; }
+        Vec c; if (int q = mulK(e, m, c); q >= 0) return mulv(go(e->k[q], m), c);
+        Mask y, o; if (pick(e, m, y, o)) { Vec a = go(e->k[1], y), d = go(e->k[2], o); return addv(a, d, LF); }
+        vector<Vec> ls(n, Vec(W, LF)); vector<vector<const SolveVar*>> lv(n); bool open = false;
+        each(m, [&](size_t i) { Tr tr(*this); BV t = ctx(e, W, S); r.x = Or(r.x, t.x); for (Lit l : t.b) open = open || l > 1; ls[i] = std::move(t.b); lv[i] = tr.got; return false; });
+        if (open) { fold(ls, lv, W, 0); return ls[0]; }
+        Vec a(W, LF); for (const Vec& t : ls) a = addv(a, t, LF); return a; };   // 상수뿐인 잎: 트리를 만들지 않는다
+      const Mask all(n, 1);
+      if (n && nrand(wi->e, all) == 1 && arith) { r.b = go(wi->e, all); return r; } }
     eachEl(arr->ty, av->g, term);
     fold(ts, tv, W, kind);
     if (!ts.empty()) r.b = std::move(ts[0]);

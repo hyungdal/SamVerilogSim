@@ -1,0 +1,23 @@
+WARNING: tests_agent/cons_aff_fail.sv:33: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_aff_fail.sv:33: randomize() failed: the constraints cannot be satisfied together
+remainder does not match PASS
+WARNING: tests_agent/cons_aff_fail.sv:35: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_aff_fail.sv:35: randomize() failed: the constraints cannot be satisfied together
+target out of range PASS
+WARNING: tests_agent/cons_aff_fail.sv:38: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_aff_fail.sv:39: randomize() failed: the constraints cannot be satisfied together
+conflict with another constraint PASS
+WARNING: tests_agent/cons_aff_fail.sv:41: randomize() failed: the constraint at tests_agent/cons_aff_fail.sv:11 cannot be satisfied (an expression has x or z bits)
+WARNING: tests_agent/cons_aff_fail.sv:41: randomize() failed: the constraint at tests_agent/cons_aff_fail.sv:11 cannot be satisfied (an expression has x or z bits)
+x in the constant PASS
+WARNING: tests_agent/cons_aff_fail.sv:43: randomize() failed: the constraints cannot be satisfied together
+two random parts PASS
+WARNING: tests_agent/cons_aff_fail.sv:45: randomize() failed: the constraints cannot be satisfied together
+coefficient that differs per element PASS
+WARNING: tests_agent/cons_aff_fail.sv:47: randomize() failed: the constraints cannot be satisfied together
+both branches random PASS
+WARNING: tests_agent/cons_aff_fail.sv:49: randomize() failed: the constraints cannot be satisfied together
+random condition PASS
+division and shift PASS
+WARNING: tests_agent/cons_aff_fail.sv:53: randomize() failed: the constraints cannot be satisfied together
+another random variable in the expression PASS

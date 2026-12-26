@@ -1,0 +1,6 @@
+item - 1 PASS
+item + 1 PASS
+3 * item PASS
+item * 3 - 1 PASS
+-item PASS
+5 - item PASS

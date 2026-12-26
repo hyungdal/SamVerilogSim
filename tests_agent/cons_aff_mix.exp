@@ -1,0 +1,9 @@
+expression under an index condition PASS
+constant that differs per element PASS
+WARNING: tests_agent/cons_aff_mix.sv:49: randomize() failed: the constraints cannot be satisfied together
+with a plain sum of the same array PASS
+open sums PASS
+solve before PASS
+ordered elements PASS
+member of an object element PASS
+randomize with and a state coefficient PASS
