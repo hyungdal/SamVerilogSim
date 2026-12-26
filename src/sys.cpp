@@ -75,7 +75,7 @@ static int scanRun(ScanSrc& in, const string& fs, const vector<OutA>& out, Frame
   int n = 0; size_t k = 0; bool any = false; auto skip = [&] { int c; while ((c = in.get()) >= 0 && isspace(c)) {} in.unget(c); return c; };
   for (size_t p = 0; p < fs.size(); p++) {
     if (isspace((u8)fs[p])) { skip(); continue; } if (fs[p] != '%') { int c = in.get(); if (c != (u8)fs[p]) { in.unget(c); return c < 0 && !any ? -1 : n; } any = true; continue; }
-    p++; bool sup = false; if (p < fs.size() && fs[p] == '*') { sup = true; p++; } u64 fw = 0; while (p < fs.size() && isdigit((u8)fs[p])) fw = std::min<u64>(fw * 10 + (u64)(fs[p++] - '0'), UINT32_MAX); if (p >= fs.size()) return n; char c = (char)tolower(fs[p]); bool hasW = fw != 0; int w = hasW ? (int)std::min<u64>(fw, INT32_MAX) : INT32_MAX; if (c == '%') { int q = in.get(); if (q != '%') { in.unget(q); return n; } continue; }
+    p++; bool sup = false; if (p < fs.size() && fs[p] == '*') { sup = true; p++; } u64 fw = 0; while (p < fs.size() && isdigit((u8)fs[p])) fw = std::min<u64>(fw * 10 + (u64)(fs[p++] - '0'), UINT32_MAX); if (p >= fs.size()) return n; char c = (char)tolower(fs[p]); int w = fw ? (int)std::min<u64>(fw, INT32_MAX) : INT32_MAX; if (c == '%') { int q = in.get(); if (q != '%') { in.unget(q); return n; } continue; }
     if (c == 'm') { if (!sup && k < out.size()) { storeAs(out[k].l, out[k].t, fr, Value::mkStr(hierName(sc))); k++; n++; } continue; }
     if (c != 'c' && c != 'u' && c != 'z') if (skip() < 0) return any || n ? n : -1; string t; int q; auto take = [&](const char* set) { while (w > 0 && (q = in.get()) >= 0) { if (!strchr(set, q) || !q) { in.unget(q); break; } t += (char)q; w--; } };
     auto put = [&](Value v, bool sg) { any = true; if (sup) return; if (k < out.size()) storeAs(out[k].l, out[k].t, fr, std::move(v), sg); k++; n++; };
@@ -88,13 +88,13 @@ static int scanRun(ScanSrc& in, const string& fs, const vector<OutA>& out, Frame
         double d = strtod(t.c_str(), nullptr); if (c == 't') { double p = std::pow(10.0, tfPrec); d = std::round(d * p) / p; int e = tfUnit - (sc ? sc->unitExp : sim.prec); d = e >= 0 ? d * std::pow(10.0, e) : d / std::pow(10.0, -e); }
         put(Value::mkReal(d), false); break; }
       case 's': { while (w > 0 && (q = in.get()) >= 0) { if (isspace(q)) { in.unget(q); break; } t += (char)q; w--; } if (t.empty()) return n; put(Value::mkStr(t), false); break; }
-      case 'c': { int cnt = hasW ? w : 1; while (cnt-- > 0 && (q = in.get()) >= 0) t += (char)q; if (t.empty()) return any ? n : -1; if (t.size() == 1) put(Value::mkInt(8, (u8)t[0]), false); else put(Value::mkStr(t), false); break; }
+      case 'c': { int cnt = fw ? w : 1; while (cnt-- > 0 && (q = in.get()) >= 0) t += (char)q; if (t.empty()) return any ? n : -1; if (t.size() == 1) put(Value::mkInt(8, (u8)t[0]), false); else put(Value::mkStr(t), false); break; }
       case 'v': { int a = in.get(), b = in.get(), d = in.get(); (void)a; (void)b; put(d == '1' ? Value::mkInt(1, 1) : d == '0' ? Value::mkInt(1, 0) : tolower(d) == 'z' ? Value::mkZ(1) : Value::mkX(1), false); break; }
       case 'u': case 'z': {   // 폭을 주면 그 비트 수를 담는 32비트 묶음만 읽고 나머지는 0으로 채운다
-        bool wide = !hasW; u64 bw = !wide ? fw : k < out.size() && !sup ? out[k].t->w : 32, words = (bw + 31) / 32, got = 0; u32 el = c == 'z' ? 2 : 1; vector<u64> v[2];   // 폭은 u32 끝까지 올 수 있다: 미리 잡지 않고 읽는 만큼만 늘린다
+        u64 bw = fw ? fw : k < out.size() && !sup ? out[k].t->w : 32, words = (bw + 31) / 32, got = 0; u32 el = c == 'z' ? 2 : 1; vector<u64> v[2];   // 폭은 u32 끝까지 올 수 있다: 미리 잡지 않고 읽는 만큼만 늘린다
         for (u64 i = 0; i < words; i++) for (u32 h = 0; h < el; h++) { u32 x = 0; for (int j = 0; j < 4; j++, got++) { q = in.get(); if (q < 0) { if (got) outStr(1, strf("WARNING: %s: %s() only found %llu of %llu bytes needed by %%%c format code.\n", locStr(loc).c_str(), name.c_str(), (unsigned long long)got, (unsigned long long)(words * 4 * el), c)); return n ? n : -1; } x |= (u32)q << (j * 8); } if (i % 2 == 0) v[h].push_back(0); v[h].back() |= (u64)x << (i % 2 * 32); }
         if (words * 32 > UINT32_MAX) { outStr(1, strf("WARNING: %s: %s(): %%%c width %llu is too large; match failed.\n", locStr(loc).c_str(), name.c_str(), c, (unsigned long long)bw)); return n; }
-        u32 rw = (u32)words * 32; v[1].resize(v[0].size()); v[0].insert(v[0].end(), v[1].begin(), v[1].end()); Value r = Value::mkWide(rw, v[0].data()); if (!wide && bw % 32) { u64* d = WTMP((u32)bw); wv::resize(d, (u32)bw, r.words(), r.w, false); r = Value::mkWide((u32)bw, d); } put(std::move(r), false); break; }
+        u32 rw = (u32)words * 32; v[1].resize(v[0].size()); v[0].insert(v[0].end(), v[1].begin(), v[1].end()); Value r = Value::mkWide(rw, v[0].data()); if (fw && bw % 32) { u64* d = WTMP((u32)bw); wv::resize(d, (u32)bw, r.words(), r.w, false); r = Value::mkWide((u32)bw, d); } put(std::move(r), false); break; }
       default: return n; } }
   return n;
 }
