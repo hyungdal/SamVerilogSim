@@ -1,0 +1,6 @@
+open result is even over its values PASS
+its overflow count takes several values PASS
+limited result is even inside the limit PASS
+overflow count spreads around the mean PASS
+two open elements take every combination PASS
+sixteen values in similar numbers PASS

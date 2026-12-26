@@ -1,0 +1,12 @@
+WARNING: tests_agent/cons_wrap_fail.sv:13: randomize() failed: the constraints cannot be satisfied together
+odd target with even elements PASS
+WARNING: tests_agent/cons_wrap_fail.sv:17: randomize() failed: the constraints cannot be satisfied together
+target off the grid of the elements PASS
+WARNING: tests_agent/cons_wrap_fail.sv:21: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_wrap_fail.sv:22: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_wrap_fail.sv:23: randomize() failed: the constraints cannot be satisfied together
+target out of reach even after overflow PASS
+WARNING: tests_agent/cons_wrap_fail.sv:30: randomize() failed: the constraints cannot be satisfied together
+contradiction from randomize() with PASS
+WARNING: tests_agent/cons_wrap_fail.sv:34: randomize() failed: the constraint at tests_agent/cons_wrap_fail.sv:6 cannot be satisfied (an expression has x or z bits)
+x target PASS

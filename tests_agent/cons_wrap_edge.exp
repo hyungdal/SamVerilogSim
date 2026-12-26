@@ -1,0 +1,6 @@
+targets 0, 255 and 128 PASS
+31, 32 and 33 terms PASS
+range sum just inside and just past the width PASS
+target reached only by one overflow PASS
+1-bit and 2-bit widths PASS
+wide tree at and past 64 bits PASS

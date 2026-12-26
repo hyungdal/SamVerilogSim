@@ -1,0 +1,6 @@
+target moves between calls PASS
+range switched on and off PASS
+frozen elements PASS
+array size changes PASS
+two objects in turn PASS
+same seed, same answer PASS

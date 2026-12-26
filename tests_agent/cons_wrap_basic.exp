@@ -1,0 +1,8 @@
+bytes in their own width PASS
+values and the overflow count change PASS
+sum cut to 16 bits PASS
+values change PASS
+zero-extended 4-bit elements PASS
+all sixteen values appear PASS
+signed bytes PASS
+both signs appear PASS
