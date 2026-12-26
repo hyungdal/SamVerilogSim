@@ -1,0 +1,15 @@
+WARNING: tests_agent/cons_hole_state.sv:27: randomize() failed: the constraints cannot be satisfied together
+moving pieces PASS
+WARNING: tests_agent/cons_hole_state.sv:32: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_state.sv:34: randomize() failed: the constraints cannot be satisfied together
+constraint_mode PASS
+WARNING: tests_agent/cons_hole_state.sv:46: randomize() failed: the constraints cannot be satisfied together
+rand_mode PASS
+WARNING: tests_agent/cons_hole_state.sv:54: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_state.sv:54: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_state.sv:54: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_state.sv:54: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_state.sv:54: randomize() failed: the constraints cannot be satisfied together
+array size PASS
+two objects PASS
+same seed PASS

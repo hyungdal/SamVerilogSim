@@ -1,0 +1,17 @@
+WARNING: tests_agent/cons_hole_fail.sv:23: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:24: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:25: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:26: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:27: randomize() failed: the constraints cannot be satisfied together
+off the lattice PASS
+solvable again PASS
+WARNING: tests_agent/cons_hole_fail.sv:38: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:39: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:40: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:41: randomize() failed: the constraints cannot be satisfied together
+in a hole of the sums PASS
+WARNING: tests_agent/cons_hole_fail.sv:50: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:51: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:52: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_hole_fail.sv:56: randomize() failed: the constraints cannot be satisfied together
+with contradictions PASS

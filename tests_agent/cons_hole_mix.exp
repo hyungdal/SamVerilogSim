@@ -1,0 +1,7 @@
+open sum PASS
+sum equals a variable PASS
+per-element sets PASS
+WARNING: tests_agent/cons_hole_mix.sv:68: randomize() failed: the constraints cannot be satisfied together
+multiples of four PASS
+values removed by != PASS
+queue, soft, with PASS
