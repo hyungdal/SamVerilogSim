@@ -1,0 +1,7 @@
+unique and sum PASS
+WARNING: tests_agent/cons_narrow_mix.sv:47: randomize() failed: the constraints cannot be satisfied together
+two sums over one array PASS
+open sums PASS
+queue, soft, dist, with, longint PASS
+WARNING: tests_agent/cons_narrow_mix.sv:70: randomize() failed: the constraints cannot be satisfied together
+long plus chain PASS

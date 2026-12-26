@@ -1,0 +1,21 @@
+WARNING: tests_agent/cons_narrow_fail.sv:22: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_narrow_fail.sv:23: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_narrow_fail.sv:24: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_narrow_fail.sv:25: randomize() failed: the constraints cannot be satisfied together
+target outside the interval PASS
+one step inside PASS
+WARNING: tests_agent/cons_narrow_fail.sv:33: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_narrow_fail.sv:34: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_narrow_fail.sv:35: randomize() failed: the constraints cannot be satisfied together
+contradiction added by with PASS
+WARNING: tests_agent/cons_narrow_fail.sv:41: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_narrow_fail.sv:42: randomize() failed: the constraint at tests_agent/cons_narrow_fail.sv:7 cannot be satisfied
+WARNING: tests_agent/cons_narrow_fail.sv:43: randomize() failed: the constraint at tests_agent/cons_narrow_fail.sv:7 cannot be satisfied
+WARNING: tests_agent/cons_narrow_fail.sv:44: randomize() failed: the constraint at tests_agent/cons_narrow_fail.sv:7 cannot be satisfied
+WARNING: tests_agent/cons_narrow_fail.sv:45: randomize() failed: the constraints cannot be satisfied together
+constants that cannot hold PASS
+WARNING: tests_agent/cons_narrow_fail.sv:54: randomize() failed: the constraint at tests_agent/cons_narrow_fail.sv:54 cannot be satisfied (an expression has x or z bits)
+x target, then solvable PASS
+WARNING: tests_agent/cons_narrow_fail.sv:59: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_narrow_fail.sv:62: randomize() failed: the constraints cannot be satisfied together
+parity PASS

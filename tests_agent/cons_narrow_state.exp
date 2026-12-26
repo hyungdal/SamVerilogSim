@@ -1,0 +1,6 @@
+range moves between calls PASS
+wrapping, off and on PASS
+held elements PASS
+array size changes PASS
+two objects in turn PASS
+same seed, same answer PASS

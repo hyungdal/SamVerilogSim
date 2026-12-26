@@ -1,0 +1,7 @@
+every value of the signed range PASS
+every value of the unsigned range PASS
+every value of the int range PASS
+all pairs across zero PASS
+all pairs below zero PASS
+one-bit range PASS
+spread to both ends PASS
