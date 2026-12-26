@@ -965,7 +965,8 @@ struct CS {
   enum { PrepMin = CONS_PREP_MIN };   // 항이 이보다 적은 합은 그대로 둔다
   void prepAll() {
     nleaf.assign(rnodes.size(), 0); for (size_t i = 0; i < rnodes.size(); i++) for (int c : rnodes[i].kid) nleaf[i] += c < 0 ? 1 : nleaf[(size_t)c];   // 자식 마디가 늘 먼저 만들어진다(fold)
-    for (size_t i = 0; i < rnodes.size(); i++) if (rnodes[i].up < 0 && prepTree((int)i)) nprep.insert((int)i); }
+    for (size_t i = 0; i < rnodes.size(); i++) if (rnodes[i].up < 0 && prepTree((int)i)) nprep.insert((int)i);
+    if (sat.ok && !pairOff()) bundle(); }
   vector<NIv> niv, tiv;   // niv, tiv: 마디와 항의 구간(부호 있는 값)
   NIv ivOf(int c) const { return c < 0 ? tiv[(size_t)(-1 - c)] : niv[(size_t)c]; }   // 가지 c(마디, 음수면 원소)의 구간
   struct NSt { double mu, var; u32 open; };   // 가지 아래 원소들이 저마다 구간에서 고르게 뽑힌다고 볼 때 그 합의 평균과 분산, 구간이 한 점이 아닌(아직 열린) 원소의 수
@@ -1091,7 +1092,7 @@ struct CS {
     if (A > B || !oneGroup(b)) return false;
     nvars.emplace_back(); SolveVar& v = nvars.back(); v.w = W; v.ty = tyBit; v.bits = b;
     int key = sat.group(b[(size_t)f]); vector<int>& scope = scopes[key]; prune(scope);
-    members[key].push_back(&v); whole.erase(key); hard = false; stop = sat.conflicts + (cd ? 2000 : 200); bool ok = false; u64 span = (u64)(B - A);
+    members[key].push_back(&v); whole.erase(key); hard = false; stop = sat.conflicts + (cd || joint ? 2000 : 200); bool ok = false; u64 span = (u64)(B - A);
     for (int t = 0; t < 4 && !hard && !ok; t++) {
       u64 off = 0;
       if (how == Flat) off = std::min<u64>(span, (u64)(rnd01() * ((double)span + 1)));
@@ -1151,30 +1152,142 @@ struct CS {
     const Vec& b = rnodes[(size_t)root].full; if (!anyOpen(b)) return;
     Lit l0 = openLit(root); if (l0 < 0 || !bigScope(l0)) return;
     NIv r = termRange(b), s = niv[(size_t)root]; I128 A = std::max(r.lo, s.lo), B = std::min(r.hi, s.hi); NSt t = nst[(size_t)root];
+    if (auto it = bunOf.find(root); it != bunOf.end()) {   // 묶인 다른 합의 값이 굳어 있으면 그 값 + 차의 구간 안에서 고른다
+      const Bun& U = buns[(size_t)it->second.first]; const size_t k = U.roots.size(), i = (size_t)it->second.second;
+      for (size_t j = 0; j < k; j++) if (j != i && !anyOpen(rnodes[(size_t)U.roots[j]].full)) { const DSt& D = U.d[i * k + j].back(); I128 v = nodeVal(U.roots[j]); A = std::max(A, v + D.lo); B = std::min(B, v + D.hi); } }
     double sd = std::sqrt(t.var), lam = 0;
     if (t.var > 0 && (t.mu < (double)A || t.mu > (double)B)) {
       bool below = t.mu > (double)B; double d = below ? t.mu - (double)B : (double)A - t.mu, edge = below ? (double)(B - s.lo) : (double)(s.hi - A);
       lam = std::max(d / t.var, 1 / sd); if (edge > 0) lam = std::max(lam, std::log1p((double)t.open / edge)); else lam = 1e9; }
     Cand cd; const bool sp = nsparse.count(root) != 0; if (sp) { const NSet& S = nset[(size_t)root]; cd.iv = S.iv; cd.g1 = S.g; cd.r1 = S.iv[0].lo; }
     nodePick(root, A, B, lam > 0 ? Tail : Bell, t.mu, sd, lam, sp ? &cd : nullptr); }
+  // 자리가 맞는 합의 묶음(세션 36): 한 배열에 합이 둘 걸리면(앞 절반의 합과 전체의 합) 두 트리가 원소를 함께 써서, 한 트리의 마디만 굳혀서는 묶음이 갈라지지 않고
+  // 뽑은 값이 다른 트리 때문에 안 되는 것도 전파로 보이지 않는다. 항의 수가 같고 자리마다 항이 같거나 한쪽이 상수인 트리들은 모양이 같으므로(fold가 같은 순서로 묶는다)
+  // 같은 자리의 마디끼리 "X - Y는 한쪽에만 있는 항들의 합"이다. 그 차의 구간과 통계(DSt)를 구해 두고, 트리들을 함께 내려가며 자리마다 모든 트리의 마디를 굳힌다(nodeFirstMany)
+  struct DSt { I128 lo = 0, hi = 0; double mu = 0, var = 0; };
+  struct Bun { vector<int> roots; int cnt = 0; vector<vector<DSt>> d; vector<vector<char>> cst; };   // d[i * k + j][자리]: (i째 트리의 마디) - (j째 트리의 마디). 자리는 뿌리에서 잰 거리(뿌리가 cnt - 1). cst[i][자리]: 그 마디가 처음부터 상수다(알려 주는 것이 없다)
+  vector<Bun> buns; std::unordered_map<int, std::pair<int, int>> bunOf;   // 뿌리 -> (묶음, 그 안의 순서)
+  enum { BunMax = 4 };
+  static bool pairOff() { static const bool v = getenv("VSIM_CONS_NOPAIR") != nullptr; return v; }   // 검증용: 트리를 묶지 않는다(전의 방식)
+  bool constTerm(const Vec& t) const { for (Lit l : t) if (sat.fixed(l) < 0) return false; return true; }
+  DSt leafD(int ca, int cb) const {   // 같은 자리의 두 항 a, b의 차 a - b(같은 항이면 0, 아니면 한쪽이 상수다)
+    if (fullOf(ca) == fullOf(cb)) return {};
+    NIv ia = ivOf(ca), ib = ivOf(cb); NSt sa = stOf(ca), sb = stOf(cb); return {ia.lo - ib.hi, ia.hi - ib.lo, sa.mu - sb.mu, sa.var + sb.var}; }
+  int treeSize(int root) const {   // 트리의 마디가 rnodes에 이어서 놓여 있으면 그 수, 아니면 0
+    int n = 0, lo = root; vector<int> st{root};
+    while (!st.empty()) { int x = st.back(); st.pop_back(); n++; lo = std::min(lo, x); for (int c : rnodes[(size_t)x].kid) if (c >= 0) st.push_back(c); }
+    return root - lo + 1 == n ? n : 0; }
+  // 두 트리의 자리가 맞는가(0: 아니다, 1: 맞지만 함께 쓰는 항이 없다, 2: 함께 쓰는 항이 있다). 맞으면 d에 자리마다 a - b의 구간과 통계를 적는다
+  int aligned(int ra, int rb, int cnt, vector<DSt>& d) {
+    if (rnodes[(size_t)ra].full.size() != rnodes[(size_t)rb].full.size()) return 0;
+    const int ba = ra - cnt + 1, bb = rb - cnt + 1; bool shared = false; d.assign((size_t)cnt, DSt());
+    for (int r = 0; r < cnt; r++) for (int k = 0; k < 2; k++) {
+      const int ca = rnodes[(size_t)(ba + r)].kid[k], cb = rnodes[(size_t)(bb + r)].kid[k]; DSt& o = d[(size_t)r];
+      if ((ca < 0) != (cb < 0)) return 0;
+      if (ca >= 0) { if (ca - ba != cb - bb) return 0; const DSt& q = d[(size_t)(ca - ba)]; o.lo += q.lo; o.hi += q.hi; o.mu += q.mu; o.var += q.var; continue; }
+      const Vec &ta = fullOf(ca), &tb = fullOf(cb); const bool ka = constTerm(ta), kb = constTerm(tb);
+      if (ta == tb) { if (!ka) shared = true; continue; }
+      if (!ka && !kb) return 0;
+      const DSt q = leafD(ca, cb); o.lo += q.lo; o.hi += q.hi; o.mu += q.mu; o.var += q.var; }
+    return shared ? 2 : 1; }
+  // x <= y + c를 견주는 회로(두 쪽의 값이 모두 [lo, hi]에 있다). 그 구간이 들어가는 가장 좁은 부호 있는 폭의 아랫자리만 견준다(prepTree의 "왼쪽 <= 부모 - lo"와 같은 꼴). 폭에 들지 않으면 넣지 않는다
+  void leOff(const Vec& xf, const Vec& yf, I128 c, I128 lo, I128 hi) {
+    const u32 W = (u32)xf.size(); u32 Wm = 1; while (Wm <= W && (lo < -((I128)1 << (Wm - 1)) || hi >= ((I128)1 << (Wm - 1)))) Wm++;
+    if (Wm > W) return;
+    auto low = [&](const Vec& v) { Vec r(v.begin(), v.begin() + Wm); for (Lit& l : r) if (int f = sat.fixed(l); f >= 0) l = f ? LT : LF; return r; };
+    Vec d = low(yf), x = low(xf); Lit cy = LF, lt = LF;   // d = y + c, lt = d < x
+    for (u32 k = 0; k < Wm; k++) { Lit pk = d[k], ck = (u64)c >> k & 1 ? LT : LF; d[k] = Xor(Xor(pk, ck), cy); cy = Maj(pk, ck, cy); Lit a = d[k], b = x[k]; if (k + 1 == Wm) std::swap(a, b); lt = Maj(a ^ 1, b, lt); }
+    sat.add({lt ^ 1}); }
+  void bundle() {   // 준비된 합 가운데 자리가 맞고 항을 함께 쓰는 것끼리 묶는다
+    vector<int> rs(nprep.begin(), nprep.end()); std::sort(rs.begin(), rs.end()); if (rs.size() < 2) return;
+    vector<DSt> d;
+    for (int r : rs) {
+      const int cnt = treeSize(r); if (!cnt) continue; bool put = false;
+      for (size_t b = 0; b < buns.size() && !put; b++) {
+        Bun& B = buns[b]; if (B.cnt != cnt || B.roots.size() >= BunMax) continue;
+        bool all = true, share = false; for (int q : B.roots) { int a = aligned(r, q, cnt, d); if (!a) { all = false; break; } share = share || a == 2; }
+        if (all && share) { B.roots.push_back(r); put = true; } }
+      if (!put) { buns.emplace_back(); buns.back().roots.push_back(r); buns.back().cnt = cnt; } }
+    for (size_t b = 0; b < buns.size(); b++) {
+      Bun& B = buns[b]; const size_t k = B.roots.size(); if (k < 2) continue;
+      B.d.resize(k * k); B.cst.resize(k); for (size_t i = 0; i < k; i++) { bunOf[B.roots[i]] = {(int)b, (int)i}; B.cst[i].resize((size_t)B.cnt); for (int r = 0; r < B.cnt; r++) B.cst[i][(size_t)r] = constTerm(rnodes[(size_t)(B.roots[i] - B.cnt + 1 + r)].full); for (size_t j = 0; j < k; j++) if (i != j) aligned(B.roots[i], B.roots[j], B.cnt, B.d[i * k + j]); }
+      // 같은 자리의 두 마디 X, Y가 서로 다른 값이면 "Y + 차의 최소 <= X <= Y + 차의 최대"를 견주는 회로를 넣는다(늘 참이다). 이것이 없으면 한 트리의 마디를 큰 값 쪽으로 결정한 것이 다른 트리의 합과 어긋나는 것을 원소까지 내려가서야 안다
+      for (size_t i = 0; i < k; i++) for (size_t j = i + 1; j < k; j++) for (int r = 0; r < B.cnt; r++) {
+        const int x = B.roots[i] - B.cnt + 1 + r, y = B.roots[j] - B.cnt + 1 + r; const Vec &fx = rnodes[(size_t)x].full, &fy = rnodes[(size_t)y].full; if (fx == fy || constTerm(fx) || constTerm(fy)) continue;
+        const DSt& D = B.d[i * k + j][(size_t)r]; const NIv a = niv[(size_t)x], b = niv[(size_t)y];
+        if (D.hi < a.hi - b.lo) leOff(fx, fy, D.hi, std::min(a.lo, b.lo + D.hi), std::max(a.hi, b.hi + D.hi));   // X <= Y + D.hi (구간만으로 이미 참이면 넣지 않는다)
+        if (D.lo > a.lo - b.hi) leOff(fy, fx, -D.lo, std::min(b.lo, a.lo - D.lo), std::max(b.hi, a.hi - D.lo)); } } }
+  // 묶인 트리들을 함께 내려간다. 자리마다 트리를 차례로 돌며 그 마디의 자식을 고르는데, 구간은 자기 트리의 것과 "다른 트리의 같은 자리 마디가 가질 수 있는 구간 + 차의 구간"의 교집합이고,
+  // 평균과 퍼짐은 그 종 모양들의 곱이다(정밀도 1/분산으로 잰 가중 평균). 다른 트리의 마디가 이미 굳었으면 그 값 + 차가 된다. 자리의 마디가 모두 굳으면 두 가지가 갈라진다
+  bool joint = false;   // 묶인 트리를 함께 내려가는 중이다. 한 트리의 마디 값을 확인하는 풀이가 다른 트리의 값도 함께 옮겨야 해서 conflict 한도를 넉넉히 준다
+  void nodeFirstMany(const Bun& B) {
+    const size_t k = B.roots.size(); vector<int> base(k); vector<char> act(k, 0); bool any = false;
+    for (size_t i = 0; i < k; i++) {
+      const int r = B.roots[i]; base[i] = r - B.cnt + 1; nroots.insert(r);
+      if (anyOpen(rnodes[(size_t)r].full)) continue;   // 뿌리를 고르지 못한 합은 빼고 한다
+      Lit l0 = openLit(r); if (l0 >= 0 && bigScope(l0)) act[i] = 1, any = true; }
+    if (!any) return;
+    vector<int> st{B.cnt - 1}; int stuck = 0; vector<Cand> cds(k); vector<char> ok(k); joint = true; struct Off { bool& f; ~Off() { f = false; } } off{joint};
+    while (!st.empty()) {
+      const int rel = st.back(); st.pop_back(); const RNode& N0 = rnodes[(size_t)(base[0] + rel)]; if (N0.kid[0] < 0 && N0.kid[1] < 0) continue;
+      const int t = N0.kid[0] >= 0 ? 0 : 1, krel = N0.kid[t] - base[0];   // 고를 자식(모양이 같으므로 어느 트리에서나 같다)
+      bool conn = false, go[2] = {false, false};
+      for (size_t i = 0; i < k; i++) {
+        ok[i] = 0; const int n = base[i] + rel; if (!act[i] || anyOpen(rnodes[(size_t)n].full)) continue;
+        const int k0 = rnodes[(size_t)n].kid[0], k1 = rnodes[(size_t)n].kid[1]; Ctx c = ctxOf(n);
+        double prec = c.sd > 0 ? 1 / (c.sd * c.sd) : 0, ms = c.m * prec; bool flat = c.how == Flat;
+        for (size_t j = 0; j < k; j++) {
+          if (j == i || B.cst[j][(size_t)krel]) continue; const int nj = base[j] + rel, kj = base[j] + krel; DSt D = B.d[i * k + j][(size_t)krel];
+          if (rnodes[(size_t)nj].full == rnodes[(size_t)n].full && rnodes[(size_t)kj].full == rnodes[(size_t)(base[i] + krel)].full) continue;   // 부모도 자식도 같은 마디다(두 트리가 이 가지를 함께 쓴다): 같은 것을 두 번 세지 않는다
+          if (!anyOpen(rnodes[(size_t)nj].full)) {   // 두 부모가 다 굳었다: 형제 쪽의 차도 정해진 범위에 있어야 하므로 이 자식의 차가 더 좁아진다. 평균과 분산은 두 차의 합이 굳었을 때의 것
+            const int si = rnodes[(size_t)n].kid[1 - t], sj = rnodes[(size_t)nj].kid[1 - t]; const DSt S = si >= 0 ? B.d[i * k + j][(size_t)(si - base[i])] : leafD(si, sj);
+            const I128 pd = c.P - nodeVal(nj); const double vs = D.var + S.var;
+            D.mu += vs > 0 ? ((double)pd - D.mu - S.mu) * D.var / vs : 0; D.var = vs > 0 ? D.var * S.var / vs : 0; D.lo = std::max(D.lo, pd - S.hi); D.hi = std::min(D.hi, pd - S.lo); }
+          I128 a, b; double m, sd; bool qflat = false;
+          if (!anyOpen(rnodes[(size_t)kj].full)) { a = b = nodeVal(kj); m = (double)a; sd = 0; }
+          else if (!anyOpen(rnodes[(size_t)nj].full)) { Ctx q = ctxOf(nj); a = q.A; b = q.B; m = q.m; sd = q.sd; qflat = q.how == Flat; }
+          else continue;
+          c.A = std::max(c.A, a + D.lo); c.B = std::min(c.B, b + D.hi);
+          const double s2 = sd * sd + D.var; if (s2 > 0) { ms += (m + D.mu) / s2; prec += 1 / s2; if (!qflat || D.var > 0) flat = false; } }   // 저쪽도 열린 원소가 하나씩이고 차가 상수면 여전히 조합마다 확률이 같다
+        if (prec > 0) { c.m = ms / prec; c.sd = std::sqrt(1 / prec); }
+        const bool sp = nsparse.count(B.roots[i]) != 0; if (sp) cds[i] = k0 >= 0 ? candOf(setOf(k0), setOf(k1), c.P) : candOf(setOf(k1), setOf(k0), c.P);
+        if (!nodePick(k0 >= 0 ? k0 : k1, c.A, c.B, flat ? Flat : Bell, c.m, c.sd, 0, sp ? &cds[i] : nullptr)) continue;
+        if (k0 >= 0 && k1 >= 0) { I128 v = c.P - nodeVal(k0); if (!nodePick(k1, v, v)) continue; }
+        ok[i] = 1; }
+      for (size_t i = 0; i < k; i++) if (ok[i]) {
+        const RNode& N = rnodes[(size_t)(base[i] + rel)]; Lit x = openLit(N.kid[0]), y = openLit(N.kid[1]);
+        if (x >= 0 && y >= 0 && sat.group(x) == sat.group(y)) conn = true;
+        if (N.kid[0] >= 0 && x >= 0 && bigScope(x)) go[0] = true;
+        if (N.kid[1] >= 0 && y >= 0 && bigScope(y)) go[1] = true; }
+      if (conn && ++stuck > 2) return;   // 갈라지지 않았다(nodeFirst와 같다)
+      if (go[1]) st.push_back(N0.kid[1] - base[0]);
+      if (go[0]) st.push_back(N0.kid[0] - base[0]); } }
+  // 값이 P로 굳은 마디 n의 자식 하나(왼쪽이 마디면 왼쪽, 원소면 오른쪽)를 고를 구간 [A, B]와 뽑는 방법
+  struct Ctx { I128 P, A, B; double m, sd; Draw how; };
+  Ctx ctxOf(int n) {
+    const int k0 = rnodes[(size_t)n].kid[0], k1 = rnodes[(size_t)n].kid[1];
+    I128 P = nodeVal(n); NIv a = ivOf(k0), b = ivOf(k1); NSt sa = stOf(k0), sb = stOf(k1);
+    // 두 가지의 합이 P일 때 한 가지의 값: 평균은 남는 몫(P - 두 평균의 합)을 분산의 비로 나눈 것, 분산은 va*vb/(va+vb)
+    double vs = sa.var + sb.var, rest = (double)P - sa.mu - sb.mu, sd = vs > 0 ? std::sqrt(sa.var * sb.var / vs) : 0, ma = sa.mu + (vs > 0 ? rest * sa.var / vs : 0);
+    // P가 합의 구간의 한쪽 끝에 가까우면 원소는 고르게가 아니라 그 끝에 몰려 나온다: 끝에서 잰 여유를 열린 원소들이 나눠 가진 평균 m에 분산 m(m+1)로 보고, 둘 가운데 좁은 쪽을 쓴다
+    double lows = (double)(P - a.lo - b.lo), his = (double)(a.hi + b.hi - P), ko = (double)sa.open + (double)sb.open;
+    if (ko > 0) { double s = std::min(lows, his), m = s / ko, g = std::sqrt((double)sa.open * (double)sb.open / ko * m * (m + 1)); if (g < sd) { sd = g; ma = lows <= his ? (double)a.lo + m * sa.open : (double)a.hi - m * sa.open; } }
+    const Draw how = sa.open == 1 && sb.open == 1 ? Flat : Bell;
+    if (k0 >= 0) return {P, std::max(a.lo, P - b.hi), std::min(a.hi, P - b.lo), ma, sd, how};
+    return {P, std::max(b.lo, P - a.hi), std::min(b.hi, P - a.lo), (double)P - ma, sd, how}; }
   void nodeFirst(int root) {
     if (!nprep.count(root)) return;
+    if (auto it = bunOf.find(root); it != bunOf.end()) { nodeFirstMany(buns[(size_t)it->second.first]); return; }
     if (anyOpen(rnodes[(size_t)root].full)) return;   // 뿌리를 고르지 못했다: 전의 방식
     Lit l0 = openLit(root); if (l0 < 0 || !bigScope(l0)) return;
     vector<int> st{root}; int stuck = 0; const bool sp = nsparse.count(root) != 0; Cand cd;
     while (!st.empty()) {
       int n = st.back(); st.pop_back(); const int k0 = rnodes[(size_t)n].kid[0], k1 = rnodes[(size_t)n].kid[1]; if (k0 < 0 && k1 < 0) continue;
-      I128 P = nodeVal(n); NIv a = ivOf(k0), b = ivOf(k1); NSt sa = stOf(k0), sb = stOf(k1);
-      // 두 가지의 합이 P일 때 한 가지의 값: 평균은 남는 몫(P - 두 평균의 합)을 분산의 비로 나눈 것, 분산은 va*vb/(va+vb)
-      double vs = sa.var + sb.var, rest = (double)P - sa.mu - sb.mu, sd = vs > 0 ? std::sqrt(sa.var * sb.var / vs) : 0, ma = sa.mu + (vs > 0 ? rest * sa.var / vs : 0);
-      // P가 합의 구간의 한쪽 끝에 가까우면 원소는 고르게가 아니라 그 끝에 몰려 나온다: 끝에서 잰 여유를 열린 원소들이 나눠 가진 평균 m에 분산 m(m+1)로 보고, 둘 가운데 좁은 쪽을 쓴다
-      double lows = (double)(P - a.lo - b.lo), his = (double)(a.hi + b.hi - P), ko = (double)sa.open + (double)sb.open;
-      if (ko > 0) { double s = std::min(lows, his), m = s / ko, g = std::sqrt((double)sa.open * (double)sb.open / ko * m * (m + 1)); if (g < sd) { sd = g; ma = lows <= his ? (double)a.lo + m * sa.open : (double)a.hi - m * sa.open; } }
-      const Draw how = sa.open == 1 && sb.open == 1 ? Flat : Bell;
+      const Ctx c = ctxOf(n); const I128 P = c.P;
       if (sp) cd = k0 >= 0 ? candOf(setOf(k0), setOf(k1), P) : candOf(setOf(k1), setOf(k0), P);
       const Cand* cp = sp ? &cd : nullptr;
-      if (k0 >= 0) { if (!nodePick(k0, std::max(a.lo, P - b.hi), std::min(a.hi, P - b.lo), how, ma, sd, 0, cp)) continue; if (k1 >= 0) { I128 c = P - nodeVal(k0); if (!nodePick(k1, c, c)) continue; } }
-      else if (!nodePick(k1, std::max(b.lo, P - a.hi), std::min(b.hi, P - a.lo), how, (double)P - ma, sd, 0, cp)) continue;
+      if (!nodePick(k0 >= 0 ? k0 : k1, c.A, c.B, c.how, c.m, c.sd, 0, cp)) continue;
+      if (k0 >= 0 && k1 >= 0) { I128 v = P - nodeVal(k0); if (!nodePick(k1, v, v)) continue; }
       Lit x = openLit(k0), y = openLit(k1); if (x >= 0 && y >= 0 && sat.group(x) == sat.group(y) && ++stuck > 2) return;   // 갈라지지 않았다. 두 가지를 잇는 제약이 몇 개뿐이면(a[0] < a[499]) 더 아래에서는 갈라지므로 세 번까지는 내려가 본다
       if (k1 >= 0 && y >= 0 && bigScope(y)) st.push_back(k1);
       if (k0 >= 0 && x >= 0 && bigScope(x)) st.push_back(k0); } }
@@ -1224,7 +1337,8 @@ struct CS {
     std::unordered_set<int> big; if (nf) prepAll();   // big: 준비된 합이 든 묶음
     lazy = lazy && plain && nprep.empty();
     for (size_t x = 1; x < sat.vars(); x++) scopes[sat.group(2 * (int)x)].push_back((int)x);
-    for (int r : nprep) { Lit l = openLit(r); if (l >= 0) big.insert(sat.group(l)); }
+    // 준비된 합이 든 묶음을 모두 적는다. 다른 합이 마디를 굳혀 놓아 처음부터 여러 묶음으로 갈라진 합(앞 절반의 합과 전체의 합)은 뿌리에서 처음 만나는 묶음 하나가 아니다
+    for (int r : nprep) { vector<int> st{r}; while (!st.empty()) { const RNode& N = rnodes[(size_t)st.back()]; st.pop_back(); for (Lit l : N.bits) if (sat.fixed(l) < 0) { big.insert(sat.group(l)); break; } for (int c : N.kid) if (c >= 0) st.push_back(c); } }
     for (SolveVar& v : vars) if (!v.bits.empty()) members[sat.group(v.bits[0])].push_back(&v);
     for (SolveVar& v : svars) members[sat.group(v.bits[0])].push_back(&v);
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) members[sat.group(a.sz.bits[0])].push_back(&a.sz);

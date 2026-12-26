@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """제약 풀이기 퍼저: 무작위 제약 식을 만들고, 풀이기의 결과를 전수 탐색과 견준다.
 
-사용: tools/fuzz_cons.py [--seed N] [--n 클래스 수] [--depth 깊이] [--arr | --soft | --fn | --uq] > f.sv && build/vsim f.sv
+사용: tools/fuzz_cons.py [--seed N] [--n 클래스 수] [--depth 깊이] [--arr | --soft | --fn | --uq | --pair] > f.sv && build/vsim f.sv
 만든 테스트는 클래스마다 제약 식 하나를 두고
   - 난수 변수의 모든 값 조합에 대해 같은 식을 절차 코드로 계산해 해의 수를 세고(시뮬레이터의 식 계산이 기준이다)
   - randomize()가 해가 있을 때만 1을 돌려주는지, 돌려준 값이 식을 만족하는지 본다.
@@ -20,6 +20,10 @@ randomize()가 0을 돌려주는 것은 맞는 동작이고 "xonly"로 센다. �
 --uq: unique인 배열 u(2~3비트 원소 4~6개)와 그 원소를 모두 더한 합을 본다(풀이기가 정렬된 쪽으로 푸는 꼴, DESIGN.md "unique와 합").
 합은 u.sum(), with 절(int', byte' 등), 손으로 쓴 덧셈이고 가장 작은 합·큰 합 근처의 값이나 난수 a와 견준다. unique는 가끔 조건 아래에 둔다.
 --depth는 쓰지 않는다. 한 클래스가 전수 탐색에 0.1초쯤 걸린다.
+
+--pair: 한 배열 u(2~3비트 원소 4~6개)에 합을 둘이나 셋 건다(풀이기가 자리가 맞는 트리를 함께 내려가는 꼴, DESIGN.md "한 배열에 걸린 여러 합").
+합은 `u.sum() with (item.index 조건 ? 항 : 0)`(앞쪽·뒤쪽·짝수 자리·한 자리, 거꾸로 쓴 조건, int'·longint'·제 폭 그대로·가중치가 붙은 항), 전체의 합, 손으로 쓴 덧셈이고
+상수나 난수 a와 견준다. 원소의 범위와 빈 곳, 원소 사이의 제약을 가끔 더한다. 작은 합도 그 길로 보내는 검증용 빌드(-DCONS_NODE_MIN=2 -DCONS_PREP_MIN=2)로 돌려야 뜻이 있다. --depth는 쓰지 않는다.
 
 --soft: soft와 순서를 본다(18.5.14, 18.5.4, 18.5.10). 클래스마다 꼭 지킬 제약 하나에 soft 제약 1~3개(뒤의 것이 우선순위가 높고,
 마지막 것은 가끔 with 절에 둔다), 가끔 `disable soft 변수`, `변수 dist {…}`(가중치 0인 항목은 고를 수 없다), `solve 변수 before 변수`를 둔다.
@@ -40,6 +44,7 @@ ap.add_argument("--x", action="store_true", help="상태 변수에 x, z를 넣�
 ap.add_argument("--soft", action="store_true", help="soft와 disable soft, dist, solve-before")
 ap.add_argument("--fn", action="store_true", help="난수 인자의 함수 호출")
 ap.add_argument("--uq", action="store_true", help="unique인 배열과 그 원소를 모두 더한 합")
+ap.add_argument("--pair", action="store_true", help="한 배열에 걸린 여러 합(자리 조건이 붙은 합과 전체의 합)")
 args = ap.parse_args()
 R = random.Random(args.seed)
 
@@ -236,6 +241,60 @@ def arr_class(i):
     print("  endfunction")
     print("endclass")
 
+def pair_class(i):   # 한 배열에 걸린 여러 합(nodeFirstMany): 자리 조건이 붙은 합, 전체의 합, 손으로 쓴 덧셈
+    ty, w, sg = R.choice([("bit [1:0]", 2, 0), ("bit [1:0]", 2, 0), ("bit [2:0]", 3, 0), ("bit signed [2:0]", 3, 1), ("logic [1:0]", 2, 0)]); n = R.choice([5, 6, 6] if w == 2 else [4, 4, 5])
+    lo = -(1 << (w - 1)) if sg else 0; hi = lo + (1 << w) - 1; k1 = R.randrange(-3, 12)
+    def term():
+        k = R.randrange(10)
+        if k < 5: return "int'(item)"
+        if k < 6: return "longint'(item)"
+        if k < 8: return "item"                      # 제 폭 그대로: 합이 폭에서 잘려 돈다
+        if k < 9: return "2 * int'(item)"            # 자리가 맞지 않는 항
+        return "(int'(item) + 1)"
+    def cond():
+        k = R.randrange(9); j = R.randrange(0, n + 1)
+        if k < 3: return "item.index < %d" % j
+        if k < 5: return "item.index >= %d" % j
+        if k < 6: return "item.index %% 2 == %d" % R.randrange(2)
+        if k < 7: return "item.index != %d" % R.randrange(n)
+        if k < 8: return "item.index == %d" % R.randrange(n)
+        return "item.index inside {[%d:%d]}" % tuple(sorted(R.sample(range(n), 2)))
+    def total():
+        k = R.randrange(10); t = term()
+        if k < 5: return "(u.sum() with (%s ? %s : 0))" % (cond(), t)
+        if k < 6: return "(u.sum() with (%s ? 0 : %s))" % (cond(), t)
+        if k < 8: return "(u.sum() with (%s))" % t
+        if k < 9: return "u.sum()"
+        return "(%s)" % " + ".join("int'(u[%d])" % j for j in sorted(R.sample(range(n), R.randrange(2, n + 1))))
+    def rhs():
+        k = R.randrange(8); m = R.randrange(1, n + 1)
+        if k < 5: return str(R.choice([m * lo, m * hi, m * lo + 1, m * hi - 1, m * (lo + hi) // 2, m * (lo + hi) // 2, R.randrange(m * lo - 1, m * hi + 2), R.randrange(n * lo - 1, n * hi + 2)]))
+        if k < 6: return "k1"
+        if k < 7: return "(a + %d)" % R.randrange(n * lo, n * hi)
+        return "%d'd%d" % (w, R.randrange(1 << w))
+    def rel(): return "%s %s %s" % (total(), R.choice(["==", "==", "==", "<", "<=", ">", ">=", "!="]), rhs())
+    def extra(): j, k = R.sample(range(n), 2); return R.choice(["u[%d] < u[%d]" % (j, k), "u[%d] == %d" % (j, R.randrange(lo, hi + 1)), "u[%d] != a" % j, "(u[%d] ^ u[%d]) == c" % (j, k)])
+    its = [must(rel()) for _ in range(R.choice([2, 2, 2, 3]))]; k = R.randrange(8)
+    if k < 2: a, b = sorted(R.sample(range(lo, hi + 1), 2)); its.append(("foreach (u[p]) u[p] inside {[%d:%d]};" % (a, b), "foreach (u[p]) if (u[p] < %d || u[p] > %d) return 0;" % (a, b)))
+    elif k < 3: v = R.randrange(lo, hi + 1); its.append(("foreach (u[p]) u[p] != %d;" % v, "foreach (u[p]) if (u[p] == %d) return 0;" % v))
+    elif k < 4: its.append(must(extra()))
+    elif k < 5: its.append(must("%s || %s" % (rel(), extra())))
+    R.shuffle(its)
+    print("class C%d;" % i)
+    print("  rand bit [1:0] a; rand bit [1:0] c; rand %s u[%d]; int k1 = %d;" % (ty, n, k1))
+    print("  constraint cc { %s }" % " ".join(c for c, _ in its))
+    print("  function bit holds(); %s return 1; endfunction" % " ".join(c for _, c in its))
+    print("  function void run();")
+    print("    int n = 0, ok;")
+    print("    for (int ia = 0; ia < 16; ia++) for (int iu = 0; iu < %d; iu++) begin a = ia; c = ia >> 2; foreach (u[p]) u[p] = iu >> (%d * p); if (holds()) n++; end" % (1 << (w * n), w))
+    print("    if (n > 0) nsat++; else nunsat++;")
+    print("    repeat (3) begin ok = randomize();")
+    print("      if (ok != (n > 0)) begin fails++; $display(\"C%d: randomize=%%0d but %%0d solutions\", ok, n); break; end" % i)
+    print("      if (ok && !holds()) begin fails++; $display(\"C%d: a=%%0d c=%%0d u=%%p does not hold\", a, c, u); break; end" % i)
+    print("    end")
+    print("  endfunction")
+    print("endclass")
+
 def uq_class(i):   # unique {u}와 u의 합(정렬된 쪽으로 푼다, DESIGN.md "unique와 합"): 조건 아래의 unique, 부호, with 절, 손으로 쓴 덧셈, 합과 무관한 제약
     ty, w, sg = R.choice([("bit [2:0]", 3, 0), ("bit [2:0]", 3, 0), ("bit signed [2:0]", 3, 1), ("bit [1:0]", 2, 0), ("logic [2:0]", 3, 0)]); n = R.choice([4, 4, 4, 5] if w == 3 else [4, 4, 5, 6])
     k1 = R.randrange(-3, 12); lo = -(1 << (w - 1)) if sg else 0; mn = sum(range(lo, lo + n)); mx = sum(range(lo + (1 << w) - n, lo + (1 << w)))
@@ -324,7 +383,7 @@ def soft_class(i):
     print("  endfunction")
     print("endclass")
 
-print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --uq" if args.uq else " --soft" if args.soft else " --fn" if args.fn else ""))
+print("// tools/fuzz_cons.py --seed %d --n %d --depth %d%s" % (args.seed, args.n, args.depth, " --arr" if args.arr else " --uq" if args.uq else " --pair" if args.pair else " --soft" if args.soft else " --fn" if args.fn else ""))
 print("int fails = 0, nsat = 0, nunsat = 0, nxonly = 0, nord = 0;")
 if args.fn:
     print("function automatic int f1(int v); return v * 3 - 1; endfunction")
@@ -332,6 +391,7 @@ if args.fn:
 for i in range(args.n):
     if args.arr: arr_class(i); continue
     if args.uq: uq_class(i); continue
+    if args.pair: pair_class(i); continue
     if args.soft: soft_class(i); continue
     while True:
         divs.clear(); e = expr(args.depth)

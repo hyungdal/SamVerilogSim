@@ -1,0 +1,13 @@
+WARNING: tests_agent/cons_pair_fail.sv:26: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_pair_fail.sv:27: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_pair_fail.sv:28: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_pair_fail.sv:29: randomize() failed: the constraints cannot be satisfied together
+fixed sums PASS
+WARNING: tests_agent/cons_pair_fail.sv:36: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_pair_fail.sv:38: randomize() failed: the constraints cannot be satisfied together
+open first sum PASS
+WARNING: tests_agent/cons_pair_fail.sv:43: randomize() failed: the constraints cannot be satisfied together
+WARNING: tests_agent/cons_pair_fail.sv:45: randomize() failed: the constraints cannot be satisfied together
+randomize with PASS
+WARNING: tests_agent/cons_pair_fail.sv:50: randomize() failed: the constraints cannot be satisfied together
+three sums PASS

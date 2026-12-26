@@ -15,3 +15,4 @@ done
 for s in $(seq 1 24); do run --arr --seed $s --n 200 --depth $((1 + s % 4)); done
 for s in $(seq 1 12); do run --soft --seed $s --n 200 --depth $((1 + s % 4)); done
 for s in $(seq 1 8); do run --uq --seed $s --n 100; done
+for s in $(seq 1 8); do run --pair --seed $s --n 100; done
