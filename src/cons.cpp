@@ -646,14 +646,8 @@ struct CS {
   // 합이 굳어 있고 폭에서 잘리지 않으면 Σd를 안다. 원소마다 가질 수 있는 범위(전파만으로 본 것) 안에서 서로 다르고 합이 그 값인 배정을 고르게 뽑아(walkVals), d와 원소의 결정 방향으로 준 뒤 한 번 푼다
   // 다른 제약 때문에 그 집합이 안 되면 풀이기가 가까운 답으로 고친다. 풀리면 d를 그 답으로 굳힌다(원소는 굳히지 않는다: pick1이 굳은 값들 가운데서 후보를 뽑는다). 한도 안에 안 풀리면 전의 방식이다
   static bool guideOff() { static const bool v = getenv("VSIM_CONS_NOGUIDE") != nullptr; return v; }   // 검증용: 셈으로 뽑지 않는다(전의 방식)
-  bool guidedAny = false; std::unordered_map<Lit, std::pair<size_t, size_t>> permOf;   // guide가 값을 굳힌 unique의 원소: 첫 비트 -> (unique, 원소의 자리)
-  u64 leafEnd(const Vec& b, bool sg, bool mx) {   // 전파만으로 본 원소의 가장 작은(큰) 값. 부호가 있으면 맨 위 비트를 뒤집어 크기순으로 둔 값이다
-    const u32 w = (u32)b.size(); vector<int> want(w); vector<char> got; u64 r = 0;
-    auto one = [&](u32 i) { return mx != (sg && i + 1 == w); };
-    for (u32 k = 0; k < w; k++) { u32 i = w - 1 - k; want[k] = one(i) ? b[i] : b[i] ^ 1; }
-    sat.probe(want, got);
-    for (u32 k = 0; k < w; k++) { u32 i = w - 1 - k; if (got[k] ? one(i) : !one(i)) r |= 1ull << i; }
-    return sg ? r ^ 1ull << (w - 1) : r; }
+  std::unordered_map<Lit, std::pair<size_t, size_t>> permOf;   // guide가 값을 굳힌 unique의 원소: 첫 비트 -> (unique, 원소의 자리)
+  u64 leafEnd(const Vec& b, bool sg, bool mx) { const u64 r = probeEnd(b, sg, mx); return sg ? r ^ 1ull << (b.size() - 1) : r; }   // 전파만으로 본 원소의 가장 작은(큰) 값. 부호가 있으면 맨 위 비트를 뒤집어 크기순으로 둔 값이다
   // 원소마다 범위 iv[i] 안의 값을 하나씩, 서로 다르고 합이 sum이 되게 고르게 뽑는다(x[i]). 가장 작은 값들로 시작해 합을 맞춘 뒤 "한 원소를 δ 올리고 다른 원소를 δ 내린다"를 거듭한다
   // 걸음은 되돌리는 걸음과 확률이 같아서 가능한 배정마다 고르게 머문다. δ는 여러 크기에서 뽑는다. 범위가 한 값인 원소(a[0] == 200)는 움직이지 않는다. 그런 배정이 없거나 못 찾으면 false
   bool walkVals(const vector<std::pair<u64, u64>>& iv, unsigned __int128 sum, vector<u64>& x) {
@@ -666,7 +660,7 @@ struct CS {
     // 모자란 합을 원소마다 조금씩 올려 채운다(한 번에 남은 양을 원소 수로 나눈 만큼까지: 한쪽으로 몰리지 않게)
     for (unsigned __int128 need = sum - cur; need > 0;) {
       const u64 cap = (u64)std::min<unsigned __int128>(std::max<unsigned __int128>(need / n, 1), ~0ull >> 2); bool any = false;
-      for (u64 k = n; k > 1; k--) std::swap(ord[k - 1], ord[rnd64() % k]);
+      mix(ord);
       for (u64 i : ord) { if (!need) break; u64 v = x[i] + (u64)std::min<unsigned __int128>(std::min<unsigned __int128>(cap, need), iv[i].second - x[i]); while (v > x[i] && in.count(v)) v--; if (v == x[i]) continue; need -= v - x[i]; in.erase(x[i]); in.insert(v); x[i] = v; any = true; }
       if (!any) return false; }
     u32 rb = 0; while (rb < 63 && (B - A) >> rb > 1) rb++;
@@ -678,6 +672,7 @@ struct CS {
     return true; }
   void guide(std::unordered_set<int>& done) {
     if (guideOff()) return;
+    std::unordered_map<Lit, SolveVar*> byBit;   // 난수 변수의 첫 비트 -> 변수(처음 쓸 때 만든다)
     for (size_t g = 0; g < usets.size(); g++) for (int bias = 0; bias < 2; bias++) {
       USet& us = usets[g]; if (us.d[bias].empty() || us.troot[bias].empty() || !us.vals.empty() || !sat.ok || sat.fixed(us.on) != 1) continue;
       const u64 n = us.leaf.size(); const u32 w = (u32)us.leaf[0].size(), W = us.tW[bias]; if (w > 62) continue;
@@ -690,21 +685,22 @@ struct CS {
       vector<std::pair<u64, u64>> iv(n); bool sane = true; u64 A = ~0ull, B = 0; for (u64 i = 0; i < n; i++) { iv[i] = {leafEnd(us.leaf[i], bias != 0, false), leafEnd(us.leaf[i], bias != 0, true)}; sane = sane && iv[i].first <= iv[i].second; A = std::min(A, iv[i].first); B = std::max(B, iv[i].second); }
       if (!sane) continue;
       const u64 R = (T - us.tc0[bias]) & maskW(W); vector<u64> hv;   // hv[i]: 원소 i에 줄 값(크기순으로 둔 값)
-      const unsigned __int128 S = (unsigned __int128)R + (unsigned __int128)n * (n - 1) / 2, tri = (unsigned __int128)n * (n - 1) / 2;
+      const unsigned __int128 tri = (unsigned __int128)n * (n - 1) / 2, S = (unsigned __int128)R + tri;
       // 해는 모두 [A, B] 안의 서로 다른 n개다: 합이 가장 작은 n개의 합보다 작거나 가장 큰 n개의 합보다 크면 풀 수 없다(풀이기는 이것을 세어서 알아내야 해서 오래 걸린다)
       if (B - A < n - 1 || S < (unsigned __int128)n * A + tri || S > (unsigned __int128)n * B - tri) { sat.add({us.on ^ 1}); return; }
       if (!walkVals(iv, S, hv)) continue;
       vector<u64> x = hv; std::sort(x.begin(), x.end());
-      for (u64 j = 0; j < n; j++) { const u64 dj = x[j] - j; const Vec& dv = us.d[bias][j]; for (u32 k = 0; k < w; k++) if (sat.fixed(dv[k]) < 0) sat.hint(dj >> k & 1 ? dv[k] : dv[k] ^ 1, 1e13 + k); }
-      std::unordered_map<Lit, SolveVar*> byBit; for (SolveVar& v : vars) if (!v.bits.empty()) byBit[v.bits[0]] = &v;
+      for (u64 j = 0; j < n; j++) aim(us.d[bias][j], x[j] - j, w, 1e13);
       vector<SolveVar*> ev(n, nullptr);   // ev[i]: 원소 i의 난수 변수(settle이 굳힐 수 있는 것만). 순서가 정해진 호출(solve-before)과 randc 원소는 뺀다
-      if (befores.empty()) for (u64 i = 0; i < n; i++) { auto f = byBit.find(us.leaf[i][0]); if (f != byBit.end() && f->second->bits == us.leaf[i] && !f->second->cyc) ev[i] = f->second; }
+      if (befores.empty()) {
+        if (byBit.empty()) for (SolveVar& v : vars) if (!v.bits.empty()) byBit[v.bits[0]] = &v;
+        for (u64 i = 0; i < n; i++) { auto f = byBit.find(us.leaf[i][0]); if (f != byBit.end() && f->second->bits == us.leaf[i] && !f->second->cyc) ev[i] = f->second; } }
       for (u64 i = 0; i < n; i++) {
         if (bias) hv[i] ^= 1ull << (w - 1);
-        const Vec& b = us.leaf[i]; for (u32 k = 0; k < w; k++) if (sat.fixed(b[k]) < 0) sat.hint(hv[i] >> k & 1 ? b[k] : b[k] ^ 1, 1e12 + k); }
+        aim(us.leaf[i], hv[i], w); }
       vector<int>& sc = is->second; const u64 lim = sat.limit; sat.limit = std::min<u64>(lim, 4000); int r = sat.solve({}, sc); sat.limit = lim;
       if (r != 1) continue;   // 0이면 풀 수 없는 제약이다: 뒤의 첫 풀이가 그렇게 알린다
-      done.insert(key); guidedAny = true;
+      done.insert(key);
       for (u64 j = 0; j < n; j++) { SolveVar& v = *us.sv[bias][j]; fix(v, valOf(v)); us.vals.push_back((v.out.a + j) & maskW(w)); if (bias) us.vals.back() ^= 1ull << (w - 1); }
       for (u64 i = 0; i < n; i++) permOf.emplace(us.leaf[i][0], std::make_pair(g, (size_t)i));
       us.hv = std::move(hv); us.ev = std::move(ev); } }
@@ -723,7 +719,7 @@ struct CS {
     if (ok.empty()) return false;
     c = Value::mkInt(v.w, ok[rnd64() % ok.size()]);
     // 지난 답에서 그 값을 가진 원소에는 v의 지난 값을 방향으로 준다: 둘을 맞바꾼 것이 다른 제약에 걸리지 않으면 충돌 없이 풀린다
-    if (auto h = holder.find(c.a); h != holder.end()) { const Value old = valOf(v); const Vec& b = us.leaf[h->second]; for (u32 k = 0; k < v.w; k++) if (sat.fixed(b[k]) < 0) sat.hint(bitOf(old, k) ? b[k] : b[k] ^ 1, 1e12 + k); }
+    if (auto h = holder.find(c.a); h != holder.end()) aim(us.leaf[h->second], valOf(v).a, v.w);
     return true; }
   bool useSorted = false, canSort = false;   // useSorted: 정렬된 쪽을 만든다. canSort: 만들 수 있었는데 만들지 않았다
   std::deque<SolveVar> svars;   // 정렬된 쪽의 d[j]. 자리(at)가 없는 변수다: 값은 풀이를 쉽게 하려고만 정한다
@@ -745,17 +741,17 @@ struct CS {
       size_t n = 0; eachEl(arr->ty, av->g, [&](Value*, Value) { n++; return false; });
       auto each = [&](const Mask& m, auto&& fn) { size_t i = 0; eachEl(arr->ty, av->g, [&](Value* el, Value idx) { if (!m[i++]) return false; keep.set(el, std::move(idx), arr->ty->el->w); return fn(i - 1); }); };
       auto none = [](const Mask& m) { for (char c : m) if (c) return false; return true; };
-      auto rnd = [&](BX* e) { return e->op != BO::Unbased && hasRand(e); };
-      auto pm = [](BX* e) { return e->op == BO::Bin && (e->t == T::Plus || e->t == T::Minus) && e->k[0]->ty->bits() && e->k[1]->ty->bits(); };
+      auto bin = [](BX* e, T a, T b) { return e->op == BO::Bin && (e->t == a || e->t == b) && e->k[0]->ty->bits() && e->k[1]->ty->bits(); };
+      auto pm = [&](BX* e) { return bin(e, T::Plus, T::Minus); };
       auto un = [](BX* e) { return e->op == BO::Un && (e->t == T::Plus || e->t == T::Minus) && e->k[0]->ty->bits(); };
       auto kOf = [&](BX* e, const Mask& m, Vec& c) {   // e가 어느 원소에서나 같은(x, z 없는) 상수인가
-        bool ok = true, got = false; each(m, [&](size_t) { if (rnd(e)) return !(ok = false); BV t = ctx(e, W, S); if (t.x != LF || (got && t.b != c)) return !(ok = false); c = std::move(t.b); got = true; return false; });
-        return ok && got; };
-      auto mulK = [&](BX* e, const Mask& m, Vec& c) { if (e->op != BO::Bin || e->t != T::Star || !e->k[0]->ty->bits() || !e->k[1]->ty->bits()) return -1; for (int q = 0; q < 2; q++) if (kOf(e->k[q], m, c)) return 1 - q; return -1; };   // 상수가 아닌 쪽
+        bool ok = true, got = false; each(m, [&](size_t) { if (hasRand(e)) return !(ok = false); BV t = ctx(e, W, S); if (t.x != LF || (got && t.b != c)) return !(ok = false); c = std::move(t.b); got = true; return false; });
+        return ok; };
+      auto mulK = [&](BX* e, const Mask& m, Vec& c) { if (!bin(e, T::Star, T::Star)) return -1; for (int q = 0; q < 2; q++) if (kOf(e->k[q], m, c)) return 1 - q; return -1; };   // 상수가 아닌 쪽
       auto pick = [&](BX* e, const Mask& m, Mask& yes, Mask& no) {   // 조건이 난수 없이 참이나 거짓으로 정해지는 `? :`: 원소를 두 갈래로 나눈다
         if (e->op != BO::Cond || !e->k[1]->ty->bits() || !e->k[2]->ty->bits()) return false;
         bool ok = true; yes.assign(n, 0); no.assign(n, 0);
-        each(m, [&](size_t i) { if (rnd(e->k[0])) return !(ok = false); B3 c = cond(e->k[0]); if (c.t == LT && c.f == LF) yes[i] = 1; else if (c.t == LF && c.f == LT) no[i] = 1; else return !(ok = false); return false; });
+        each(m, [&](size_t i) { if (hasRand(e->k[0])) return !(ok = false); B3 c = cond(e->k[0]); if (c.t == LT && c.f == LF) yes[i] = 1; else if (c.t == LF && c.f == LT) no[i] = 1; else return !(ok = false); return false; });
         return ok; };
       bool arith = false;   // 더하기·빼기·상수 배가 하나라도 있는가(없으면 전과 같은 꼴이라 그대로 둔다)
       std::function<int(BX*, const Mask&)> nrand = [&](BX* e, const Mask& m) -> int {   // 난수가 든 잎의 수
@@ -763,7 +759,7 @@ struct CS {
         if (pm(e)) { arith = true; return nrand(e->k[0], m) + nrand(e->k[1], m); } if (un(e)) { arith = true; return nrand(e->k[0], m); }
         Vec c; if (int q = mulK(e, m, c); q >= 0) { arith = true; return nrand(e->k[q], m); }
         Mask y, o; if (pick(e, m, y, o)) return nrand(e->k[1], y) + nrand(e->k[2], o);
-        bool h = false; each(m, [&](size_t) { return h = rnd(e); }); return h ? 1 : 0; };
+        bool h = false; each(m, [&](size_t) { return h = hasRand(e); }); return h ? 1 : 0; };
       std::function<Vec(BX*, const Mask&)> go = [&](BX* e, const Mask& m) -> Vec {
         if (none(m)) return Vec(W, LF);
         if (pm(e)) { Vec a = go(e->k[0], m), c = go(e->k[1], m); return e->t == T::Plus ? addv(a, c, LF) : addv(a, notv(c), LT); }
@@ -771,7 +767,7 @@ struct CS {
         Vec c; if (int q = mulK(e, m, c); q >= 0) return mulv(go(e->k[q], m), c);
         Mask y, o; if (pick(e, m, y, o)) { Vec a = go(e->k[1], y), d = go(e->k[2], o); return addv(a, d, LF); }
         vector<Vec> ls(n, Vec(W, LF)); vector<vector<const SolveVar*>> lv(n); bool open = false;
-        each(m, [&](size_t i) { Tr tr(*this); BV t = ctx(e, W, S); r.x = Or(r.x, t.x); for (Lit l : t.b) open = open || l > 1; ls[i] = std::move(t.b); lv[i] = tr.got; return false; });
+        each(m, [&](size_t i) { Tr tr(*this); BV t = ctx(e, W, S); r.x = Or(r.x, t.x); open = open || !isK(t.b); ls[i] = std::move(t.b); lv[i] = tr.got; return false; });
         if (open) { fold(ls, lv, W, 0); return ls[0]; }
         Vec a(W, LF); for (const Vec& t : ls) a = addv(a, t, LF); return a; };   // 상수뿐인 잎: 트리를 만들지 않는다
       const Mask all(n, 1);
@@ -998,6 +994,7 @@ struct CS {
     u64 lim = sat.limit; sat.limit = stop - sat.conflicts; int r = sat.solve(as, scope); sat.limit = lim; if (r < 0) hard = true; return r; }
   void aim(const SolveVar& v, const Value& c, u32 n) {   // 다음 풀이가 v의 아래 n비트를 윗자리부터, c의 비트 쪽으로 먼저 결정하게 한다. 답이 c에 가까워져 walk가 다시 풀 일이 준다
     for (u32 i = 0; i < n; i++) { Lit l = v.bits[i]; if (sat.fixed(l) < 0) sat.hint(bitOf(c, i) ? l : l ^ 1, 1e12 + i); } }
+  void aim(const Vec& b, u64 c, u32 n, double p = 1e12) { for (u32 i = 0; i < n; i++) if (sat.fixed(b[i]) < 0) sat.hint(c >> i & 1 ? b[i] : b[i] ^ 1, p + i); }   // 비트 b(64비트 이하)에 같은 일을 한다
   int tryTop(const SolveVar& v, const Value& c, u32 k, const vector<int>& scope, bool high = false) {   // v의 k번째부터 위의 비트가 c와 같게 풀리는가. high: 값 전체를 넣어 볼 때(k == 0) 결정 방향을 큰 값 쪽으로 둔다(마디를 고를 때)
     vector<int> as; for (u32 i = v.w; i-- > k;) { Lit l = v.bits[i]; bool want = bitOf(c, i); int fx = sat.fixed(l); if (fx >= 0) { if ((fx != 0) != want) return 0; continue; } as.push_back(want ? l : l ^ 1); }
     if (k) aim(v, c, k); else if (high) sat.shuffle(scope, 2); return quick(as, scope); }
@@ -1063,13 +1060,16 @@ struct CS {
     return sat.fits(want); }
   // 전파만으로 본 v의 가장 작은 값과 큰 값(Sat::probe). 해는 모두 그 사이에 있다(사이의 값이 다 해인 것은 아니다). 풀이를 하지 않아 bound보다 훨씬 싸다
   void span(const SolveVar& v, Value& lo, Value& hi) {
-    vector<int> want(v.w); vector<char> got;
-    for (int mx = 0; mx < 2; mx++) {
-      Value& r = mx ? hi : lo; r = Value::mkInt(v.w, 0);
-      auto one = [&](u32 i) { return (mx != 0) != (v.ty->sg && i + 1 == v.w); };
-      for (u32 k = 0; k < v.w; k++) { u32 i = v.w - 1 - k; want[k] = one(i) ? v.bits[i] : v.bits[i] ^ 1; }
-      sat.probe(want, got);
-      for (u32 k = 0; k < v.w; k++) { u32 i = v.w - 1 - k; if (got[k] ? one(i) : !one(i)) setBit(r, i); } } }
+    for (int mx = 0; mx < 2; mx++) { Value& r = mx ? hi : lo; r = Value::mkInt(v.w, 0); probeEnd(v.bits, v.ty->sg, mx != 0, [&](u32 i) { setBit(r, i); }); } }
+  // 비트 b(부호 sg)의 값을 윗자리부터 가장 작은(mx면 큰) 쪽으로 넣어 보고(Sat::probe) 1이 된 자리마다 set(i)를 부른다
+  vector<int> pwant; vector<char> pgot;
+  template <class F> void probeEnd(const Vec& b, bool sg, bool mx, F&& set) {
+    const u32 w = (u32)b.size(); pwant.resize(w);
+    auto one = [&](u32 i) { return mx != (sg && i + 1 == w); };
+    for (u32 k = 0; k < w; k++) { u32 i = w - 1 - k; pwant[k] = one(i) ? b[i] : b[i] ^ 1; }
+    sat.probe(pwant, pgot);
+    for (u32 k = 0; k < w; k++) { u32 i = w - 1 - k; if (pgot[k] ? one(i) : !one(i)) set(i); } }
+  u64 probeEnd(const Vec& b, bool sg, bool mx) { u64 r = 0; probeEnd(b, sg, mx, [&](u32 i) { r |= 1ull << i; }); return r; }   // 64비트 이하
   // 순서 그래프(DESIGN.md "확인 미루기"의 "자리 세기"): 늘 참이거나 늘 거짓으로 정해진 견주기(a < b, a <= b)를 변으로 둔다. 마디는 난수 변수 전체(폭과 부호가 견주기와 같은 것)나 상수다
   // 엄격한 사슬(a[i] > a[i-1])에서 굳은 두 이웃 사이에 원소가 m개 남았으면 그 사이의 값은 이웃에서 자기까지의 원소 수만큼 떨어져 있어야 한다. 전파는 이것을 세지 못해 자리가 모자란 값을 받고, 끝의 확인이 실패해 호출을 통째로 다시 풀었다
   struct ONode { SolveVar* v; u64 c; vector<std::pair<int, int>> in, out; };   // c: 상수의 값(부호가 있으면 맨 위 비트를 뒤집어 순서대로 둔 것). in, out: (마디, 엄격하면 1)
@@ -1252,13 +1252,7 @@ struct CS {
     while (!st.empty()) { int x = st.back(); st.pop_back(); const Vec& b = x < 0 ? rterms[(size_t)(-1 - x)] : rnodes[(size_t)x].bits; for (Lit l : b) if (l > 1 && sat.fixed(l) < 0) return l; if (x >= 0) { st.push_back(rnodes[(size_t)x].kid[1]); st.push_back(rnodes[(size_t)x].kid[0]); } }
     return -1; }
   NIv termRange(const Vec& t) {   // 전파만으로 본 항의 범위(부호 있는 값). 실제 범위를 담는다
-    u32 W = (u32)t.size(); NIv r{0, 0}; vector<int> want(W); vector<char> got;
-    for (int mx = 0; mx < 2; mx++) {
-      for (u32 i = 0; i < W; i++) { bool one = (i == 0) != (mx != 0); want[i] = one ? t[W - 1 - i] : t[W - 1 - i] ^ 1; }   // 가장 큰 값: 부호 비트는 0, 나머지는 1
-      sat.probe(want, got); u64 raw = 0;
-      for (u32 i = 0; i < W; i++) { bool one = (i == 0) != (mx != 0); if (got[i] ? one : !one) raw |= 1ull << (W - 1 - i); }
-      (mx ? r.hi : r.lo) = sext(raw, W); }
-    return r; }
+    const u32 W = (u32)t.size(); NIv r{0, 0}; r.lo = sext(probeEnd(t, true, false), W); r.hi = sext(probeEnd(t, true, true), W); return r; }
   void leConst(const Vec& x, u64 u) {   // 부호 없는 x <= u를 절로: u의 비트가 0인 자리마다 "그 위가 u 이상이면 이 비트는 0"
     vector<int> cl; u32 W = (u32)x.size();
     for (u32 k = 0; k < W; k++) if (!(u >> k & 1) && x[k] != LF) { cl.assign(1, x[k] ^ 1); for (u32 q = k + 1; q < W; q++) if (u >> q & 1) cl.push_back(x[q] ^ 1); sat.addClause(cl); } }
@@ -1528,7 +1522,7 @@ struct CS {
   // fr: solve-before의 앞쪽 변수와, 그것보다 먼저 정해야 하는 변수. ord의 앞으로 모은다(앞쪽 변수의 앞에 올 변수는 모두 fr에 있으므로 순서를 어기지 않는다). fr이 다 정해진 뒤에 rootFirst, nodeFirst를 한다.
   // 준비된 합의 원소가 모두 앞쪽 변수면(solve a before m) 그 원소들은 fr에 넣지 않는다: 원소 모두를 함께 고르게 뽑는 것이 곧 합의 해를 고르게 뽑는 것이고, 마디 먼저 굳히기가 그 근사다
   // only(함수 인자 단계, 18.5.12): 인자 변수도 앞쪽 변수로 본다. solve-before가 함께 있으면 인자는 모두 fr에 넣는다(원소 전부가 인자여도 제 범위에서 차례로 고른다)
-  void heads(vector<SolveVar*>& ord, std::unordered_set<const SolveVar*>& fr, const vector<SolveVar*>* only = nullptr) {
+  void heads(vector<SolveVar*>& ord, std::unordered_set<const SolveVar*>& fr, const vector<SolveVar*>* only) {
     std::unordered_map<const SolveVar*, vector<const SolveVar*>> pred; std::unordered_set<const SolveVar*> first; vector<const SolveVar*> st;
     for (auto& e : befores) for (SolveVar* a : e.first) for (SolveVar* b : e.second) if (a != b) { pred[b].push_back(a); first.insert(a); }
     const bool strict = only && !first.empty(); if (only) first.insert(only->begin(), only->end());
@@ -1545,14 +1539,14 @@ struct CS {
       used.clear(); randcUsed(*v.cyc, v.ty, used); if (used.empty()) continue; Lit act = sat.newVar(false); vector<int> cl;
       for (u64 u : used) { if (v.w < 64 && u >> v.w) continue; cl.assign(1, act ^ 1); differ(cl, v.bits, u, v.w); sat.addClause(cl); }
       cycs.push_back({&v, act}); } }
-  void mix(vector<SolveVar*>& x) { for (size_t i = x.size(); i > 1; i--) std::swap(x[i - 1], x[rnd64() % i]); }   // 순서를 섞는다
+  template <class T> void mix(vector<T>& x) { for (size_t i = x.size(); i > 1; i--) std::swap(x[i - 1], x[rnd64() % i]); }   // 순서를 섞는다
   int sample(bool sizing, const vector<SolveVar*>* only = nullptr) {   // sizing: 배열의 크기만 정한다. 크기와 이어지지 않은 묶음은 풀지 않는다. only: 다 풀되 값은 이 변수들만 정한다(함수의 인자)
     vector<SolveVar*> order; std::unordered_set<int> need; if (!sizing) cycles();
     for (SolveVar& v : vars) if (!v.bits.empty()) { if (!sizing) order.push_back(&v); for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]); }
     for (SolveVar& v : svars) for (u32 i = 1; i < v.w; i++) sat.link(v.bits[0], v.bits[i]);
     for (SolveArr& a : arrs) if (!a.sz.bits.empty()) { if (!only) order.push_back(&a.sz); for (u32 i = 1; i < 32; i++) sat.link(a.sz.bits[0], a.sz.bits[i]); }
     static const bool nodeOff = getenv("VSIM_CONS_NONODE") != nullptr;   // 검증용: 합의 마디를 먼저 굳히지 않는다(전의 방식)
-    const bool stage = !sizing && svars.empty() && !canSort, plain = stage && !only && befores.empty();   // stage는 함수 인자 단계(only)도 포함한다: 인자는 heads가 앞쪽 변수로 다룬다   // plain: 순서나 단계가 따로 없는 보통의 호출
+    const bool stage = !sizing && svars.empty() && !canSort, plain = stage && !only && befores.empty();   // stage는 함수 인자 단계(only)도 포함한다: 인자는 heads가 앞쪽 변수로 다룬다. plain: 순서나 단계가 따로 없는 보통의 호출
     const bool nf = stage && !nodeOff;   // 합의 마디를 먼저 굳힌다. solve-before가 있으면 먼저 정할 변수(heads)를 다 정한 뒤부터
     std::unordered_set<int> big; if (nf) prepAll();   // big: 준비된 합이 든 묶음
     lazy = lazy && plain && nprep.empty();
@@ -1640,7 +1634,7 @@ int solveCons(vector<SolveVar>& vars, vector<SolveArr>& arrs, const vector<ConsU
       for (auto& e : t) { SolveArr* a = s.randArr(e.first); if (!a) { all = false; break; } if (a->sz.bits.empty()) continue; CS::differ(cl, a->sz.bits, e.second, 32); }
       if (all) s.sat.addClause(cl); }
     if (r == 1) r = bad || !s.sat.ok ? 0 : s.sample(sizing);
-    if (sorted && !sizing) guidedBefore = s.guidedAny;
+    if (sorted && !sizing) guidedBefore = !s.permOf.empty();
     if (r == 3 || r == 4) {   // 3: unique와 합이 빠듯하다. 정렬된 쪽을 두고 다시 편다(sortedView). 4: 확인을 미룬 값이 막다른 길이었다. 난수를 되돌리고 미루지 않고 다시 푼다
       if (r == 3) sorted = true; else { lazy = false; *rng = rng0; }
       for (SolveVar& v : vars) if (!v.pre) v.solved = false; continue; }
